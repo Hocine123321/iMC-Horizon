@@ -567,7 +567,7 @@ tests; the `game/` glue is compiled by CI only.
 **Re-apply:** the `COUNT` constant and the two appended names in `touch_layout.rs`, the `PadKind::Menu`
 variant (a new match arm in `slot`, `label`, `base`), and the `Tap` and `Hold` arms in `touch_apply`.
 
-## F. Index: all 69 files
+## F. Index: all 70 files
 
 `A` = new file, `M` = modified. Section in brackets.
 
