@@ -8813,10 +8813,10 @@ index cbe92a15..2fe8949d 100644
  pub use horizon_client_input::keybinds;
  pub use horizon_client_input::keymapping;
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 2004a926..9e06945c 100644
+index 2004a926..07f1c5c4 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
-@@ -184,6 +184,10 @@ mod hand;
+@@ -184,6 +184,11 @@ mod hand;
  mod headless;
  mod hit;
  mod hud_editor;
@@ -8824,10 +8824,11 @@ index 2004a926..9e06945c 100644
 +mod touch_calibration;
 +mod touch_cursor;
 +mod touch_editor;
++mod touch_guide;
  mod hud_room;
  mod ime;
  mod initial_spawn;
-@@ -468,9 +472,12 @@ mod test_instances;
+@@ -468,9 +473,12 @@ mod test_instances;
  mod text_displays;
  mod tick_profile;
  mod tick_script;
@@ -8840,7 +8841,7 @@ index 2004a926..9e06945c 100644
  mod trading;
  mod transient_blocks;
  mod trial_spawner;
-@@ -606,7 +613,7 @@ pub use native_world_read::NativeBlockReadError;
+@@ -606,7 +614,7 @@ pub use native_world_read::NativeBlockReadError;
  use resource_load::{Progress, launch_world, load_resources, named_scope, synchronous_startup};
  use resource_loader::{
      EntityModels, GameCpuResources, Loaded, LoaderMsg, PendingWorldEntry, WorldRestLoader,
@@ -8849,7 +8850,7 @@ index 2004a926..9e06945c 100644
  };
  use std::{
      cell::RefCell,
-@@ -677,6 +684,8 @@ enum Screen {
+@@ -677,6 +685,8 @@ enum Screen {
      Mod,
      /// PvP & HUD's widget editor (game/hud_editor.rs).
      HudEditor,
@@ -8858,7 +8859,7 @@ index 2004a926..9e06945c 100644
      /// Horizon Studio script screen (`studio_screen_open`): canvas draws
      /// itself, takes input through the screen hooks, does not draw chat.
      Studio,
-@@ -710,6 +719,7 @@ impl Screen {
+@@ -710,6 +720,7 @@ impl Screen {
              Screen::DebugOptions => "debug_options",
              Screen::Mod => "mod",
              Screen::HudEditor => "hud_editor",
@@ -8866,7 +8867,7 @@ index 2004a926..9e06945c 100644
              Screen::Studio => "studio",
          }
      }
-@@ -2279,6 +2289,10 @@ struct Game<'a> {
+@@ -2279,6 +2290,10 @@ struct Game<'a> {
      focus_after_run: Option<bool>,
      /// Whether the window currently accepts input method events.
      ime_allowed: bool,
@@ -8877,7 +8878,7 @@ index 2004a926..9e06945c 100644
      /// The candidate window's area last given to the window, in pixels.
      ime_area: Option<[i32; 4]>,
      /// When the window lost focus, while it is still without
-@@ -2524,6 +2538,14 @@ struct Game<'a> {
+@@ -2524,6 +2539,14 @@ struct Game<'a> {
      /// `MinecraftServer.ticksUntilAutosave`: the ticks left before the next
      /// autosave, counted down a tick at a time.
      ticks_until_autosave: i64,
@@ -8892,7 +8893,7 @@ index 2004a926..9e06945c 100644
      applied_modifiers: Vec<(String, String)>,
      experience: Experience,
      orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
-@@ -5822,6 +5844,7 @@ impl Game<'_> {
+@@ -5822,6 +5845,7 @@ impl Game<'_> {
          self.frame_graph
              .draw(self.settings.horizon.overlay, &mut batch, &self.gui.atlas);
          self.draw_pad_over_hud(&mut batch);
@@ -8900,7 +8901,7 @@ index 2004a926..9e06945c 100644
          batch
      }
      fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
-@@ -6232,6 +6255,7 @@ impl Game<'_> {
+@@ -6232,6 +6256,7 @@ impl Game<'_> {
              Screen::BlockEditor => self.draw_block_editor(&mut batch),
              Screen::DebugOptions => self.draw_debug_options(&mut batch),
              Screen::HudEditor => self.draw_hud_editor(&mut batch),
@@ -8908,7 +8909,7 @@ index 2004a926..9e06945c 100644
              Screen::Studio => {}
              Screen::Inventory => {
                  let from = batch.vertices.len();
-@@ -9802,6 +9826,11 @@ impl Game<'_> {
+@@ -9802,6 +9827,11 @@ impl Game<'_> {
      /// it a handler both can call and a `gamepad::Route` (screenshot and fullscreen do this). A
      /// screen's own raw keys, text and mods' key hooks stay raw on purpose.
      fn handle_window_event_inner(&mut self, event_loop: &dyn EventLoopCtl, mut event: WindowEvent) {
@@ -8920,7 +8921,7 @@ index 2004a926..9e06945c 100644
          if let WindowEvent::Focused(false) = &event {
              self.physical_keys.clear();
              self.physical_buttons.clear();
-@@ -10268,6 +10297,9 @@ impl Game<'_> {
+@@ -10268,6 +10298,9 @@ impl Game<'_> {
                          if self.screen == Screen::HudEditor {
                              self.hud_editor_drag();
                          }
@@ -8930,7 +8931,7 @@ index 2004a926..9e06945c 100644
                          if self.screen == Screen::WorldOptions {
                              self.world_options_drag();
                          }
-@@ -10690,6 +10722,12 @@ impl Game<'_> {
+@@ -10690,6 +10723,12 @@ impl Game<'_> {
                          Screen::HudEditor if button == MouseButton::Left => {
                              self.hud_editor_release()
                          }
@@ -8943,7 +8944,7 @@ index 2004a926..9e06945c 100644
                          Screen::ConfirmLink if pressed && button == MouseButton::Left => {
                              self.confirm_link_click()
                          }
-@@ -10792,6 +10830,16 @@ impl Game<'_> {
+@@ -10792,6 +10831,16 @@ impl Game<'_> {
                          } else {
                              self.keys.remove(&key);
                          }
@@ -8960,7 +8961,7 @@ index 2004a926..9e06945c 100644
                      }
                  }
                  WindowEvent::KeyboardInput { event, .. } if self.sign_edit.is_some() => {
-@@ -11174,11 +11222,16 @@ impl Game<'_> {
+@@ -11174,11 +11223,16 @@ impl Game<'_> {
                      self.pause = self.pauses_game();
                      if let Some(server) = &self.integrated {
                          server.set_paused(self.pause);
@@ -8982,7 +8983,7 @@ index 2004a926..9e06945c 100644
                          server.set_legacy_rules(self.pvp_legacy_rules());
                      }
                      self.clock.end_frame(self.pause);
-@@ -11228,6 +11281,8 @@ impl Game<'_> {
+@@ -11228,6 +11282,8 @@ impl Game<'_> {
                              self.record_frame_allocs();
                          }
                          self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
@@ -8991,7 +8992,7 @@ index 2004a926..9e06945c 100644
                          if self.frames == 0 {
                              // The launcher times Play to this line (launcher/src/perf.rs).
                              log::info!(
-@@ -11323,6 +11378,24 @@ impl<'a> Game<'a> {
+@@ -11323,6 +11379,24 @@ impl<'a> Game<'a> {
          audio: Audio,
          prepared: Option<GameCpuResources>,
      ) -> Result<Self> {
@@ -9016,7 +9017,7 @@ index 2004a926..9e06945c 100644
          let root = options.resources.clone();
          let registry = pack.assets.registry;
          // Until a world is opened the streamer is idle.
-@@ -11358,7 +11431,7 @@ impl<'a> Game<'a> {
+@@ -11358,7 +11432,7 @@ impl<'a> Game<'a> {
              &gui.atlas.sprites,
              &gui.atlas.translucent,
          );
@@ -9025,7 +9026,7 @@ index 2004a926..9e06945c 100644
              world_biomes: None,
              world_biomes_base: None,
              res: res.clone(),
-@@ -11456,6 +11529,8 @@ impl<'a> Game<'a> {
+@@ -11456,6 +11530,8 @@ impl<'a> Game<'a> {
              unclaimed_window: false,
              focus_after_run: None,
              ime_allowed: false,
@@ -9034,7 +9035,7 @@ index 2004a926..9e06945c 100644
              ime_area: None,
              focus_lost: None,
              modifiers: winit::keyboard::ModifiersState::empty(),
-@@ -11590,6 +11665,10 @@ impl<'a> Game<'a> {
+@@ -11590,6 +11666,10 @@ impl<'a> Game<'a> {
              autosaving: false,
              // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
              ticks_until_autosave: 6000,
@@ -9045,7 +9046,7 @@ index 2004a926..9e06945c 100644
              applied_modifiers: Vec::new(),
              experience: Experience::default(),
              orbs: Default::default(),
-@@ -11917,7 +11996,7 @@ impl<'a> Game<'a> {
+@@ -11917,7 +11997,7 @@ impl<'a> Game<'a> {
              camera_type: Default::default(),
              fangs: Default::default(),
              player_model: None,
@@ -9054,7 +9055,7 @@ index 2004a926..9e06945c 100644
          if game.native_window() {
              game.native_client_start();
          }
-@@ -12272,7 +12351,12 @@ pub fn run_with() -> Result<()> {
+@@ -12272,7 +12352,12 @@ pub fn run_with() -> Result<()> {
      horizon_world::datafix::set_resources(
          &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
      );
@@ -9068,7 +9069,7 @@ index 2004a926..9e06945c 100644
          // The game build started by hand (the release's zip), not by the
          // launcher: a window says where to get it. Scripts and servers get
          // the error.
-@@ -12326,6 +12410,21 @@ pub fn run_with() -> Result<()> {
+@@ -12326,6 +12411,21 @@ pub fn run_with() -> Result<()> {
      if !synchronous_startup(&options) {
          return run_loading(options, early_settings, vanilla_root, None, started);
      }
@@ -9090,7 +9091,7 @@ index 2004a926..9e06945c 100644
      let (root, pack_error) =
          startup_menu::startup_resource_root(&vanilla_root, &early_settings, &options.dev_mods);
      options.resources = root;
-@@ -12374,7 +12473,7 @@ pub fn run_with() -> Result<()> {
+@@ -12374,7 +12474,7 @@ pub fn run_with() -> Result<()> {
              );
              game.settings.save(&Game::options_path());
          }
@@ -10526,10 +10527,10 @@ index 2a142eca..b0812171 100644
          super::narrator::draw_toast(
 diff --git a/crates/horizon-client/src/game/touch.rs b/crates/horizon-client/src/game/touch.rs
 new file mode 100644
-index 00000000..c41b0189
+index 00000000..7dd24d3a
 --- /dev/null
 +++ b/crates/horizon-client/src/game/touch.rs
-@@ -0,0 +1,1032 @@
+@@ -0,0 +1,1041 @@
 +//! Touch on a phone: fingers become the inputs the game already has.
 +//!
 +//! The finger logic is `horizon_client_input::touch` (pure, unit tested). This file only
@@ -10816,6 +10817,8 @@ index 00000000..c41b0189
 +    /// iMC Settings > Calibrate touch is running: the taps so far. While it is, every touch is
 +    /// a sample and nothing behind it hears of the finger.
 +    pub(super) calibrating: Option<Calibrating>,
++    /// iMC (iOS): the title screen's Guide button and its card (`touch_guide.rs`).
++    pub(super) guide: super::touch_guide::Guide,
 +}
 +
 +/// A calibration run: the targets are tapped in order, and each tap is kept as the point the
@@ -10842,6 +10845,7 @@ index 00000000..c41b0189
 +            seen: false,
 +            back_finger: None,
 +            calibrating: None,
++            guide: Default::default(),
 +        }
 +    }
 +}
@@ -10902,6 +10906,10 @@ index 00000000..c41b0189
 +            );
 +        }
 +        let id = touch.id;
++        // The title's Guide button, and its card while open: kept from everything below.
++        if self.guide_event(id, touch.phase, at, size) {
++            return;
++        }
 +        if self.touch_back_event(event_loop, id, touch.phase, at, size) {
 +            return;
 +        }
@@ -11421,6 +11429,8 @@ index 00000000..c41b0189
 +        }
 +        // The Cursor/Touch button and the pointer last, so nothing covers them.
 +        self.draw_touch_cursor(batch);
++        // The title's Guide button, or its card over everything.
++        self.draw_touch_guide(batch);
 +    }
 +
 +    /// The on-screen buttons and the steering stick, over the world.
@@ -12582,6 +12592,165 @@ index 00000000..ad70365a
 +            if e.grab.take().is_some() || slid {
 +                self.settings.save(&Self::options_path());
 +            }
++        }
++    }
++}
+diff --git a/crates/horizon-client/src/game/touch_guide.rs b/crates/horizon-client/src/game/touch_guide.rs
+new file mode 100644
+index 00000000..6aa8c824
+--- /dev/null
++++ b/crates/horizon-client/src/game/touch_guide.rs
+@@ -0,0 +1,153 @@
++//! iMC (iOS): the Guide button on the title screen, and the card it opens.
++//!
++//! The phone settings live in three places a new player has no way to guess (the iMC page of Video Settings, the
++//! Touch Controls page, the Cursor button), so the title screen's bottom left carries a "Guide" button. A tap opens
++//! one card that says where each thing is and where to start; a tap anywhere closes it. While the card is open it
++//! takes every finger, so nothing behind it hears of the taps. Plain text, no settings read or written.
++use super::Game;
++use super::Screen;
++use horizon_client::hud::HudBatch;
++use horizon_client_input::touch::FingerId;
++use winit::event::TouchPhase;
++
++/// The button as `[x, y, w, h]`, fractions of the screen: bottom left, above the version line.
++const BUTTON: [f32; 4] = [0.03, 0.80, 0.14, 0.10];
++/// The card's heading and lines, short enough for a phone's narrowest GUI width.
++const HEADING: &str = "Getting started on iPhone";
++const LINES: [&str; 10] = [
++    "1. Options > Video Settings > iMC:",
++    "    Phone preset. Try Mobile first.",
++    "2. Options > Controls > Touch Controls:",
++    "    Edit touch controls, Calibrate touch,",
++    "    Cursor settings, Extra buttons.",
++    "3. The Cursor button in menus switches",
++    "    between tapping and a pointer.",
++    "4. iMC page > Auto Performance lowers",
++    "    detail when memory runs low.",
++    "The launcher's Controls tab edits the same.",
++];
++const FOOTER: &str = "Tap anywhere to close";
++
++/// The Guide button's state: the card is open, and the finger that went down on the button.
++#[derive(Default)]
++pub(super) struct Guide {
++    open: bool,
++    finger: Option<FingerId>,
++}
++
++/// `[x, y, w, h]` fractions on a screen of `size`, in pixels.
++fn scaled(f: [f32; 4], size: (f32, f32)) -> [f32; 4] {
++    [f[0] * size.0, f[1] * size.1, f[2] * size.0, f[3] * size.1]
++}
++
++fn inside([x, y, w, h]: [f32; 4], at: (f32, f32)) -> bool {
++    at.0 >= x && at.0 < x + w && at.1 >= y && at.1 < y + h
++}
++
++impl Game<'_> {
++    /// Where the button stands: on iOS from the first frame (a new player has not touched anything yet), elsewhere
++    /// only once touch was used. On the title's first page only; not over its options or a prompt.
++    fn guide_wanted(&self) -> bool {
++        (cfg!(target_os = "ios") || self.touch.seen)
++            && self.touch.calibrating.is_none()
++            && !self.prompt_open()
++            && self.screen != Screen::Options
++            && self
++                .title
++                .as_ref()
++                .is_some_and(|t| matches!(t.mode, horizon_client::title::Mode::Main))
++    }
++
++    /// A finger event: the button's press, or any finger while the card is open. Returns whether it was taken.
++    pub(super) fn guide_event(
++        &mut self,
++        id: FingerId,
++        phase: TouchPhase,
++        at: (f32, f32),
++        size: (f32, f32),
++    ) -> bool {
++        if !self.guide_wanted() {
++            // The title went away (a world opened): never leave the card up, taking fingers.
++            self.touch.guide = Guide::default();
++            return false;
++        }
++        if self.touch.guide.open {
++            if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
++                self.touch.guide.open = false;
++            }
++            return true;
++        }
++        let on = inside(scaled(BUTTON, size), at);
++        match phase {
++            TouchPhase::Started if on && self.touch.guide.finger.is_none() => {
++                self.touch.guide.finger = Some(id);
++                true
++            }
++            TouchPhase::Started => false,
++            TouchPhase::Moved => self.touch.guide.finger == Some(id),
++            TouchPhase::Ended | TouchPhase::Cancelled => {
++                if self.touch.guide.finger != Some(id) {
++                    return false;
++                }
++                self.touch.guide.finger = None;
++                self.touch.guide.open = phase == TouchPhase::Ended && on;
++                true
++            }
++        }
++    }
++
++    /// The button, or the card over everything while it is open. Drawn last, after the Cursor button.
++    pub(super) fn draw_touch_guide(&self, batch: &mut HudBatch) {
++        if !self.guide_wanted() {
++            return;
++        }
++        let atlas = &self.gui.atlas;
++        let (w, h) = (batch.width, batch.height);
++        if !self.touch.guide.open {
++            let [x, y, bw, bh] = scaled(BUTTON, (w, h));
++            let down = self.touch.guide.finger.is_some();
++            batch.fill(atlas, x, y, bw, bh, if down { 0xA0FF_FFFF } else { 0x7000_0000 });
++            let tw = HudBatch::text_width(atlas, "Guide");
++            batch.text(atlas, "Guide", x + (bw - tw) / 2.0, y + (bh - 8.0) / 2.0, 0xFFFF_FFFF, true);
++            return;
++        }
++        batch.fill(atlas, 0.0, 0.0, w, h, 0xB000_0000);
++        let widest = LINES
++            .iter()
++            .chain([&HEADING, &FOOTER])
++            .map(|l| HudBatch::text_width(atlas, l))
++            .fold(0.0_f32, f32::max);
++        let (pw, ph) = ((widest + 20.0).min(w), 14.0 + 11.0 * (LINES.len() + 2) as f32 + 12.0);
++        let (px, py) = ((w - pw) / 2.0, ((h - ph) / 2.0).max(0.0));
++        batch.fill(atlas, px, py, pw, ph, 0xF018_1820);
++        let mut y = py + 8.0;
++        batch.text(atlas, HEADING, px + 10.0, y, 0xFFFF_FF55, true);
++        y += 15.0;
++        for line in LINES {
++            batch.text(atlas, line, px + 10.0, y, 0xFFFF_FFFF, true);
++            y += 11.0;
++        }
++        batch.text(atlas, FOOTER, px + 10.0, y + 4.0, 0xFFAA_AAAA, true);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_button_is_at_the_bottom_left_and_clear_of_the_screen_edges() {
++        let [x, y, w, h] = scaled(BUTTON, (800.0, 400.0));
++        assert!(x > 0.0 && y > 200.0, "left side, lower half");
++        assert!(x + w < 400.0 && y + h < 400.0);
++        assert!(inside([x, y, w, h], (x + 1.0, y + 1.0)));
++        assert!(!inside([x, y, w, h], (x + w + 1.0, y)));
++    }
++
++    #[test]
++    fn the_lines_stay_short_for_a_narrow_screen() {
++        for line in LINES.iter().chain([&HEADING, &FOOTER]) {
++            assert!(line.chars().count() <= 44, "{line:?} is too long for a phone's card");
 +        }
 +    }
 +}
