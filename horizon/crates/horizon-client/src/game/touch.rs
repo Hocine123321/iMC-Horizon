@@ -284,6 +284,8 @@ pub(super) struct TouchState {
     /// iMC Settings > Calibrate touch is running: the taps so far. While it is, every touch is
     /// a sample and nothing behind it hears of the finger.
     pub(super) calibrating: Option<Calibrating>,
+    /// iMC (iOS): the title screen's Guide button and its card (`touch_guide.rs`).
+    pub(super) guide: super::touch_guide::Guide,
 }
 
 /// A calibration run: the targets are tapped in order, and each tap is kept as the point the
@@ -310,6 +312,7 @@ impl Default for TouchState {
             seen: false,
             back_finger: None,
             calibrating: None,
+            guide: Default::default(),
         }
     }
 }
@@ -370,6 +373,10 @@ impl Game<'_> {
             );
         }
         let id = touch.id;
+        // The title's Guide button, and its card while open: kept from everything below.
+        if self.guide_event(id, touch.phase, at, size) {
+            return;
+        }
         if self.touch_back_event(event_loop, id, touch.phase, at, size) {
             return;
         }
@@ -889,6 +896,8 @@ impl Game<'_> {
         }
         // The Cursor/Touch button and the pointer last, so nothing covers them.
         self.draw_touch_cursor(batch);
+        // The title's Guide button, or its card over everything.
+        self.draw_touch_guide(batch);
     }
 
     /// The on-screen buttons and the steering stick, over the world.

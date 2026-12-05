@@ -188,6 +188,7 @@ mod ios_loading_veil;
 mod touch_calibration;
 mod touch_cursor;
 mod touch_editor;
+mod touch_guide;
 mod hud_room;
 mod ime;
 mod initial_spawn;

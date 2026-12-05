@@ -567,7 +567,7 @@ tests; the `game/` glue is compiled by CI only.
 **Re-apply:** the `COUNT` constant and the two appended names in `touch_layout.rs`, the `PadKind::Menu`
 variant (a new match arm in `slot`, `label`, `base`), and the `Tap` and `Hold` arms in `touch_apply`.
 
-## F. Index: all 70 files
+## F. Index: all 71 files
 
 `A` = new file, `M` = modified. Section in brackets.
 
@@ -604,7 +604,7 @@ M horizon/crates/horizon-client-render/src/options_ui_pages.rs            [K]
 M horizon/crates/horizon-client-render/src/settings.rs                   [D2, I2, J2, K2, L2]
 M horizon/crates/horizon-client/assets/horizon/lang/en_us.json           [D2, I2, J2, K2, N, O]
 M horizon/crates/horizon-client/src/client_lib.rs                       [P]
-M horizon/crates/horizon-client/src/game.rs                              [B, C2, E2, I2, J2, L2, M, N, P, S]
+M horizon/crates/horizon-client/src/game.rs                              [B, C2, E2, I2, J2, L2, M, N, P, S, T]
 M horizon/crates/horizon-client/src/game/agent.rs                        [I2]
 A horizon/crates/horizon-client/src/game/auto_performance.rs             [E1]
 M horizon/crates/horizon-client/src/game/chat.rs                         [M2]
@@ -630,9 +630,10 @@ M horizon/crates/horizon-client/src/game/screens.rs                      [I2]
 M horizon/crates/horizon-client/src/game/split.rs                        [C2]
 M horizon/crates/horizon-client/src/game/split/players.rs                [B]
 M horizon/crates/horizon-client/src/game/startup_menu.rs                 [B, I2, J2, P, S]
-A horizon/crates/horizon-client/src/game/touch.rs                        [C1, C2, I2, J2, K2, L2, N]
+A horizon/crates/horizon-client/src/game/touch.rs                        [C1, C2, I2, J2, K2, L2, N, T]
 A horizon/crates/horizon-client/src/game/touch_calibration.rs            [J1]
 A horizon/crates/horizon-client/src/game/touch_cursor.rs                 [N]
+A horizon/crates/horizon-client/src/game/touch_guide.rs                  [T]
 A horizon/crates/horizon-client/src/game/touch_editor.rs                 [I1, K2, L2, O]
 M horizon/crates/horizon-client/src/game/window_handler.rs               [A4, C2]
 M horizon/crates/horizon-client/src/game/world_session.rs                [P]
@@ -682,6 +683,23 @@ and the game (`Loading::finish`) and the panorama stops for that time. A live-lo
 **Risk:** low. iOS only (`cfg!`, so it compiles everywhere), nothing outside drawing, no dependency change. **Not done:** touch on the loading screen's title menu
 still does nothing (the veil says so instead); the world renderer and game are still built on the main thread, so the ring stands still for that moment.
 **Re-apply:** copy the new file, add the `mod` line, and add the one call in `draw_menu`.
+
+## T. The Guide button on the title screen (2026-12-06)
+
+The fork had no about or help page, and nothing told a new player where the phone settings are. A **Guide** button sits at the title screen's bottom left
+(iOS from the first frame; elsewhere only once touch was used); a tap opens one card of plain text (where the Phone preset, Touch Controls, Edit touch
+controls, Calibrate touch, the Cursor button and Auto Performance are, and that the launcher's Controls tab edits the same), and a tap anywhere closes it.
+While the card is open it takes every finger. It reads and writes no setting, and it shows only on the title's first page, not over Options or a prompt.
+
+| File | Change |
+|---|---|
+| `crates/horizon-client/src/game/touch_guide.rs` | **New, 153 lines.** `Guide` (open, the finger on the button), `guide_wanted`, `guide_event`, `draw_touch_guide`, the text, two tests. |
+| `crates/horizon-client/src/game.rs` | `mod touch_guide;` |
+| `crates/horizon-client/src/game/touch.rs` | `TouchState::guide` (field and default); `touch_event` calls `guide_event` first, after the finger's place is worked out; `draw_touch_controls` ends with `draw_touch_guide`. |
+
+**Risk:** low: iOS-visible only, drawing and touch routing, no dependency change. The card's wording names menu pages, so if a page is renamed (sections O, Q)
+the text in `touch_guide.rs` must follow. **Not done:** a version/about line (the card has no version or credits), a Guide in the pause menu.
+**Re-apply:** copy the new file, add the `mod` line, the field and its default, and the two calls.
 
 ## G. Rebase checklist
 

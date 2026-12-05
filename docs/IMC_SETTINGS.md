@@ -46,6 +46,13 @@ is gone. Press rows on it: Edit touch controls, Calibrate touch, Mobile preset, 
 **The defaults are the values touch had before this page existed**, so nothing changes until the
 player changes something. A test pins this (`the_defaults_are_the_values_touch_had_before_it_had_settings`).
 
+## The Guide button (2026-12-06)
+
+The title screen has a **Guide** button at the bottom left. It opens a card saying where the phone settings are (Options > Video Settings > iMC for the
+Phone preset and Auto Performance; Options > Controls > Touch Controls for Edit touch controls, Calibrate touch, Cursor and Extra buttons; the Cursor
+button in menus) and that the launcher's Controls tab edits the same settings. A tap anywhere closes it. Code: `game/touch_guide.rs`
+(`HORIZON_CHANGES.md` section T). If a page above is renamed, change the card's text there. Not yet seen on a phone.
+
 ## Auto Performance
 
 Written 2026-11-09. **Compiled on CI only; never run on a phone.** The rules are pure code with 14
