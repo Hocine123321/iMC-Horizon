@@ -1338,6 +1338,11 @@ impl Loading {
         {
             key_focus::draw_outline(&gui.atlas, batch, focus);
         }
+        // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
+        // Not over a world that was picked and is loading: that has its own loading screen.
+        if cfg!(target_os = "ios") && self.menu.pending.is_none() {
+            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
+        }
         // Over every screen, as the game's; no sound before the sound engine.
         let title_toast = self.menu.title.as_ref().is_some_and(|t| t.has_toast());
         super::narrator::draw_toast(

@@ -604,7 +604,7 @@ M horizon/crates/horizon-client-render/src/options_ui_pages.rs            [K]
 M horizon/crates/horizon-client-render/src/settings.rs                   [D2, I2, J2, K2, L2]
 M horizon/crates/horizon-client/assets/horizon/lang/en_us.json           [D2, I2, J2, K2, N, O]
 M horizon/crates/horizon-client/src/client_lib.rs                       [P]
-M horizon/crates/horizon-client/src/game.rs                              [B, C2, E2, I2, J2, L2, M, N, P]
+M horizon/crates/horizon-client/src/game.rs                              [B, C2, E2, I2, J2, L2, M, N, P, S]
 M horizon/crates/horizon-client/src/game/agent.rs                        [I2]
 A horizon/crates/horizon-client/src/game/auto_performance.rs             [E1]
 M horizon/crates/horizon-client/src/game/chat.rs                         [M2]
@@ -622,13 +622,14 @@ M horizon/crates/horizon-client/src/game/options.rs                      [E2, I2
 M horizon/crates/horizon-client/src/game/pad.rs                          [C2, I2, M]
 M horizon/crates/horizon-client/src/game/pad_menu.rs                     [I2]
 M horizon/crates/horizon-client/src/game/play_keys.rs                    [I2]
+A horizon/crates/horizon-client/src/game/ios_loading_veil.rs            [S]
 M horizon/crates/horizon-client/src/game/remote.rs                       [E2]
 M horizon/crates/horizon-client/src/game/render_settings.rs              [E2]
 M horizon/crates/horizon-client/src/game/resource_loader.rs               [P]
 M horizon/crates/horizon-client/src/game/screens.rs                      [I2]
 M horizon/crates/horizon-client/src/game/split.rs                        [C2]
 M horizon/crates/horizon-client/src/game/split/players.rs                [B]
-M horizon/crates/horizon-client/src/game/startup_menu.rs                 [B, I2, J2, P]
+M horizon/crates/horizon-client/src/game/startup_menu.rs                 [B, I2, J2, P, S]
 A horizon/crates/horizon-client/src/game/touch.rs                        [C1, C2, I2, J2, K2, L2, N]
 A horizon/crates/horizon-client/src/game/touch_calibration.rs            [J1]
 A horizon/crates/horizon-client/src/game/touch_cursor.rs                 [N]
@@ -664,6 +665,23 @@ went:
 **The baseline.** The rebuild was committed as one commit on `horizon-update`, so the pristine upstream was added afterwards as its own commit (the
 `HORIZON_BASELINE` id) and joined to the branch with a no-change merge; `tools/horizon_diff.sh` diffs against it. Checked: the baseline's tree is
 upstream `2832168` byte for byte, and `git diff <baseline> HEAD -- horizon` is the 69 files listed in F.
+
+## S. The title menu says it is still loading (2026-12-06)
+
+A play tester reported the game freezing in the game menu. Cause (read from the code, not yet seen in a tester's log): while the resources load, the
+title menu is already drawn by the loading screen (`Loading`, `game/loading_screen.rs`), but a finger does nothing on it, because touch is only read by
+`Game` (`touch_event`) and the loading screen's `menu_event` handles mouse and keyboard only; when loading ends, the main thread builds the world renderer
+and the game (`Loading::finish`) and the panorama stops for that time. A live-looking, dead title screen reads as a frozen one.
+
+| File | Change |
+|---|---|
+| `crates/horizon-client/src/game/ios_loading_veil.rs` | **New, 85 lines.** `draw` dims the whole screen (black, about 60 %) and draws "Loading game files..." with a turning ring of twelve dots at the bottom right (GUI pixels, so the phone's GUI scale applies). `dots_shown` and `dot_alpha` are the pure parts, with two tests. |
+| `crates/horizon-client/src/game.rs` | `mod ios_loading_veil;` |
+| `crates/horizon-client/src/game/startup_menu.rs` | `Loading::draw_menu`: before the narrator toast, `if cfg!(target_os = "ios") && self.menu.pending.is_none()` calls the veil with the loading screen's age. Not drawn when a world was picked (that has its own loading screen). |
+
+**Risk:** low. iOS only (`cfg!`, so it compiles everywhere), nothing outside drawing, no dependency change. **Not done:** touch on the loading screen's title menu
+still does nothing (the veil says so instead); the world renderer and game are still built on the main thread, so the ring stands still for that moment.
+**Re-apply:** copy the new file, add the `mod` line, and add the one call in `draw_menu`.
 
 ## G. Rebase checklist
 

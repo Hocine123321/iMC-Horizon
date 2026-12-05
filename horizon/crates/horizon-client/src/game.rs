@@ -184,6 +184,7 @@ mod hand;
 mod headless;
 mod hit;
 mod hud_editor;
+mod ios_loading_veil;
 mod touch_calibration;
 mod touch_cursor;
 mod touch_editor;
