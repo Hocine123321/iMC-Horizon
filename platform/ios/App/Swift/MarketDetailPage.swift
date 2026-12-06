@@ -217,7 +217,7 @@ struct MarketDetailPage: View {
             actionCard
             if c.project?.kind == "mod" && c.installedVersion != nil {
                 GlassGroup {
-                    ToggleRow(symbol: "power", tone: .brand2, title: "Turned on", detail: "Mods change the game. Restart the game after changing this.",
+                    ToggleRow(symbol: "power", tone: .brand, title: "Turned on", detail: "Mods change the game. Restart the game after changing this.",
                               isOn: Binding(get: { c.modEnabled }, set: { c.setModEnabled($0) }))
                 }
             }
@@ -346,7 +346,7 @@ struct MarketDetailPage: View {
                     Sep(inset: 16)
                     Link(destination: page) {
                         RowLabel(symbol: "safari.fill", title: "Open on Modrinth", detail: "modrinth.com/resourcepack/\(p.slug)")
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.press)
                 }
             }
             if c.loadingDescription || !(c.longDescription ?? "").isEmpty { DescriptionCard(title: "Description", source: c.longDescription ?? "", loading: c.loadingDescription) }
@@ -377,12 +377,12 @@ struct MarketDetailPage: View {
 
     private func notice(_ text: String, warn: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            IconTile(symbol: "exclamationmark.triangle.fill", tone: warn ? .warn : .brand2, size: 36)
+            IconTile(symbol: "exclamationmark.triangle.fill", tone: warn ? .warn : .bad, size: 36)
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 22, tint: (warn ? Palette.warn : brand2).opacity(0.18))
+        .glassCard(cornerRadius: 22, tint: (warn ? Palette.warn : Palette.red).opacity(0.18))
     }
 
     private func gallery(_ urls: [String]) -> some View {

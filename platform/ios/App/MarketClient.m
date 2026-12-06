@@ -94,7 +94,14 @@ static NSString *const kCacheName = @"horizon-index.json";
     [t resume];
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
     if (err) { *why = @"The Marketplace can't be reached. Check your connection."; return nil; }
-    if (status != 200) { *why = [NSString stringWithFormat:@"The registry answered %ld.", (long)status]; return nil; }
+    if (status != 200) {
+        // Say which address, so a moved or unpublished registry can be told from a problem on the phone.
+        NSString *where = [NSString stringWithFormat:@"%@%@", url.host ?: @"", url.path ?: @""];
+        *why = status == 404
+            ? [NSString stringWithFormat:@"The registry's list is not at %@ (404). Its address may have moved.", where]
+            : [NSString stringWithFormat:@"The registry answered %ld at %@.", (long)status, where];
+        return nil;
+    }
     // The size cap is applied to the finished body by MarketIndex (over 16 MiB is refused); the
     // request timeout of 60 seconds bounds how long a slow or endless answer can occupy the app.
     if (body.length == 0) { *why = @"The registry sent nothing."; return nil; }

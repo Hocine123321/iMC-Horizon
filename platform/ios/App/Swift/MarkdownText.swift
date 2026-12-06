@@ -189,7 +189,7 @@ struct DescriptionCard: View {
                         }
                     }
                 if cut {
-                    Button { Haptics.select(); withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } } label: {
+                    Button { Haptics.select(); withAnimation(Motion.quick) { expanded.toggle() } } label: {
                         Label(expanded ? "Show less" : "Expand", systemImage: expanded ? "chevron.up" : "chevron.down")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 38)
                     }

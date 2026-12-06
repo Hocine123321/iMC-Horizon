@@ -140,7 +140,7 @@ struct GameFilesPage: View {
         switch c.state {
         case .checking: return ("Checking...", "One moment.", .neutral, "hourglass")
         case .missing: return ("No game files yet", "Import a folder prepared on a computer, or download the game from the Download page.", .warn, "tray")
-        case .damaged(let why): return ("Game files need attention", why + " Import them again.", .brand2, "exclamationmark.triangle.fill")
+        case .damaged(let why): return ("Game files need attention", why + " Import them again.", .bad, "exclamationmark.triangle.fill")
         case .ready: return ("Game files are ready", "Everything the game needs is on this phone.", .ok, "checkmark.seal.fill")
         }
     }

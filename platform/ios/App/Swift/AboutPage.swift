@@ -52,11 +52,11 @@ struct AboutPage: View {
             GlassGroup {
                 NavigationLink { TextPage(title: "Licence of Horizon", resource: "LICENSE") } label: {
                     RowLabel(symbol: "doc.text.fill", title: "Licence of Horizon", detail: "MIT, as shipped with Horizon.")
-                }.buttonStyle(.plain)
+                }.buttonStyle(.press)
                 Sep()
                 NavigationLink { TextPage(title: "Third-party notices", resource: "THIRD_PARTY_NOTICES.md") } label: {
-                    RowLabel(symbol: "doc.on.doc.fill", tone: .brand2, title: "Third-party notices", detail: "From Horizon's THIRD_PARTY_NOTICES.md, unchanged.")
-                }.buttonStyle(.plain)
+                    RowLabel(symbol: "doc.on.doc.fill", tone: .brand, title: "Third-party notices", detail: "From Horizon's THIRD_PARTY_NOTICES.md, unchanged.")
+                }.buttonStyle(.press)
             }
         }
         .navigationDestination(isPresented: $openDeveloper) { DeveloperPage() }
@@ -86,9 +86,9 @@ struct AboutPage: View {
 
     private func show(_ text: String?) {
         hintWork?.cancel()
-        withAnimation { hint = text }
+        withAnimation(Motion.smooth) { hint = text }
         guard text != nil else { hintWork = nil; return }
-        let work = DispatchWorkItem { withAnimation { hint = nil } }
+        let work = DispatchWorkItem { withAnimation(Motion.smooth) { hint = nil } }
         hintWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
@@ -106,7 +106,7 @@ struct AboutPage: View {
         Link(destination: URL(string: url)!) {
             RowLabel(symbol: symbol, title: title, detail: url.replacingOccurrences(of: "https://", with: ""))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 

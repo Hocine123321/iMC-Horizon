@@ -204,11 +204,11 @@ struct FileManagerPage: View {
 
         Group {
             if e.isFolder {
-                NavigationLink(value: FolderRoute(path: e.relativePath)) { content }.buttonStyle(.plain)
+                NavigationLink(value: FolderRoute(path: e.relativePath)) { content }.buttonStyle(.press)
             } else if isText(e) {
-                NavigationLink(value: FileRoute(path: e.relativePath, name: e.name)) { content }.buttonStyle(.plain)
+                NavigationLink(value: FileRoute(path: e.relativePath, name: e.name)) { content }.buttonStyle(.press)
             } else {
-                Button { if let u = c.absolute(e) { sharing = ShareItem(url: u) } } label: { content }.buttonStyle(.plain)
+                Button { if let u = c.absolute(e) { sharing = ShareItem(url: u) } } label: { content }.buttonStyle(.press)
             }
         }
         .listRowBackground(Color.clear)

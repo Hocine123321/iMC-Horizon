@@ -82,7 +82,7 @@ def parse(data):
             seen.add(vs)
             f = vd.get("file") if isinstance(vd.get("file"), dict) else {}
             fname, furl, fsha, fsig, fsize = f.get("name"), f.get("url"), f.get("sha256"), f.get("signature"), count(f, "size")
-            if not isinstance(fname, str) or not plain_name(fname) or (ext and not fname.endswith("." + ext)): raise Bad(pid + " file name")
+            if not isinstance(fname, str) or not plain_name(fname) or (ext and not fname.endswith("." + ext) and not (kind == "native-mod" and fname.endswith(".hmod"))): raise Bad(pid + " file name")
             if not (isinstance(furl, str) and furl.startswith("https://") and nows(furl)): raise Bad(pid + " file url")
             if sup == "installable" and not registry_file_url(furl): raise Bad(pid + " file host")
             if not hex64(fsha): raise Bad(pid + " sha")
@@ -176,7 +176,8 @@ def offline():
     # native mods are listed but never installable; their host is not checked (not installed)
     nm = proj(id="big_native", kind="native-mod"); nm["versions"][0]["file"].update(name="big.hnmod", url="https://example.org/big.hnmod")
     check("a native mod is listed as needs-desktop", parse(idx(nm))["projects"][0]["support"] == "needs-desktop")
-    check("a native mod still needs a .hnmod name", refused(idx(dict(nm, versions=[dict(nm["versions"][0], file=dict(nm["versions"][0]["file"], name="big.hmod"))]))))
+    check("a native mod may be a .hmod since the registry's cutover to source packages", not refused(idx(dict(nm, versions=[dict(nm["versions"][0], file=dict(nm["versions"][0]["file"], name="big.hmod"))]))))
+    check("a native mod is still not a .zip", refused(idx(dict(nm, versions=[dict(nm["versions"][0], file=dict(nm["versions"][0]["file"], name="big.zip"))]))))
     check("modpack, shaderpack, datapack are not-yet", all(support(k) == "not-yet" for k in ("modpack", "shaderpack", "datapack", "world")))
     check("mod, resourcepack, shader are installable", all(support(k) == "installable" for k in ("mod", "resourcepack", "shader")))
 

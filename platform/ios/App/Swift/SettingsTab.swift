@@ -42,21 +42,21 @@ struct SettingsTab: View {
                         GlassGroup {
                             link(.look, "paintpalette.fill", .brand, "Look", "Appearance, colours, haptics.")
                             Sep()
-                            link(.game, "gamecontroller.fill", .brand2, "Game", "Start-up, Play, downloads.")
+                            link(.game, "gamecontroller.fill", .brand, "Game", "Start-up, Play, downloads.")
                             Sep()
                             link(.marketplace, "shippingbox.fill", .brand, "Marketplace", "What the Packs tab shows.")
                         }
                         GlassGroup {
-                            link(.download, "arrow.down.circle.fill", .brand2, "Download Minecraft", "Get the game files from Mojang.")
+                            link(.download, "arrow.down.circle.fill", .brand, "Download Minecraft", "Get the game files from Mojang.")
                             Sep()
                             link(.files, "externaldrive.fill", .brand, "Game files", "Import, check or replace them.")
                             Sep()
-                            link(.fileManager, "folder.fill", .brand2, "File manager", "Everything in the Horizon folder.")
+                            link(.fileManager, "folder.fill", .brand, "File manager", "Everything in the Horizon folder.")
                         }
                         GlassGroup {
                             link(.diagnostics, "stethoscope", .brand, "Diagnostics", "Run a check, read the logs.")
                             Sep()
-                            link(.about, "info.circle.fill", .brand2, "About", "Version, licences, credits.")
+                            link(.about, "info.circle.fill", .brand, "About", "Version, licences, credits.")
                         }
                         if prefs.devMode {
                             GlassGroup {
@@ -115,7 +115,7 @@ struct SettingsTab: View {
             }
             .padding(18).frame(maxWidth: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .glassCard(cornerRadius: 28, tint: brand.opacity(0.18), interactive: true)
     }
 
@@ -123,7 +123,7 @@ struct SettingsTab: View {
         Button { Haptics.select(); path.append(route) } label: {
             RowLabel(symbol: symbol, tone: tone, title: title, detail: detail)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 
@@ -220,7 +220,7 @@ struct LookSettingsPage: View {
                           detail: "Draws list rows, groups, chips and small pills as flat tinted shapes instead of Liquid Glass. The big cards and the system's own bars keep their glass. Easier on an older phone and on the battery.",
                           isOn: $prefs.lightweight)
                 Sep()
-                ToggleRow(symbol: "battery.25percent", tone: .brand2, title: "Also in Low Power Mode",
+                ToggleRow(symbol: "battery.25percent", tone: .brand, title: "Also in Low Power Mode",
                           detail: "Switches to lightweight visuals by itself while Low Power Mode is on.",
                           isOn: $prefs.lightweightAuto)
             }
@@ -228,7 +228,7 @@ struct LookSettingsPage: View {
             GlassGroup {
                 ToggleRow(symbol: "hand.tap.fill", title: "Haptics", detail: "A light tap on buttons and tabs.", isOn: $prefs.haptics)
                 Sep()
-                ToggleRow(symbol: "wind", tone: .brand2, title: "Reduce motion", detail: "No bounce on switches and tabs.", isOn: $prefs.reduceMotion)
+                ToggleRow(symbol: "wind", tone: .brand, title: "Reduce motion", detail: "No bounce on switches and tabs.", isOn: $prefs.reduceMotion)
                 Sep()
                 ToggleRow(symbol: "list.bullet", title: "Compact lists", detail: "Marketplace rows without the description line.", isOn: $prefs.compactLists)
             }
@@ -266,13 +266,14 @@ struct LookSettingsPage: View {
                 Button { Haptics.select(); AppIconTheme.choose(preset) } label: {
                     VStack(spacing: 8) {
                         IconPreview(preset: preset, size: 72)
-                            .overlay(RoundedRectangle(cornerRadius: 72 * 0.225, style: .continuous).strokeBorder(selected ? brand : Color.clear, lineWidth: 3).padding(-3))
+                            .overlay(RoundedRectangle(cornerRadius: 72 * 0.2237, style: .continuous).strokeBorder(selected ? brand : Color.clear, lineWidth: 3).padding(-3))
+                            .animation(Motion.spring, value: selected)
                         Text(preset.name).font(.caption.weight(selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(selected ? Color.primary : Color.secondary)
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("\(preset.name) icon")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -297,7 +298,7 @@ struct LookSettingsPage: View {
             .frame(maxWidth: .infinity)
             .glassCard(cornerRadius: 18, tint: selected ? brand.opacity(0.25) : nil, interactive: true, repeated: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -334,7 +335,7 @@ struct GameSettingsPage: View {
                           detail: "Skips the launcher when the game files are ready. It comes back after a crash, or when a file named open-launcher is in the Horizon folder.",
                           isOn: $prefs.opensGameDirectly)
                 Sep()
-                ToggleRow(symbol: "questionmark.circle.fill", tone: .brand2, title: "Ask before Play",
+                ToggleRow(symbol: "questionmark.circle.fill", tone: .brand, title: "Ask before Play",
                           detail: "Play closes the app and the game starts the next time it opens. This asks first.",
                           isOn: $prefs.confirmPlay)
             }
@@ -346,7 +347,7 @@ struct GameSettingsPage: View {
             }
             SectionLabel("Account")
             GlassGroup {
-                ToggleRow(symbol: "person.crop.square.fill", tone: .brand2, title: "Show my Minecraft head",
+                ToggleRow(symbol: "person.crop.square.fill", tone: .brand, title: "Show my Minecraft head",
                           detail: "Loads your skin from Mojang's own servers to show it on the Account page. Off, nothing extra is requested.",
                           isOn: $prefs.showHead)
             }
@@ -369,7 +370,7 @@ struct MarketplaceSettingsPage: View {
             }
             SectionLabel("What to show")
             GlassGroup {
-                ToggleRow(symbol: "puzzlepiece.extension.fill", tone: .brand2, title: "Show mods",
+                ToggleRow(symbol: "puzzlepiece.extension.fill", tone: .brand, title: "Show mods",
                           detail: "Adds a Mods tab. Mods change the game and are off in the game until you turn them on.",
                           isOn: $prefs.showMods)
                 Sep()
@@ -377,7 +378,7 @@ struct MarketplaceSettingsPage: View {
                           detail: "Adds a Shaders tab. Shaders have not been tested on a phone.",
                           isOn: $prefs.showShaders)
                 Sep()
-                ToggleRow(symbol: "square.grid.2x2.fill", tone: .brand2, title: "Show everything else",
+                ToggleRow(symbol: "square.grid.2x2.fill", tone: .brand, title: "Show everything else",
                           detail: "Adds an Everything tab, including native mods and kinds the app cannot install yet.",
                           isOn: $prefs.showOtherKinds)
             }

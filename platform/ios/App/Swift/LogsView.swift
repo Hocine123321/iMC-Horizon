@@ -42,7 +42,7 @@ struct LogsView: View {
             .scrollIndicators(.hidden)
             .overlay(alignment: .bottomTrailing) {
                 if source == .game || source == .startup {
-                    Button { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } label: { Image(systemName: "arrow.down.to.line").font(.headline).frame(width: 44, height: 44) }
+                    Button { withAnimation(Motion.smooth) { proxy.scrollTo("end", anchor: .bottom) } } label: { Image(systemName: "arrow.down.to.line").font(.headline).frame(width: 44, height: 44) }
                         .secondaryAction().circleShape().padding(18)
                         .accessibilityLabel("Jump to the end")
                 }
@@ -67,7 +67,7 @@ struct LogsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Search the log", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain) }
+                    if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.press) }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10).glassCapsule()
             }

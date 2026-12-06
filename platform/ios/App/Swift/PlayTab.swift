@@ -20,7 +20,7 @@ struct PlayTab: View {
                     if state.hasCrash { crashCard }
                     HStack(spacing: 14) {
                         tile("Download", "arrow.down.circle.fill", "Get the game files from Mojang.", .brand) { open(.download) }
-                        tile("Game files", "folder.fill", "Import or check a prepared folder.", .brand2) { open(.files) }
+                        tile("Game files", "folder.fill", "Import or check a prepared folder.", .brand) { open(.files) }
                     }
                     storageCard
                     footer
@@ -90,12 +90,13 @@ struct PlayTab: View {
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 32, tint: brand.opacity(0.22))
+        .animation(Motion.smooth, value: state.isReady)
     }
 
     private var crashCard: some View {
         Button { Haptics.tap(); open(.diagnostics) } label: {
             HStack(spacing: 14) {
-                IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand2, size: 40)
+                IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("The game stopped unexpectedly").font(.body.weight(.semibold))
                     Text("There is a crash report. Open Diagnostics to read it or run a check.")
@@ -106,7 +107,7 @@ struct PlayTab: View {
             }
             .padding(16).frame(maxWidth: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), interactive: true, repeated: true)
     }
 
@@ -122,7 +123,7 @@ struct PlayTab: View {
             }
             .padding(16).frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .glassCard(cornerRadius: 26, interactive: true, repeated: true)
     }
 

@@ -36,7 +36,7 @@ enum MarketKind {
     static func tone(_ kind: String) -> IconTile.Tone {
         switch kind {
         case "resourcepack": return .brand
-        case "mod", "modpack": return .brand2
+        case "mod", "modpack": return .brand
         case "shader", "shaderpack": return .warn
         case "datapack": return .ok
         default: return .neutral
@@ -349,7 +349,7 @@ struct MarketplaceTab: View {
                         if c.pageCount > 1 { PagerBar(page: c.page, pages: c.pageCount, goTo: { c.goTo($0) }) }
                         ForEach(c.rows) { row in
                             NavigationLink(value: row) { MarketRowView(row: row, compact: prefs.compactLists) }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                         }
                         if let footer = c.footer {
                             Text(footer).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -361,7 +361,7 @@ struct MarketplaceTab: View {
                 }
               }
               // A new page starts at the top.
-              .onChange(of: c.page) { _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
+              .onChange(of: c.page) { _ in withAnimation(Motion.smooth) { proxy.scrollTo("top", anchor: .top) } }
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
@@ -394,7 +394,7 @@ struct MarketplaceTab: View {
                             .padding(.horizontal, 16).padding(.vertical, 9)
                             .glassCapsule(tint: on ? brand.opacity(0.55) : nil, interactive: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -445,7 +445,7 @@ struct PagerBar: View {
             Image(systemName: symbol).font(.subheadline.weight(.bold)).frame(width: 38, height: 38)
                 .glassCircle(interactive: true, repeated: true)
         }
-        .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.35)
+        .buttonStyle(.press).disabled(!enabled).opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
     }
 }

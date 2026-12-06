@@ -93,7 +93,7 @@ struct DiagnosticsPage: View {
     private var summaryCard: some View {
         VStack(spacing: 14) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [brand, brand2], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 72, height: 72)
+                Circle().fill(LinearGradient(colors: [brand, brand.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 72, height: 72)
                 Image(systemName: summarySymbol).font(.system(size: 32, weight: .semibold)).foregroundStyle(.white)
             }
             Text(summaryTitle).font(.system(.title2, design: .rounded).weight(.bold)).multilineTextAlignment(.center)
@@ -189,19 +189,19 @@ struct DiagnosticsPage: View {
             SectionLabel("Tools")
             GlassGroup {
                 Button { shareAll() } label: { RowLabel(symbol: "square.and.arrow.up.fill", title: "Share all diagnostic files", detail: "Crash reports, logs, the session log and the start-up report, as files.") }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 Sep()
-                ToggleRow(symbol: "testtube.2", tone: .brand2, title: "Run the JIT probes on the next start",
+                ToggleRow(symbol: "testtube.2", tone: .brand, title: "Run the JIT probes on the next start",
                           detail: "Tries two ways of getting executable memory (MAP_JIT) once per start and records the answer. Needs JIT enabled for the app from a debugger tool first.",
                           isOn: Binding(get: { probesOn }, set: { setProbes($0) }))
                 Sep()
                 Button { try? FileManager.default.removeItem(atPath: DiagFiles.path("probe-state.txt")); note = "Probe history cleared: the probes run again on the next start." } label: {
                     RowLabel(symbol: "arrow.counterclockwise", title: "Forget earlier probe results", detail: "So the probes can run again.", chevron: false)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.press)
                 Sep()
-                Button { confirmClearCaches = true } label: { RowLabel(symbol: "trash.slash.fill", title: "Clear caches", detail: "Marketplace list, unfinished downloads, saved heads.", chevron: false) }.buttonStyle(.plain)
+                Button { confirmClearCaches = true } label: { RowLabel(symbol: "trash.slash.fill", title: "Clear caches", detail: "Marketplace list, unfinished downloads, saved heads.", chevron: false) }.buttonStyle(.press)
                 Sep()
-                Button { confirmClearLogs = true } label: { RowLabel(symbol: "trash.fill", tone: .brand2, title: "Delete the logs", detail: "Crash reports, game log, session log.", chevron: false) }.buttonStyle(.plain)
+                Button { confirmClearLogs = true } label: { RowLabel(symbol: "trash.fill", tone: .brand, title: "Delete the logs", detail: "Crash reports, game log, session log.", chevron: false) }.buttonStyle(.press)
             }
             if let note { Text(note).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
         }

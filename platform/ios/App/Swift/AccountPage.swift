@@ -195,7 +195,7 @@ struct AccountPage: View {
                     Label(formatted(uuid), systemImage: "doc.on.doc").font(.system(size: 11, design: .monospaced))
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .buttonStyle(.press).foregroundStyle(.secondary)
                 .accessibilityLabel("Copy the profile ID")
             }
         }
@@ -215,7 +215,7 @@ struct AccountPage: View {
                 RowLabel(symbol: "clock.fill", tone: .brand, title: "Last checked",
                          detail: c.lastChecked.map { Self.dateText($0) } ?? "Not since the sign-in was made.", chevron: false)
                 Sep()
-                RowLabel(symbol: "lock.fill", tone: .brand2, title: "Sign-in storage",
+                RowLabel(symbol: "lock.fill", tone: .brand, title: "Sign-in storage",
                          detail: "In this phone's Keychain, for this phone only.", chevron: false)
                 Sep()
                 RowLabel(symbol: "gamecontroller.fill", tone: .brand, title: "In the game",
@@ -285,7 +285,7 @@ struct AccountPage: View {
                     .font(.system(size: 44, weight: .heavy, design: .monospaced)).tracking(4)
                     .minimumScaleFactor(0.5).lineLimit(1)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityLabel("Sign-in code \(c.userCode.map { String($0) }.joined(separator: " ")). Tap to copy.")
             Text("It is copied for you. Tap it to copy again.").font(.footnote).foregroundStyle(.secondary)
             Button { Haptics.tap(); c.openMicrosoft() } label: {
@@ -308,7 +308,7 @@ struct AccountPage: View {
 
     private func errorCard(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand2, size: 36)
+            IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand, size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Could not sign in").font(.headline)
                 Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

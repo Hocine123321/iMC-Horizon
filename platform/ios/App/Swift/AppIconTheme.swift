@@ -72,22 +72,22 @@ enum AppIconTheme {
     }
 }
 
-/// A small picture of one of the app icons for the picker: the sky, the ground and the dirt block, in the theme's colours.
-/// (The real icons are the files tools/make_app_icon.py draws; iOS does not let an app load its own icon files by name.)
+/// The picture of one of the app icons for the picker: the icon itself. tools/make_app_icon.py writes each icon, small, as an
+/// ordinary image set (IconPreview-<theme>), because iOS does not let an app load its own icon sets by name; the set holds the
+/// 'any' and the dark picture, so it follows light and dark mode as the home screen does. (It used to be redrawn in SwiftUI,
+/// which never matched the real icon.)
 struct IconPreview: View {
     let preset: ThemePreset
     var size: CGFloat = 72
 
     var body: some View {
-        let c1 = Palette.plain(hex: preset.first), c2 = Palette.plain(hex: preset.second)
-        ZStack(alignment: .bottom) {
-            LinearGradient(colors: [Color(red: 0.03, green: 0.05, blue: 0.13), Color(red: 0.055, green: 0.078, blue: 0.18)], startPoint: .top, endPoint: .bottom)
-            LinearGradient(colors: [.clear, c1.opacity(0.30)], startPoint: .top, endPoint: .bottom)
-            Rectangle().fill(Color(red: 0.04, green: 0.06, blue: 0.10)).overlay(c2.opacity(0.24)).frame(height: size * 0.36)
-            BrandMark().frame(width: size * 0.72, height: size * 0.72).offset(y: -size * 0.06)
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
-        .accessibilityHidden(true)
+        Image("IconPreview-" + preset.id)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5))
+            .accessibilityHidden(true)
     }
 }

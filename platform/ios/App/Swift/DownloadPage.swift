@@ -148,7 +148,7 @@ struct DownloadPage: View {
     private var hero: some View {
         VStack(spacing: 14) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [brand, brand2], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 76, height: 76)
+                Circle().fill(LinearGradient(colors: [brand, brand.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 76, height: 76)
                 Image(systemName: icon).font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
             }
             Text(title).font(.system(.title2, design: .rounded).weight(.bold)).multilineTextAlignment(.center)
@@ -237,7 +237,7 @@ struct DownloadPage: View {
             RowLabel(symbol: "externaldrive.fill", tone: free > 2_500_000_000 ? .ok : .warn, title: "Free space",
                      detail: "\(ByteText.string(free)) free. The download needs about 2.5 GB while it works.", chevron: false)
             Sep()
-            RowLabel(symbol: "wifi", tone: .brand2, title: "Connection",
+            RowLabel(symbol: "wifi", tone: .brand, title: "Connection",
                      detail: "Use Wi-Fi. A stopped download carries on where it left off.", chevron: false)
             Sep()
             RowLabel(symbol: "checkmark.shield.fill", tone: .brand, title: "Checked on arrival",

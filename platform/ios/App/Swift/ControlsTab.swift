@@ -57,32 +57,32 @@ struct ControlsTab: View {
                         GlassGroup {
                             ToggleRow(symbol: "hand.tap.fill", title: "On-screen buttons", detail: "Show the buttons on the screen while you play.", isOn: store.binding("touchControls"))
                             Sep()
-                            ChoiceRow(symbol: "rectangle.dashed", tone: .brand2, title: "Screen margin", detail: "Keeps the buttons away from the notch, the corners and the home bar.",
+                            ChoiceRow(symbol: "rectangle.dashed", tone: .brand, title: "Screen margin", detail: "Keeps the buttons away from the notch, the corners and the home bar.",
                                       names: margin, selection: store.stepBinding("safeMargin"))
                         }
                         SectionLabel("Looking and moving")
                         GlassGroup {
                             ChoiceRow(symbol: "eye.fill", title: "Look speed", detail: "How far the view turns when you drag across the world.", names: look, selection: store.stepBinding("lookSpeed"))
                             Sep()
-                            ChoiceRow(symbol: "circle.dotted", tone: .brand2, title: "Stick size", detail: "How far you slide the steering finger to walk at full speed.", names: size, selection: store.stepBinding("stickSize"))
+                            ChoiceRow(symbol: "circle.dotted", tone: .brand, title: "Stick size", detail: "How far you slide the steering finger to walk at full speed.", names: size, selection: store.stepBinding("stickSize"))
                             Sep()
                             ChoiceRow(symbol: "arrow.left.and.right.square", title: "Steering area", detail: "How much of the left side of the screen steers.", names: zone, selection: store.stepBinding("moveZone"))
                             Sep()
-                            ToggleRow(symbol: "figure.run", tone: .brand2, title: "Auto sprint", detail: "Push the stick forward to its edge and you sprint, without holding Run.", isOn: store.binding("autoSprint"))
+                            ToggleRow(symbol: "figure.run", tone: .brand, title: "Auto sprint", detail: "Push the stick forward to its edge and you sprint, without holding Run.", isOn: store.binding("autoSprint"))
                             Sep()
                             ToggleRow(symbol: "arrow.up.to.line", title: "Double tap to jump", detail: "Tap the world twice quickly to jump.", isOn: store.binding("doubleTapJump"))
                             Sep()
-                            ChoiceRow(symbol: "timer", tone: .brand2, title: "Hold to mine", detail: "How long you hold a finger still before it starts mining.", names: hold, selection: store.stepBinding("holdTime"))
+                            ChoiceRow(symbol: "timer", tone: .brand, title: "Hold to mine", detail: "How long you hold a finger still before it starts mining.", names: hold, selection: store.stepBinding("holdTime"))
                         }
                         SectionLabel("Menus and inventory")
                         GlassGroup {
                             ChoiceRow(symbol: "hand.point.up.left.fill", title: "Menu touch", detail: "How far a finger can drift on a menu and still count as a tap.", names: menu, selection: store.stepBinding("menuTouch"))
                             Sep()
-                            ToggleRow(symbol: "cursorarrow", tone: .brand2, title: "Cursor in inventory", detail: "Shows the cursor whenever an inventory is open.", isOn: store.binding("cursorInventory"))
+                            ToggleRow(symbol: "cursorarrow", tone: .brand, title: "Cursor in inventory", detail: "Shows the cursor whenever an inventory is open.", isOn: store.binding("cursorInventory"))
                             Sep()
                             ChoiceRow(symbol: "speedometer", title: "Cursor speed", detail: "How far the cursor moves for each bit your finger travels.", names: look, selection: store.stepBinding("cursorSpeed"))
                             Sep()
-                            ToggleRow(symbol: "eye.slash.fill", tone: .brand2, title: "Grey out unused settings", detail: "Greys out game settings that do nothing on an iPhone.", isOn: store.binding("greyUnused"))
+                            ToggleRow(symbol: "eye.slash.fill", tone: .brand, title: "Grey out unused settings", detail: "Greys out game settings that do nothing on an iPhone.", isOn: store.binding("greyUnused"))
                         }
                         SectionLabel("Performance")
                         GlassGroup {
@@ -90,26 +90,26 @@ struct ControlsTab: View {
                                       isOn: store.binding("autoPerformance"))
                             if store.bool("autoPerformance") {
                                 Sep()
-                                ChoiceRow(symbol: "clock.badge.exclamationmark", tone: .brand2, title: "Reacts", detail: "Early: while there is still room. Relaxed: only close to the limit.", names: reacts, selection: store.stepBinding("autoSensitivity"))
+                                ChoiceRow(symbol: "clock.badge.exclamationmark", tone: .brand, title: "Reacts", detail: "Early: while there is still room. Relaxed: only close to the limit.", names: reacts, selection: store.stepBinding("autoSensitivity"))
                                 Sep()
                                 ChoiceRow(symbol: "square.stack.3d.down.right", title: "Lowest distance", detail: "It never lowers the render distance below this.", names: distances, selection: store.stepBinding("autoMinDistance"))
                                 Sep()
-                                ToggleRow(symbol: "mountain.2.fill", tone: .brand2, title: "Cut far terrain", detail: "Shortens or turns off far terrain first: it costs the least picture.", isOn: store.binding("autoFarTerrain"))
+                                ToggleRow(symbol: "mountain.2.fill", tone: .brand, title: "Cut far terrain", detail: "Shortens or turns off far terrain first: it costs the least picture.", isOn: store.binding("autoFarTerrain"))
                                 Sep()
                                 ToggleRow(symbol: "binoculars.fill", title: "Lower render distance", detail: "Two chunks at a time, down to the lowest distance. The biggest saving.", isOn: store.binding("autoRenderDistance"))
                                 Sep()
-                                ToggleRow(symbol: "aspectratio.fill", tone: .brand2, title: "Lower resolution", detail: "A last resort. It softens every pixel.", isOn: store.binding("autoResolution"))
+                                ToggleRow(symbol: "aspectratio.fill", tone: .brand, title: "Lower resolution", detail: "A last resort. It softens every pixel.", isOn: store.binding("autoResolution"))
                             }
                         }
                         SectionLabel("Calibration")
                         GlassGroup {
                             ChoiceRow(symbol: "arrow.left.and.right", title: "Touch shift X", detail: "Moves every touch sideways, in pixels. Use a negative value if your finger lands right of where it acts.", names: shift, selection: store.stepBinding("shiftX"))
                             Sep()
-                            ChoiceRow(symbol: "arrow.up.and.down", tone: .brand2, title: "Touch shift Y", detail: "Moves every touch up or down. Use a negative value if your finger lands below where it acts.", names: shift, selection: store.stepBinding("shiftY"))
+                            ChoiceRow(symbol: "arrow.up.and.down", tone: .brand, title: "Touch shift Y", detail: "Moves every touch up or down. Use a negative value if your finger lands below where it acts.", names: shift, selection: store.stepBinding("shiftY"))
                             Sep()
                             ChoiceRow(symbol: "arrow.left.and.right.square", title: "Button shift X", detail: "Moves where the buttons answer, not how they are drawn.", names: shift, selection: store.stepBinding("buttonShiftX"))
                             Sep()
-                            ChoiceRow(symbol: "arrow.up.and.down.square", tone: .brand2, title: "Button shift Y", detail: "Moves where the buttons answer, up or down.", names: shift, selection: store.stepBinding("buttonShiftY"))
+                            ChoiceRow(symbol: "arrow.up.and.down.square", tone: .brand, title: "Button shift Y", detail: "Moves where the buttons answer, up or down.", names: shift, selection: store.stepBinding("buttonShiftY"))
                         }
                         Button(role: .destructive) { confirmReset = true } label: {
                             Text("Reset game settings").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)

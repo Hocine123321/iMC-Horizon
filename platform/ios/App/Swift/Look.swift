@@ -295,9 +295,11 @@ struct Sep: View {
     }
 }
 
-/// A rounded square with a symbol on a blue or red gradient: the icon of a row.
+/// A rounded square with a symbol on a gradient of the theme's first colour: the icon of a row. Every row icon is that one
+/// colour (brand2, the theme's second colour, is only for the two colour pickers, whose icons show the colour they change);
+/// ok, warn and bad are for states.
 struct IconTile: View {
-    enum Tone { case brand, brand2, neutral, ok, warn }
+    enum Tone { case brand, brand2, neutral, ok, warn, bad }
     let symbol: String
     var tone: Tone = .brand
     var size: CGFloat = 34
@@ -313,6 +315,7 @@ struct IconTile: View {
         case .neutral: return [Color.gray, Color.gray.opacity(0.7)]
         case .ok: return [Palette.ok, Palette.ok.opacity(0.7)]
         case .warn: return [Palette.warn, Palette.warn.opacity(0.7)]
+        case .bad: return [Palette.red, Palette.redDeep]
         }
     }
 
@@ -513,4 +516,30 @@ struct BrandMark: View {
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
     }
+}
+
+
+/// The app's motion, in one place so every screen moves the same way: a soft spring for things that change state (a ring
+/// moving to the icon picked, a card changing what it offers), an ease for things that appear and fade, a short ease for
+/// small toggles, and a quick spring for the press of a button.
+enum Motion {
+    static let spring = Animation.spring(response: 0.36, dampingFraction: 0.82)
+    static let smooth = Animation.easeInOut(duration: 0.28)
+    static let quick = Animation.easeOut(duration: 0.16)
+    static let press = Animation.spring(response: 0.22, dampingFraction: 0.75)
+}
+
+/// The press of every card-like button: it sinks a little and dims while the finger is down, and comes back with the same
+/// spring everywhere. (`.plain` shows nothing at all, so a tile did not feel pressed.)
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressStyle {
+    static var press: PressStyle { PressStyle() }
 }

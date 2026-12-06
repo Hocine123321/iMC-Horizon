@@ -36,7 +36,7 @@ struct DeveloperPage: View {
 
             SectionLabel("Sign-in")
             GlassGroup {
-                stateRow("person.badge.key.fill", .brand2, "Sign-in app ID", signInMode.value, signInMode.kind)
+                stateRow("person.badge.key.fill", .brand, "Sign-in app ID", signInMode.value, signInMode.kind)
                 Sep()
                 appIDEditor
             }
@@ -45,11 +45,11 @@ struct DeveloperPage: View {
             GlassGroup {
                 stateRow("shippingbox.fill", .brand, "Launcher", "\(tag) · \(version) (\(build)) · \(commit)", .info)
                 Sep()
-                stateRow("play.rectangle", .brand2, "Play without closing", prefs.inProcessPlay ? "On (next start)" : "Off", prefs.inProcessPlay ? .warn : .info)
+                stateRow("play.rectangle", .brand, "Play without closing", prefs.inProcessPlay ? "On (next start)" : "Off", prefs.inProcessPlay ? .warn : .info)
                 Sep()
                 stateRow("bolt.fill", .brand, "Open straight into the game", prefs.opensGameDirectly ? "On" : "Off", .info)
                 Sep()
-                stateRow("lock.open.fill", .brand2, "Developer mode", "On", .ok)
+                stateRow("lock.open.fill", .brand, "Developer mode", "On", .ok)
             }
 
             Button(role: .destructive) {
@@ -81,7 +81,7 @@ struct DeveloperPage: View {
                     .onSubmit { saveID() }
                 if !idText.isEmpty {
                     Button { idText = ""; idProblem = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                        .buttonStyle(.plain).accessibilityLabel("Clear the field")
+                        .buttonStyle(.press).accessibilityLabel("Clear the field")
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 10).glassCapsule()

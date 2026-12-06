@@ -166,7 +166,9 @@ static BOOL NoWhitespace(NSString *s) {
         id fd = [vd isKindOfClass:NSDictionary.class] ? vd[@"file"] : nil;
         NSString *fname = JText(fd, @"name"), *furl = JText(fd, @"url"), *fsha = JText(fd, @"sha256"), *fsig = JText(fd, @"signature");
         long long fsize = JCount(fd, @"size");
-        if (!fname || ![self isPlainFileName:fname] || (ext && ![fname hasSuffix:[@"." stringByAppendingString:ext]])) VFAIL(@"%@ is not a plain file name for a %@", fname ?: @"(missing)", kind);
+        // A native mod is a .hmod since the registry's cutover to source packages (it was a .hnmod before): either is listed.
+        BOOL nativeHmod = [kind isEqualToString:@"native-mod"] && [fname hasSuffix:@".hmod"];
+        if (!fname || ![self isPlainFileName:fname] || (ext && !nativeHmod && ![fname hasSuffix:[@"." stringByAppendingString:ext]])) VFAIL(@"%@ is not a plain file name for a %@", fname ?: @"(missing)", kind);
         // https for every kind (the desktop's rule); the registry's release host for the kinds the
         // phone can install (the phone's own, stricter rule). A native mod is only listed.
         if (!furl || ![furl hasPrefix:@"https://"] || !NoWhitespace(furl)) VFAIL(@"the file address is not https://");

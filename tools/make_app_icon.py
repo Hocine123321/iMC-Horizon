@@ -6,7 +6,8 @@ in-app mark is (BrandMark in Look.swift: six cells to a face, the same browns ch
 mark are one picture. Each icon is three 1024x1024 files for iOS (any / dark / tinted), no transparency, no baked rounded
 corners: iOS masks it.
 
-    python3 tools/make_app_icon.py --install   # writes every AppIcon*.appiconset into platform/ios/Assets.xcassets
+    python3 tools/make_app_icon.py --install   # writes every AppIcon*.appiconset and IconPreview-*.imageset into platform/ios/Assets.xcassets
+    python3 tools/make_app_icon.py --previews  # only the IconPreview-*.imageset (the picture of each icon in Settings > Look)
     python3 tools/make_app_icon.py --check     # the presets, the asset sets and project.yml agree (CI runs this)
     python3 tools/make_app_icon.py             # writes icon_<theme>_<variant>.png here, for a look
 
@@ -151,6 +152,36 @@ def install():
             json.dump(CONTENTS, f, indent=2)
             f.write("\n")
         print("wrote", folder)
+    install_previews()
+
+
+PREVIEW = 288   # the picker shows each icon at 96 pt; the preview is the real icon, drawn here, at 3x
+PREVIEW_CONTENTS = {
+    "images": [
+        {"filename": "preview-light.png", "idiom": "universal", "scale": "3x"},
+        {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "preview-dark.png", "idiom": "universal", "scale": "3x"},
+    ],
+    "info": {"author": "xcode", "version": 1},
+}
+
+
+def preview_name(preset_id):
+    return "IconPreview-" + preset_id
+
+
+def install_previews():
+    """The picture of each icon for Settings > Look is the icon itself (the 'any' and the dark file, as the home screen
+    picks them), not a redrawing in SwiftUI, which could not match it. iOS gives an app no way to load its own icon sets
+    by name, so each icon is also written, small, as an ordinary image set."""
+    for pid, first, second in PRESETS:
+        folder = os.path.join(ASSETS, preview_name(pid) + ".imageset")
+        os.makedirs(folder, exist_ok=True)
+        for variant, name in (("light", "preview-light.png"), ("dark", "preview-dark.png")):
+            draw(variant, first, second).resize((PREVIEW, PREVIEW), Image.LANCZOS).save(os.path.join(folder, name), optimize=True)
+        with open(os.path.join(folder, "Contents.json"), "w") as f:
+            json.dump(PREVIEW_CONTENTS, f, indent=2)
+            f.write("\n")
+        print("wrote", folder)
 
 
 def check():
@@ -166,6 +197,11 @@ def check():
         for name in ("Contents.json", "icon-light.png", "icon-dark.png", "icon-tinted.png"):
             if not os.path.exists(os.path.join(folder, name)):
                 problems.append(f"missing {set_name(pid)}.appiconset/{name}")
+    for pid, _, _ in PRESETS:
+        folder = os.path.join(ASSETS, preview_name(pid) + ".imageset")
+        for name in ("Contents.json", "preview-light.png", "preview-dark.png"):
+            if not os.path.exists(os.path.join(folder, name)):
+                problems.append(f"missing {preview_name(pid)}.imageset/{name} (python3 tools/make_app_icon.py --previews)")
     yml = open(PROJECT_YML, encoding="utf-8").read()
     m = re.search(r'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES:\s*"([^"]*)"', yml)
     listed = m.group(1).split() if m else []
@@ -181,6 +217,8 @@ def check():
 if __name__ == "__main__":
     if "--install" in sys.argv:
         install()
+    elif "--previews" in sys.argv:
+        install_previews()
     elif "--check" in sys.argv:
         check()
     else:
