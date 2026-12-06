@@ -11,7 +11,7 @@ rendered with wgpu on Metal, wrapped in a SwiftUI launcher built for touch.
 [Roadmap](docs/IOS_IMPLEMENTATION_ROADMAP.md) ·
 [How it works](docs/IOS_DECISIONS_AND_APP_VISION.md)
 
-![45 seconds of gameplay: breaking wood, crafting and walking through the world](docs/media/gameplay/long-gameplay.gif)
+<img src="docs/media/gameplay/long-gameplay.gif" width="720" alt="45 seconds of gameplay: breaking wood, crafting and walking through the world">
 
 </div>
 
