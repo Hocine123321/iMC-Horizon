@@ -1,13 +1,13 @@
 ---
 title: The iMC Horizon launcher
-summary: What the native launcher screens do, how Play works, the look and Settings, the source files, and what is not built yet. Written, compiled on CI, never run on a phone.
+summary: What the native launcher screens do, how Play works, the look and Settings, the source files, and what is not built yet. The SwiftUI launcher has been used on the owner's phone (2026-11-15). Sections dated 2026-11-09 and 2026-11-10 describe the earlier UIKit shell.
 ---
 
 # The launcher
 
 The app opens to a native launcher, not to the game. Source: `platform/ios/App/Launcher*.{h,m}` and, since v36, `platform/ios/App/Swift/`.
 
-## The launcher UI, remade (2026-11-11 and 12; compiled on CI, not yet seen on a phone)
+## The launcher UI, remade (2026-11-11 and 12; the owner has used it on the phone since 2026-11-15)
 
 Every launcher screen is SwiftUI now (`platform/ios/App/Swift/`); the Objective-C side keeps only the logic (account,
 download, marketplace, file rules, diagnostics readings). `Launcher.m` makes `HZLauncherHost.makeRoot()` the window's root.
@@ -127,24 +127,25 @@ If the flag is set but the files fail the check, the launcher opens instead of t
 
 ## Not built yet
 
-- Launcher settings for the engine (graphics API, render distance preset). The launcher's own Settings page exists
-  (appearance, background colour, Marketplace visibility, start-up); engine settings live inside the game, in
-  **Options > Video Settings > iMC** (see `IMC_SETTINGS.md`).
+Checked against the tree on 2026-12-06. The paragraphs under this list that describe upgrading winit, or refusing to start the launcher inside winit's run, are the 2026-11-09 options. The second of those was built later, behind Developer options (`IN_PROCESS_PLAY_DESIGN.md`, `HORIZON_CHANGES.md` section P).
+
+- Launcher controls for the engine's graphics API and render-distance preset. The Controls tab edits the iMC touch and performance settings (`horizon-imc.txt`). The graphics side of iMC Settings stays in the game, under **Options > Video Settings > iMC** (`IMC_SETTINGS.md`).
 - A sign-in checked on a phone (M9 is built and uses the default legacy app ID; it has not been run end to end) and preparation of the game files on the
   phone (M8b: the download is written but has never run; the Java preparation is not).
-- Worlds, Screenshots and Logs pages (M12).
-- Going back to the launcher from inside the game (a pause menu entry). Until then, closing the app
-  returns to it.
-- Play without a relaunch, in one process. winit 0.30's `EventLoop::run` asserts that
-  `UIApplicationMain` has not been called and calls it itself with no app class and no delegate
-  (read in 0.30.13's `ios/event_loop.rs`), so the launcher cannot also call it. Two ways remain:
-  - **Upgrade winit.** Only `0.31.0-beta.4` exists (stable is 0.30.13); it is a restructure into
+- Worlds and Screenshots pages (M12). Logs exist (`LogsView.swift`).
+- The five-cycle memory test for Play without closing the app. Quit Game returns to the launcher in that mode (`App::Idle`, built 2026-11-15) and has not been run on a phone. With the switch off, closing the app is still how you get back to the launcher.
+
+winit 0.30's `EventLoop::run` asserts that
+`UIApplicationMain` has not been called and calls it itself with no app class and no delegate
+(read in 0.30.13's `ios/event_loop.rs`), so the launcher cannot also call it. Two ways were open on 2026-11-09:
+
+- **Upgrade winit.** Only `0.31.0-beta.4` exists (stable is 0.30.13); it is a restructure into
     `winit-core`, `winit-uikit` and others on Rust edition 2024. 107 files and about 270
     `winit::` uses across four crates change, and `Cargo.lock` with them. Needs the owner's
     approval and a machine that can build the render crate; **not started**.
-  - **Start the launcher inside winit's own run**, as a window over winit's, with a hold in the
+- **Start the launcher inside winit's own run**, as a window over winit's, with a hold in the
     engine's `Loading::resumed` / `about_to_wait` (`horizon-client/src/game/loading_screen.rs`)
-    until Play. Read through on 2026-11-09 and **deliberately not built**: it needs a second
+    until Play. Read through on 2026-11-09 and left unbuilt that day: it needs a second
     `UIWindow` raised above winit's and handed back (window level, scene and key-window rules
     differ for a winit-made window), a flag shared between Objective-C and the engine, and the
     launcher's navigation stack torn down without a leak. Each failure is a **black screen with
@@ -152,16 +153,14 @@ If the flag is set but the files fail the check, the launcher opens instead of t
     process, and each try costs a 25 minute build. It would also add a `horizon/` change to the
     rebase list in `docs/HORIZON_CHANGES.md`. The skip switch above already removes the relaunch
     from the normal path, which is most of the gain. If it is wanted anyway, do it behind an
-    off-by-default switch so a bad build cannot lock the owner out.
+    off-by-default switch so a bad build cannot lock the owner out. **This path was built from 2026-11-11** (a second window, the hold, Quit Game back to the launcher). The constraints in this paragraph are why it stayed behind Developer options.
 
 ## Checked and not checked
 
-Compiled on the Mac runner by `ios-shell-check.yml` (syntax only, against the iOS SDK). Not yet run
-on a phone, so the layout (landscape, two columns) and the folder picker's behaviour with the Files
-app are untested.
+This note is from the UIKit shell. The SwiftUI launcher has since been used on the owner's phone. `ios-shell-check.yml` still syntax-checks the Objective-C. There is no recorded formal walkthrough of every page.
 
 
-## Look: dark and light (written 2026-11-10, never run)
+## Look: dark and light (written 2026-11-10, the UIKit shell; replaced by the SwiftUI remake above)
 
 `LauncherTheme.{h,m}` is the one place for colours, buttons and the Background colour strength (`glass:` in `launcher.txt`, the name of the first version). Every colour is dynamic, so all
 screens follow dark or light. The choice is the line `appearance:system|dark|light` in
@@ -194,13 +193,13 @@ system's own controls turn into glass without any code, and the custom ones coul
   tabs that exist only once their switch is on; Modrinth likewise. Checked by `launcher_prefs_check.py`.
 - **The ... menu** is grouped: Library (File manager, Game files), Tools (Diagnostics), Appearance, Settings, About.
 
-## Developer options (2026-11-12, never run on a phone)
+## Developer options (2026-11-12; Play without closing the app was tried on the phone on 2026-11-11, and the page itself has no separate walkthrough)
 
 Features that are off by default because they are unfinished, untested or only useful to testers live on one page, **Developer options** (`Swift/DeveloperPage.swift`), hidden until unlocked, as on Android:
 
 - **Unlock:** About > tap the app mark three times, each within two seconds of the last. The second tap shows "One more tap to open developer options"; the third turns developer mode on (`devMode:true` in `launcher.txt`, so it survives restarts), gives a success haptic and opens the page. Tapping three times again when it is already on just opens the page.
 - **Where it is afterwards:** a **Developer options** row under About in Settings, shown only while developer mode is on. **Turn off developer mode** (bottom of the page) removes the row again. It does not switch the features back off: each keeps the value it has. **Reset launcher settings** also turns developer mode off.
-- **What is on it:** the experimental feature switches (today: *Play without closing the app*, moved here from Settings > Game, same `inProcessPlay` line, same restart rule); the sign-in state (the build's own app ID, test mode, or not set up) and the private test mode: a field to paste another launcher's app ID (Paste, Save, Remove). It is written only to `Documents/Horizon/test-client-id.txt` on the phone (so the Files route still works), checked as letters, digits and dashes (8 to 64), shown masked, and applies to the next sign-in; and a read-only list of this build (launcher version, whether Play-without-closing and open-straight-into-the-game are on).
+- **What is on it:** the experimental feature switches (today: *Play without closing the app*, moved here from Settings > Game, same `inProcessPlay` line, same restart rule); the sign-in state (built-in app ID, or one you set) and **Use a different app ID**: a field to paste another launcher's legacy app ID (Paste, Save, and a control that goes back to the built-in ID). It is written to `Documents/Horizon/app-id.txt` (the older `test-client-id.txt` is still read, then removed when a new ID is saved), checked as letters, digits and dashes (8 to 64), shown masked, and applies to the next sign-in; and a read-only list of this build (launcher version, whether Play-without-closing and open-straight-into-the-game are on). The build's own Azure app ID and the "test mode" wording were removed on 2026-11-18 (`IOS_SIGN_IN.md`).
 - **Adding a feature to it:** a new off-by-default switch goes in `DeveloperPage.swift` under "Experimental features", with a `Prefs` property and a `launcher.txt` line like the others.
 
 Not a security boundary: anyone can find it. It only keeps unfinished things out of the normal settings.

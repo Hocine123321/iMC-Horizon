@@ -1,6 +1,8 @@
 # The Horizon Marketplace on iOS (M14)
 
-Status (2026-11-10, after v33): **browse, install, update, remove and opt-in Modrinth resource packs are written; none has run on a phone.** Install (step 3)
+**Update 2026-12-06.** The screen is SwiftUI (`MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift`). The UIKit files named in the first draft (`LauncherMarketplace.m`, `MarketCells`) are gone. Descriptions are rendered Markdown with an Expand control, and project icons and registry screenshots are loaded. The owner has used Marketplace on the phone (2026-11-12 to 14); there is still no formal walkthrough. As of 2026-12-06, `https://horizon-rust.github.io/horizon-mods/index.json` and `github.com/horizon-rust/horizon-mods` answer 404. The app still requests that index URL (`MarketClient.m`). The rules below are what the code implements.
+
+Status (2026-11-10, after v33): **browse, install, update, remove and opt-in Modrinth resource packs are written.** Install (step 3)
 downloads a mod, resource pack or shader, checks it, puts it in the game's folder and records it; the project page has
 Install / Update / Remove, and the list has an Installed tab. 23 of the registry's 25 non-native projects pass the
 phone's install rules today; the other 2 are signed and are refused (see "Not done"). Removing an installed file the registry later takes down
@@ -15,15 +17,15 @@ launcher's mod browser. If an app of your own organisation was meant, say so.
 |---|---|
 | `MarketIndex.m` | Parses and judges `index.json` (schema 1). No network, no UIKit |
 | `MarketClient.m` | Fetches it from the one fixed address, keeps the last good copy in `Documents/Horizon/marketplace/horizon-index.json`, falls back to it offline |
-| `LauncherPrefs.{h,m}`, `MarketCells.{h,m}`, `ModrinthClient.{h,m}` | The Settings choices (what is hidden until turned on), the card row, and the Modrinth resource pack client |
-| `LauncherMarketplace.m` | The screen (Home > **Marketplace**): card rows and a row of chips (Resource packs and Installed always; Modrinth, Mods, Shaders and Everything once turned on in Settings), search, and a project page with Install / Update / Remove and a progress bar |
+| `LauncherPrefs.{h,m}`, `ModrinthClient.{h,m}` | The Settings choices (what is hidden until turned on) and the Modrinth resource pack client |
+| `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | The screen (Packs tab): rows, chips (Resource packs and Installed always; Modrinth, Mods, Shaders and Everything once turned on in Settings), search, and a project page with Install / Update / Remove, a Markdown description and screenshots |
 | `MarketInstaller.m` | The install rules and the disk work, no network or UIKit: what is refused, where each kind goes, SHA-256, atomic replace, the `mod-browser.json` record, `horizon-mods.txt`, remove |
 | `MarketFetcher.m` | The download: the registry's release address only, redirects only to github.com or `*.githubusercontent.com` (at most 5), cut off at the listed size, 120 s without data |
 
 **What the screen shows.** Name, kind, a plain label (*Works on iPhone*, *Needs a desktop build*, *Not supported
 yet*), the summary, and on the page: authors, licence, categories, the newest version for 26.3 and its size, download
 and star counts, whether the author signs their files, the source link, the author's description and changelog
-exactly as written (plain text, not rendered), and the registry's reason when a file was taken down.
+exactly as written (rendered as Markdown, with Expand when the text is long), and the registry's reason when a file was taken down.
 
 ## Rules, from `crates/horizon-mods/src/index.rs` (read, not remembered)
 
@@ -112,9 +114,6 @@ reads kinds in kebab-case (`"resource-pack"`), so it would have dropped that ent
 - **Shaders are untested on Metal**, and no installed pack has been seen in the game's list. The labels say so.
 - **`api_level`**: the desktop skips a version that needs a newer mod API than the game serves. The phone's engine
   level has not been read, so this is not applied yet; a code mod could be offered that the game then refuses to start.
-- **Registry images**: icons and screenshots are not fetched or shown (the rule is written, the loader is not). Each kind
-  has a coloured tile with a system symbol instead.
-- **Descriptions are plain text**, not rendered Markdown.
 - **The "restart the game" note** after installing a mod, ratings and reporting.
-- **A run on a phone.** Nothing here has loaded the index on a device.
+- **A formal phone walkthrough.** The owner has used the Marketplace; the checks above were not repeated against the live index after the registry URL started returning 404 (2026-12-06).
 - **Registry terms for third-party apps are unverified.** Check them before a public release (roadmap risk).

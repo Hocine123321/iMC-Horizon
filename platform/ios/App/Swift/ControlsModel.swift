@@ -5,8 +5,8 @@ import UIKit
 
 /// The settings the game keeps in `home/horizon-imc.txt` (horizon-client-input/src/imc_settings.rs). The launcher
 /// writes the same file in the same format; the game clamps every value when it reads it, so a bad line can never
-/// give it a stick that cannot move. The game must not be running while the launcher changes it (it is not: the
-/// launcher and the game are separate runs of the app).
+/// give it a stick that cannot move. The game must not be running while the launcher changes it. That holds for the
+/// normal relaunch, and not for in-process Play, where both exist at once (docs/CODE_MAP.md, section 5).
 enum ImcSchema {
     enum Kind { case flag, steps(Int) }
     struct Entry { let key: String; let kind: Kind; let fallback: Int }

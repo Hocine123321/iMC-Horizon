@@ -1,21 +1,21 @@
 ---
 title: Play and Quit Game in one process (design, M24 stage 3)
-summary: What the engine change involves, read from our own sources and from the heyskylo fork. Nothing here is built; it is the plan for a small, flagged, iOS-gated edit to horizon/.
+summary: What the engine change involves, read from our own sources and from the heyskylo fork (now Kelly-Inc/horizon-ios). Steps 1 and 2 are built (2026-11-15). The five-cycle phone test is not.
 ---
 
 # Play and Quit Game in one process
 
 **Status 2026-11-15:** steps 1 and 2 are built (see `HORIZON_CHANGES.md` P.4): `App::Idle`, the quit path, the shell's "engine is idle" call, and a shared copy of the loaded resources so each Play does not leak a new one. Not done: the five-cycle phone test (step 3).
 
-Written 2026-11-10 from reading the code. **Nothing here is compiled or run.** Labels: READ (seen in a file), GUESS (not checked).
+Written 2026-11-10 from reading the code. The status line above is the later state: steps 1 and 2 are compiled. Labels: READ (seen in a file), GUESS (not checked).
 
 ## Today (READ)
 
-- `crates/horizon-client/src/game/loading_screen.rs:515`: `enum App { Loading(Box<Loading>), Ready(Box<Split<'static>>) }`. It only goes one way: `about_to_wait` swaps `Loading` for `Ready` when the game is loaded.
-- The process ends through `event_loop.exit()`: Quit Game in `startup_menu.rs:752`, a failed load, a window close.
+- `crates/horizon-client/src/game/loading_screen.rs` (~558, rechecked 2026-12-06): `enum App` is `Loading`, `Ready`, and `Idle`. On 2026-11-10 it was only `Loading` and `Ready`, and `about_to_wait` swapped `Loading` for `Ready` when the game was loaded.
+- The process ends through `event_loop.exit()` except when in-process Quit Game is allowed (`startup_menu.rs` ~793 calls `ios_hold::request_quit()` first; the line was ~752 when this note was written). A failed load and a window close still end the process.
 - On iOS our launcher is a separate run of the app: Play sets a flag and exits, the next start goes straight to the engine. That relaunch is what stage 3 removes.
 
-## What the fork does (READ, `heyskylo/horizon-ios`, MIT)
+## What the fork does (READ, `heyskylo/horizon-ios`, MIT; the GitHub path now redirects to `Kelly-Inc/horizon-ios`)
 
 One winit loop stays alive for the whole process and the engine is swapped in and out. A 601-line `game/launcher.rs` answers launcher requests (start, state, import, worlds) through a separate crate, `horizon-ios-launcher`, that talks to a native launcher over a queue. It also toggles the window's valid orientations when the launcher covers the game.
 

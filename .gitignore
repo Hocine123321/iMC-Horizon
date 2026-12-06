@@ -4,6 +4,10 @@ target/
 .DS_Store
 xcuserdata/
 DerivedData/
+# Local Xcode output. project.yml is the project; xcodegen writes Horizon.xcodeproj.
+platform/ios/build/
+platform/ios/Horizon.xcodeproj/
+*.ipa
 # Never commit game files (see horizon/CLAUDE.md)
 .local/
 *.jar

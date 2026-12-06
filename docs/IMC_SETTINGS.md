@@ -5,9 +5,9 @@ summary: What the in-game iMC Settings page holds, where it is stored, how it re
 
 # iMC Settings
 
-Written 2026-11-09, brought up to date 2026-11-10 (v33). **Compiled and run on CI only; not yet run on a phone.** The pure parts
+Written 2026-11-09. The settings split below is from 2026-11-17. The touch controls were used on the owner's phone by 2026-11-15 (`NEXT_STEPS.md`). The pure parts
 (`imc_settings.rs`, `to_surface`) have unit tests that pass offline. The page itself, and its link
-to the touch controls, were written without a full engine build and are checked by the CI run.
+to the touch controls, are checked by the CI run.
 
 ## What it is
 

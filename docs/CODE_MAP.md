@@ -24,7 +24,7 @@ Everything else: `docs/` (design notes, history, the engine change list), `tools
 ### Who owns what (working split)
 - **In-game work** (touch, cursor, iMC Settings page, Auto Performance, the engine edits): `horizon/crates/...`
 - **App shell work**: `platform/ios/...`
-- The two meet at **files in the game's home folder** (section 5) and **four C functions** (section 4). Anything that changes one side of those must change the other.
+- The two meet at **files in the game's home folder** (section 5) and the **C functions** in section 4. Anything that changes one side of those must change the other.
 
 ---
 
@@ -34,20 +34,21 @@ Everything else: `docs/` (design notes, history, the engine change list), `tools
 .github/workflows/    CI (section 9)
 docs/                 design notes + HORIZON_CHANGES.md (engine edit list) + patches
 horizon/              the Rust engine (upstream snapshot + our edits)
-  crates/             ~40 crates (section 6)
+  crates/             workspace crates (53 Cargo members, including the bridge and xtask)
   platform/ios-bridge/  the C entry points
   launcher/ xtask/ tools/ tests/ mods/ ...   upstream's desktop launcher, repo tasks, harnesses (not built for iOS)
 platform/ios/         the iOS app
   App/                Objective-C (.m/.h) + main.m
   App/Swift/          SwiftUI launcher
   project.yml         XcodeGen project (the Xcode project is generated, never committed)
-  scripts/build-rust.sh   local build of the Rust library
+  scripts/build-rust.sh   local build of the Rust library (locked, device and simulator)
   tests/              Python mirrors of the Objective-C rules (section 8)
   Assets.xcassets/    app icon
-tools/                check_public_tree.sh, check_stack_budget.py, horizon_diff.sh, make_app_icon.py
+fabric-layer/         Fabric jar front end (its own Cargo workspace; runs no mod code)
+tools/                check_public_tree.sh, check_stack_budget.py, horizon_diff.sh, make_app_icon.py, perf_summary.py
 ```
 
-Size of the engine: about 1.1 million lines of Rust. **Do not read it broadly.** Use this map, then `grep -n "fn <name>"`.
+Size of the engine: about 1.4 million lines of Rust across the crates counted in section 6c. **Do not read it broadly.** Use this map, then `grep -n "fn <name>"`. The game workspace lists 53 members in `horizon/Cargo.toml`.
 
 ---
 
@@ -59,8 +60,8 @@ Size of the engine: about 1.1 million lines of Rust. **Do not read it broadly.**
    - default: sets a start flag, `HorizonCrashReporterCleanExit()`, `exit(0)`; the next launch goes straight to step 4. (The app restarts to run the game.)
    - **in-process play** (`launcher.txt` line `inProcessPlay:true`, Developer options): the engine is already running behind the launcher, held waiting; Play calls `horizon_ios_play()` and `EngineOverlay.dismiss()` removes the launcher window (`SW/EngineOverlay.swift`, `APP/EngineOverlay.m`).
 4. **Start the engine**: `main.m` sets the working directory to `root/home`, rebuilds `argv` with `--resources`, `--home`, `--session-file` (the signed-in account, `APP/GameSession.m`), and calls `horizon_ios_main()` (declared in the bridge, defined in `horizon/platform/ios-bridge/src/lib.rs`). It never returns: winit's `run_app` owns the process from here.
-5. **Engine startup (Rust)**: `horizon_ios_main` -> `horizon_client::entry::main` (`CL/entry.rs`) -> `game::run_with` (`CL/game.rs` ~17192) -> `run_loading` (~17128) shows the loading screen -> `Loading::finish` builds the game with `Game::new_boxed` (`game.rs` ~16149; boxed on purpose, see "stack budget" in section 10) -> the winit event loop (`G/loading_screen.rs` `run_event_loop`, then `G/window_handler.rs`).
-6. **Every frame** (`G/window_handler.rs` `idle`/`about_to_wait`, ~101): `touch_frame` (time passing for fingers), `auto_performance_frame`, then `tick`/`render` in `game.rs` (`fn tick` ~7346, `fn tick_world` ~7444, `fn render` ~13424). HUD is drawn in `hud_layers` (~7659) and the final overlays in the draw block ending `self.draw_touch_controls(&mut batch)` (~7654).
+5. **Engine startup (Rust)**: `horizon_ios_main` -> `horizon_client::entry::main` (`CL/entry.rs`) -> `game::run_with` (`CL/game.rs` ~12297) -> `run_loading` (`G/resource_loader.rs` ~307) shows the loading screen -> `Loading::finish` builds the game with `Game::new_boxed` (`game.rs` ~11391; boxed on purpose, see "stack budget" in section 10) -> the winit event loop (`G/loading_screen.rs` `run_event_loop`, then `G/window_handler.rs`).
+6. **Every frame** (`G/window_handler.rs` `idle` ~176 / `about_to_wait` ~405): `touch_frame` (time passing for fingers), `auto_performance_frame`, then `tick`/`render` in `game.rs` (`fn tick` ~5519, `fn tick_world` ~5613, `fn render` ~8918). HUD is drawn in `hud_layers` (~5851) and the final overlays in the draw block ending `self.draw_touch_controls(&mut batch)` (~5848).
 7. **Lifecycle**: `ApplicationHandler::suspended` and `memory_warning` (`G/window_handler.rs` ~204, ~208) call `G/lifecycle.rs` `app_suspended` (saves the world when the app goes to the background) and `app_memory_warning`.
 
 ---
@@ -76,8 +77,10 @@ Rust exports (in `horizon/platform/ios-bridge/src/lib.rs`), declared for Swift i
 | `horizon_ios_play() -> bool` | the person pressed Play | `ios_hold::play` |
 | `horizon_ios_cancel_hold()` | the app is leaving for good | `ios_hold::cancel` |
 | `horizon_ios_hold_state() -> i32` | 0 not armed, 1 waiting, 2 released, 3 cancelled | `ios_hold::state` |
+| `horizon_ios_take_frame_window(out)` | five `u64` frame counters since the last call | `frame_probe::take` |
+| `horizon_ios_allow_quit()` | Quit Game may return to the launcher | `ios_hold::allow_quit_to_launcher` |
 
-The shell exports one function **to** Rust: `horizon_ios_breadcrumb(const char*)` in `APP/CrashReporter.m` (the engine calls it through `gfx::BREADCRUMB` at start-up stages so a crash report says how far the game got).
+The shell exports two functions **to** Rust: `horizon_ios_breadcrumb(const char*)` in `APP/CrashReporter.m` (the engine calls it through `gfx::BREADCRUMB` at start-up stages so a crash report says how far the game got) and `horizon_ios_engine_idle()` in `APP/EngineOverlay.m` (the engine went Idle after Quit Game; show the launcher again).
 
 **To add a new C function**: add `#[unsafe(no_mangle)] pub extern "C" fn` in the bridge `lib.rs`, declare it in `HorizonApp-Bridging-Header.h` (Swift) or an `extern` (Objective-C), log it in `docs/HORIZON_CHANGES.md` (the bridge is a changed engine file).
 
@@ -148,7 +151,7 @@ All pure logic is in `IN/` (crate `horizon-client-input`) and is **unit tested o
 
 ```
 winit WindowEvent::Touch
-  -> game.rs handle_window_event_inner (~14601): `if let WindowEvent::Touch ... { self.touch_event(..); return; }`
+  -> game.rs handle_window_event_inner (~9829): `if let WindowEvent::Touch ... { self.touch_event(..); return; }`
   -> G/touch.rs touch_event  (calibration -> to_surface -> Back / Cursor-switch / Shift / cursor_event -> button rects)
   -> IN/touch.rs Touch::down / moved / up      returns Vec<Action>
   -> G/touch.rs touch_apply(actions)
@@ -159,7 +162,7 @@ winit WindowEvent::Touch
         Hold(true)      -> entity or block ? hold RightTrigger : (air_hold setting ? start air_wait : nothing)
         PointerTo/Left/Right/Scroll -> synthetic CursorMoved / MouseInput / MouseWheel through handle_window_event
 ```
-Buttons on the screen press **controller buttons** (`PADS[i].button`), so the player's rebinds apply. The pad merges `injected` (horizon-ctl) and `touched` (fingers): `G/pad.rs` (`inject_button` ~213, `set_injected_left` ~217, merge ~330, `late_releases` keeps a one-frame press alive). `Button::RightTrigger` is `key.attack`, `LeftTrigger` is `key.use` (`IN/gamepad.rs` ~322); `G/pad.rs` `pad_action` (~510) routes them to `mouse_mapping` (`G/play_input.rs` ~289), which reaches `tick_mining` (`game.rs` ~7132), `attack_mob` (~10294) and `use_hand` (~6504).
+Buttons on the screen press **controller buttons** (`PADS[i].button`), so the player's rebinds apply. The pad merges `injected` (horizon-ctl) and `touched` (fingers): `G/pad.rs` (`inject_button` ~281). `Button::RightTrigger` is `key.attack`, `LeftTrigger` is `key.use` (`IN/gamepad.rs` `ACTIONS` ~283); `G/pad.rs` `pad_action` routes them to `mouse_mapping` (`G/play_input.rs` ~360), which reaches `tick_mining` (`game.rs` ~5248), `attack_mob` (`G/melee.rs` ~253) and `use_hand` (`G/use_hand.rs` ~21).
 
 Per frame: `G/window_handler.rs` `idle` -> `touch_frame` (applies settings, `cursor_frame`, `Touch::tick`, `touch_apply`, `touch_pulse_frame`, `touch_air_frame`, writes the stick to the pad, `touch_sprint`).
 
@@ -198,7 +201,7 @@ Decision logic -> `IN/touch.rs` (`down/moved/tick/up`, `Feel`, `Layout`, `Action
 `IN/touch_editor_tools.rs` (`BUILT_IN`, `built_in`, `wants_bedrock_controls`, snapping constants `GRID`, `SNAP_RANGE`); editor screen `G/touch_editor.rs` (panel actions are `touch_layout::editor::Action`, laid out by `editor::panel`).
 
 ### Add a new **screen** that fingers and the pad can use
-Add a variant to `enum Screen` (`game.rs` ~966), draw it in the screen draw `match` (~8039 shows `Screen::TouchEditor`), handle its mouse in `handle_window_event_inner` (~15470 shows how), close it in `G/play_keys.rs` (~89), and name it in the screen-name `match` (~1039).
+Add a variant to `enum Screen` (`game.rs` ~647), draw it in the screen draw `match` (~6259 shows `Screen::TouchEditor`), handle its mouse in `handle_window_event_inner` (~10301 and ~10726), close it in `G/play_keys.rs` (~100), and name it in the screen-name `match` (`game.rs` ~723, and `G/control.rs` ~1463).
 
 ### Add an item to the **Auto Performance** governor
 `IN/auto_performance.rs` (`Step`, `Governor::steps`, `Caps`), apply the cap where the engine reads the setting (see `capped_render_distance` call sites above), expose toggles as iMC `Item`s.
@@ -221,19 +224,19 @@ Shell: `SW/LauncherState.swift` `play()`, `playInProcess()`. Engine: `IN/ios_hol
 - **iOS links**: `horizon-ios-bridge` -> `horizon-client` (and everything under it), `horizon-threads`, `horizon-mods`.
 - Separate workspaces (not in the iOS build): `horizon/launcher`, `crates/horizon-telemetry-server`, `crates/horizon-mod-registry`, `third_party/*`.
 
-Sizes (Rust lines): `horizon-client` 633k (919 files), `horizon-client-render` 219k, `horizon-world` 190k, `horizon-protocol` 36k, `horizon-shaders` 24k, `horizon-core` 23k, `horizon-server` 20k, `horizon-client-input` 14k.
+Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files), `horizon-client-render` 276k, `horizon-world` 202k, `horizon-protocol` 52k, `horizon-shaders` 25k, `horizon-core` 25k, `horizon-server` 21k, `horizon-client-input` 17k.
 
 ### Where things are in the engine (verified file names)
 
 | Area | Files |
 |---|---|
-| **Game object and loop** | `CL/game.rs` (17.9k lines: `struct Game`, `tick` ~7346, `tick_world` ~7444, `render` ~13424, `handle_window_event_inner` ~14601, `Screen` enum ~966, `new_boxed` ~16149, `run_with` ~17192); `G/window_handler.rs` (winit callbacks); `G/loading_screen.rs`, `G/loading_window.rs`, `G/startup_menu.rs` (start-up, title); `G/split.rs` (splitscreen) |
-| **Input mapping** | `G/play_keys.rs` (`key_pressed`), `G/play_input.rs` (`mapped_key`, `mouse_mapping`, `hotbar_step`), `G/pointer_capture.rs` (`look_turn`), `G/pad.rs` (controller; touch rides on it), `G/pad_menu.rs` (controller in menus, `gui_scale`), `IN/keybinds.rs`, `IN/gamepad.rs` (default button -> action table `ACTIONS` ~322), `IN/mouse.rs`, `IN/actions.rs` (`Action` enum) |
-| **Player actions** | `G/hand.rs` (clicks, held attack), `game.rs` `tick_mining` ~7132, `attack_mob` ~10294, `use_hand` ~6504, `G/pick_entity.rs` (entity under crosshair), `G/combat.rs`, `G/block_edits.rs` |
-| **Inventory / containers** | `game.rs` `click_inventory` ~9119 and `menu_ops` ~8521, `G/inventory_input.rs`, `G/inventory_slots.rs`, `CL/menu.rs`, `CL/container_screen.rs`, `CL/creative.rs` |
+| **Game object and loop** | `CL/game.rs` (12.8k lines: `struct Game`, `tick` ~5519, `tick_world` ~5613, `render` ~8918, `handle_window_event_inner` ~9829, `Screen` enum ~647, `new_boxed` ~11391, `run_with` ~12297); `G/window_handler.rs` (winit callbacks); `G/loading_screen.rs`, `G/loading_window.rs`, `G/resource_loader.rs` (`run_loading`), `G/startup_menu.rs` (start-up, title); `G/split.rs` (splitscreen) |
+| **Input mapping** | `G/play_keys.rs` (`key_pressed`), `G/play_input.rs` (`mapped_key`, `mouse_mapping`, `hotbar_step`), `G/pointer_capture.rs` (`look_turn`), `G/pad.rs` (controller; touch rides on it), `G/pad_menu.rs` (controller in menus, `gui_scale`), `IN/keybinds.rs`, `IN/gamepad.rs` (default button -> action table `ACTIONS` ~283), `IN/mouse.rs`, `IN/actions.rs` (`Action` enum) |
+| **Player actions** | `G/hand.rs` (clicks, held attack), `game.rs` `tick_mining` ~5248, `G/melee.rs` `attack` / `attack_mob` ~253, `G/use_hand.rs` `use_hand` ~21, `G/pick_entity.rs` (entity under crosshair), `G/combat.rs`, `G/block_edits.rs` |
+| **Inventory / containers** | `G/menu_clicks.rs` `click_inventory` ~731 and `menu_ops` ~110, `G/inventory_input.rs`, `G/inventory_slots.rs`, `CL/menu.rs`, `CL/container_screen.rs`, `CL/creative.rs` |
 | **Menus** | `G/screens.rs` (pause, death), `G/startup_menu.rs`, `CL/title.rs` + `CL/title/`, `RE/options_ui.rs`, `RE/screen_draw.rs`, `RE/ui.rs` (widgets), `RE/settings_shell.rs` (searchable settings frame), `RE/widgets.rs` |
-| **HUD / drawing 2D** | `RE/hud.rs` (atlas, `HudBatch`), `RE/hud_layout.rs`, `RE/hud_overlays.rs`, `RE/font.rs`, `RE/chat.rs`, `RE/tab_list.rs`; the per-frame composition is in `game.rs` (`hud_layers` ~7659, overlays ~7640) |
-| **Renderer** | `RE/gfx.rs` (14.6k lines: `Renderer::new`, `render`, backend choice `open_backend`/`backend_order`), `RE/gfx/*` (cull, occlusion, upload, translucency, flat draws `flat.rs`, timing, lod), shaders `RE/*.wgsl` and `RE/gfx/*.wgsl`, `RE/mesher.rs` (chunk meshing), `RE/streaming.rs` (chunk workers), `RE/light.rs`, `RE/camera.rs` (FOV), `RE/spans.rs` (frame timings), `RE/particles.rs`, `RE/clouds.rs`, `RE/fog.rs` |
+| **HUD / drawing 2D** | `RE/hud.rs` (atlas, `HudBatch`), `RE/hud_layout.rs`, `RE/hud_overlays.rs`, `RE/font.rs`, `RE/chat.rs`, `RE/tab_list.rs`; the per-frame composition is in `game.rs` (`hud_layers` ~5851, `draw_touch_controls` ~5848) |
+| **Renderer** | `RE/gfx.rs` (15.1k lines: `Renderer::new`, `render`, backend choice `open_backend`/`backend_order`), `RE/gfx/*` (cull, occlusion, upload, translucency, flat draws `flat.rs`, timing, lod), shaders `RE/*.wgsl` and `RE/gfx/*.wgsl`, `RE/mesher.rs` (chunk meshing), `RE/streaming.rs` (chunk workers), `RE/light.rs`, `RE/camera.rs` (FOV), `RE/spans.rs` (frame timings), `RE/particles.rs`, `RE/clouds.rs`, `RE/fog.rs` |
 | **Settings** | `RE/settings.rs` (`Settings`, load/save), `RE/options_file.rs` (`options.txt`), `RE/graphics.rs` + `RE/graphics_ui.rs` (Video Settings), `G/options.rs` (apply), `G/render_settings.rs` (build/apply the renderer), `RE/extras.rs` (`horizon-extras.txt`) |
 | **World / server** | `G/integrated.rs` (single player runs on a server thread), `G/levels.rs` (one level per dimension), `G/remote.rs` (client side of any server), `CL/lan/` (LAN host), `G/dedicated.rs`, `G/saving.rs` + `G/persist.rs` + `CL/save.rs` (saves), `G/world_entry.rs` + `G/world_loading.rs` (opening a world), `horizon-world/src/` (`worldgen/`, `level/` block behaviour, `region.rs`, `nbt.rs`, `chunk`, entity physics) |
 | **Mobs** | `CL/mobs.rs` + `CL/mobs/` (species, AI `ai.rs`/`goals.rs`/`brain.rs`, spawning, models `render.rs`/`anim.rs`) |
@@ -305,7 +308,7 @@ Sizes (Rust lines): `horizon-client` 633k (919 files), `horizon-client-render` 2
 | Add a Marketplace source | `APP/MarketClient.m` (index fetch), `MarketIndex.m` (rules: allowed hosts!), `MarketFetcher.m` (redirect rules), `MarketInstaller.m` (install path), UI `SW/MarketplaceTab.swift` + `MarketDetailPage.swift`; Modrinth is `ModrinthClient.m` |
 | Change what the crash reporter records | `APP/CrashReporter.m`; reading side `SW/DiagnosticsEngine.swift` `CrashFiles`/`CrashInfo`, `SW/LogsView.swift` |
 | Add a diagnostics check | `SW/DiagnosticsEngine.swift` (`CheckDef`, `CheckResult`), readings in `APP/Diagnostics.m` |
-| Sign-in behaviour | rules `APP/AccountModel.m`; requests `AccountClient.m`; storage `AccountStore.m`; UI `SW/AccountPage.swift`; `docs/IOS_SIGN_IN.md` (needs an approved Azure app: `HZ_MSA_CLIENT_ID`) |
+| Sign-in behaviour | rules `APP/AccountModel.m`; requests `AccountClient.m`; storage `AccountStore.m`; UI `SW/AccountPage.swift`; `docs/IOS_SIGN_IN.md` (default legacy app ID `HZDefaultClientID`; Developer options can set another in `app-id.txt`) |
 | Permissions / Info.plist / orientations | `platform/ios/project.yml` (`info:`), `APP/Horizon.entitlements` |
 | Change what the game receives on launch | `APP/main.m` (argv), `APP/GameSession.m` (account file) |
 | Edit controls from the launcher | `SW/ControlsTab.swift`, `SW/ControlsModel.swift` (keep in step with the engine, section 5 traps) |
@@ -366,8 +369,8 @@ Version in the app: About page shows `HZBuildTag`, `CFBundleVersion`, `HZCommit`
 ---
 
 ## 11. Docs worth opening
-`docs/HORIZON_CHANGES.md` (every engine edit, by topic A to Q, with risk and how to re-apply), `docs/IMC_SETTINGS.md` (what each iMC setting does), `docs/LAUNCHER.md`, `docs/IOS_TOUCH_AND_LIFECYCLE_DESIGN.md`, `docs/IN_PROCESS_PLAY_DESIGN.md`, `docs/IOS_CRASH_STACK.md`, `docs/IOS_MEMORY_STRATEGY.md`, `docs/IOS_MARKETPLACE.md`, `docs/IOS_SIGN_IN.md`, `docs/IOS_DOWNLOAD_PLAN.md`, `docs/SESSION_LOG.md` (history), `docs/NEXT_STEPS.md`; upstream's `horizon/AGENTS.md` and `horizon/docs/architecture.md` (a feature-to-files table for the whole engine).
+`docs/HORIZON_CHANGES.md` (every engine edit, by topic A to T, with risk and how to re-apply), `docs/IMC_SETTINGS.md` (what each iMC setting does), `docs/LAUNCHER.md`, `docs/IOS_TOUCH_AND_LIFECYCLE_DESIGN.md`, `docs/IN_PROCESS_PLAY_DESIGN.md`, `docs/IOS_CRASH_STACK.md`, `docs/IOS_MEMORY_STRATEGY.md`, `docs/IOS_MARKETPLACE.md`, `docs/IOS_SIGN_IN.md`, `docs/IOS_DOWNLOAD_PLAN.md`, `docs/FABRIC_LAYER.md`, `docs/SESSION_LOG.md` (history), `docs/NEXT_STEPS.md`; upstream's `horizon/AGENTS.md` and `horizon/docs/architecture.md` (a feature-to-files table for the whole engine).
 
 ---
 
-*Verified against `main` at the commit that added this file (see `git log -1 -- docs/CODE_MAP.md`); every file path and function name in it was checked to exist at that time. Line numbers marked `~` drift: search by name. Keep this document current: when you add a file, setting, button or shared file, update the matching table in the same commit.*
+*Line numbers marked `~` were rechecked against `main` on 2026-12-06 for the startup path, the touch trace, and the files named in section 6c. They still drift: search by name. Keep this document current: when you add a file, setting, button or shared file, update the matching table in the same commit.*

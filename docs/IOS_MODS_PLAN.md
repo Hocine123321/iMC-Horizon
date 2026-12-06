@@ -38,9 +38,10 @@ index of 2026-11-10.
 `horizon/` is on upstream `2832168` (2026-11-16). It has `horizon-hooks`, `horizon-mod-api-gen` and `horizon-mods` but **no wasm runtime** (no wasmtime in
 `Cargo.lock`). Upstream `1f0410f` (2026-11-20) has `horizon-mod-wasm`, `horizon-mod-host`, `horizon-mod-runtime` and the rest of the SDK.
 
-Dry run (a scratch copy, nothing changed here): our `docs/horizon-changes-upstream.patch` applied to `1f0410f` with `git apply --reject`: 15 of the 69 files
+Dry run (a scratch copy, nothing changed here, 2026-11-20): our `docs/horizon-changes-upstream.patch` applied to `1f0410f` with `git apply --reject`: 15 of the 69 files
 had rejected hunks, 37 hunks in all (`game.rs` 12, `graphics_ui.rs` 6, `options_ui.rs` 4, `gfx.rs` 3, `settings.rs` 2, the rest 1 each, and `Cargo.lock`
 and `Cargo.toml`). The other 54 files applied cleanly. That is a re-port of a few hours, using `HORIZON_CHANGES.md` as the guide, not a rewrite.
+The patch has since grown to 71 files (sections S and T, 2026-12-06), so those reject counts are the patch as it was on 2026-11-20.
 
 ## Plan
 
