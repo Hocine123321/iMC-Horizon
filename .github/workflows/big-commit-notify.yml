@@ -1,0 +1,182 @@
+name: Big commit notify
+
+# On push, POST commits that change more than 100 lines (additions + deletions
+# against the first parent; binary files ignored) to an external webhook.
+# Required Actions secrets: GROKBOT_WEBHOOK_URL and GROKBOT_WEBHOOK_SECRET.
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Notify on large commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check whether to notify
+        id: gate
+        env:
+          WEBHOOK_URL: ${{ secrets.GROKBOT_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.GROKBOT_WEBHOOK_SECRET }}
+          DELETED: ${{ github.event.deleted }}
+        run: |
+          set -euo pipefail
+          if [ "${DELETED:-false}" = "true" ]; then
+            echo "Branch deleted; nothing to notify."
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if [ -z "${WEBHOOK_URL:-}" ] || [ -z "${WEBHOOK_SECRET:-}" ]; then
+            echo "::notice::GROKBOT_WEBHOOK_URL or GROKBOT_WEBHOOK_SECRET is not set; skipping notification."
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "run=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out full history
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Post commits over 100 lines
+        if: steps.gate.outputs.run == 'true'
+        env:
+          WEBHOOK_URL: ${{ secrets.GROKBOT_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.GROKBOT_WEBHOOK_SECRET }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          PUSHER: ${{ github.event.pusher.name }}
+          SERVER_URL: ${{ github.server_url }}
+          COMMITS_JSON: ${{ toJson(github.event.commits) }}
+          AFTER_SHA: ${{ github.event.after }}
+          DELETED: ${{ github.event.deleted }}
+        run: |
+          set -euo pipefail
+
+          if [ "${DELETED:-false}" = "true" ]; then
+            echo "Branch deleted; nothing to notify."
+            exit 0
+          fi
+
+          if [ -z "${WEBHOOK_URL:-}" ] || [ -z "${WEBHOOK_SECRET:-}" ]; then
+            echo "::notice::GROKBOT_WEBHOOK_URL or GROKBOT_WEBHOOK_SECRET is not set; skipping notification."
+            exit 0
+          fi
+
+          COMMITS_JSON=${COMMITS_JSON:-null}
+          if [ -z "${COMMITS_JSON}" ] || [ "${COMMITS_JSON}" = "null" ]; then
+            COMMITS_JSON='[]'
+          fi
+          AFTER_SHA=${AFTER_SHA:-}
+          REPO=${REPO:?}
+          BRANCH=${BRANCH:?}
+          PUSHER=${PUSHER-}
+          SERVER_URL=${SERVER_URL:?}
+
+          if ! ids=$(jq -r 'if type == "array" then (.[] | .id // empty) else error("commits payload must be an array") end' <<<"${COMMITS_JSON}"); then
+            echo "::error::Could not parse github.event.commits."
+            exit 1
+          fi
+
+          shas=()
+          while IFS= read -r sha; do
+            if [ -n "${sha}" ]; then
+              shas+=("${sha}")
+            fi
+          done <<<"${ids}"
+
+          # github.event.commits is empty for some pushes (new ref with no new
+          # commits listed, or a payload that omitted the list). One commit remains.
+          if [ "${#shas[@]}" -eq 0 ]; then
+            case "${AFTER_SHA}" in
+              "" | 0000000000000000000000000000000000000000) ;;
+              *) shas+=("${AFTER_SHA}") ;;
+            esac
+          fi
+
+          if [ "${#shas[@]}" -eq 0 ]; then
+            echo "No commits in this push."
+            exit 0
+          fi
+
+          qualifying='[]'
+          for sha in "${shas[@]}"; do
+            additions=0
+            deletions=0
+            # Merge commits are measured against the first parent only.
+            # A root commit has no parent; diff it against the empty tree.
+            if git rev-parse --verify --quiet "${sha}^1" >/dev/null; then
+              diff_out=$(git diff --numstat "${sha}^1" "${sha}")
+            else
+              diff_out=$(git diff-tree --numstat --root --no-commit-id -r "${sha}")
+            fi
+
+            while IFS=$'\t' read -r add del _rest || [ -n "${add:-}" ]; do
+              if [ -z "${add:-}" ]; then
+                continue
+              fi
+              # Binary files are reported as "-" in numstat; they are not lines.
+              if [ "${add}" = "-" ] || [ "${del:-}" = "-" ]; then
+                continue
+              fi
+              additions=$((additions + add))
+              deletions=$((deletions + del))
+            done <<<"${diff_out}"
+
+            changed=$((additions + deletions))
+            if [ "${changed}" -le 100 ]; then
+              echo "skip ${sha} (${changed} changed lines)"
+              continue
+            fi
+
+            author=$(git log -1 --format='%an' "${sha}")
+            message=$(git log -1 --format='%s' "${sha}")
+            url="${SERVER_URL%/}/${REPO}/commit/${sha}"
+            # -n: do not read stdin. A job's stdin is empty, and jq would
+            # otherwise emit nothing and exit 0.
+            qualifying=$(jq -n -c \
+              --argjson arr "${qualifying}" \
+              --arg sha "${sha}" \
+              --arg url "${url}" \
+              --arg author "${author}" \
+              --arg message "${message}" \
+              --argjson additions "${additions}" \
+              --argjson deletions "${deletions}" \
+              --argjson changed "${changed}" \
+              '$arr + [{sha:$sha, url:$url, author:$author, message:$message, additions:$additions, deletions:$deletions, changed:$changed}]')
+            echo "include ${sha} (${changed} changed lines)"
+          done
+
+          count=$(jq -n --argjson arr "${qualifying}" '$arr | length')
+          if [ "${count}" -eq 0 ]; then
+            echo "No commits changed more than 100 lines; not sending."
+            exit 0
+          fi
+
+          payload=$(mktemp)
+          trap 'rm -f "${payload}"' EXIT
+          jq -n \
+            --arg repo "${REPO}" \
+            --arg branch "${BRANCH}" \
+            --arg pusher "${PUSHER}" \
+            --argjson commits "${qualifying}" \
+            '{repo:$repo, branch:$branch, pusher:$pusher, commits:$commits}' > "${payload}"
+
+          echo "Posting ${count} commit(s) to the webhook."
+          curl --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 2 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            --connect-timeout 10 \
+            --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer ${WEBHOOK_SECRET}" \
+            -H "Content-Type: application/json" \
+            --data-binary @"${payload}" \
+            "${WEBHOOK_URL}"
