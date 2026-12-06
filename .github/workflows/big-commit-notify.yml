@@ -1,11 +1,14 @@
 name: Big commit notify
 
-# On push, POST commits that change more than 100 lines (additions + deletions
-# against the first parent; binary files ignored) to an external webhook.
-# Required Actions secrets: GROKBOT_WEBHOOK_URL and GROKBOT_WEBHOOK_SECRET.
+# On a branch push, POST commits that change more than 100 lines (additions +
+# deletions against the first parent; binary files ignored) to an external webhook.
+# Tag pushes are not included. Required Actions secrets:
+# GROKBOT_WEBHOOK_URL and GROKBOT_WEBHOOK_SECRET.
 
 on:
   push:
+    branches:
+      - "**"
 
 permissions:
   contents: read
@@ -51,8 +54,6 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           PUSHER: ${{ github.event.pusher.name }}
           SERVER_URL: ${{ github.server_url }}
-          COMMITS_JSON: ${{ toJson(github.event.commits) }}
-          AFTER_SHA: ${{ github.event.after }}
           DELETED: ${{ github.event.deleted }}
         run: |
           set -euo pipefail
@@ -67,20 +68,23 @@ jobs:
             exit 0
           fi
 
-          COMMITS_JSON=${COMMITS_JSON:-null}
-          if [ -z "${COMMITS_JSON}" ] || [ "${COMMITS_JSON}" = "null" ]; then
-            COMMITS_JSON='[]'
-          fi
-          AFTER_SHA=${AFTER_SHA:-}
           REPO=${REPO:?}
           BRANCH=${BRANCH:?}
           PUSHER=${PUSHER-}
           SERVER_URL=${SERVER_URL:?}
 
-          if ! ids=$(jq -r 'if type == "array" then (.[] | .id // empty) else error("commits payload must be an array") end' <<<"${COMMITS_JSON}"); then
-            echo "::error::Could not parse github.event.commits."
+          # Commit ids come from the event file. toJson(github.event.commits) in an
+          # environment variable can exceed Linux's 128KB single-string limit.
+          if [ -z "${GITHUB_EVENT_PATH:-}" ] || [ ! -f "${GITHUB_EVENT_PATH}" ]; then
+            echo "::error::GITHUB_EVENT_PATH is missing."
             exit 1
           fi
+          if ! ids=$(jq -r '(.commits // [])[] | .id // empty' "${GITHUB_EVENT_PATH}"); then
+            echo "::error::Could not read commits from the event payload."
+            exit 1
+          fi
+          created=$(jq -r 'if .created == true then "true" else "false" end' "${GITHUB_EVENT_PATH}")
+          after=$(jq -r '.after // empty' "${GITHUB_EVENT_PATH}")
 
           shas=()
           while IFS= read -r sha; do
@@ -89,12 +93,18 @@ jobs:
             fi
           done <<<"${ids}"
 
-          # github.event.commits is empty for some pushes (new ref with no new
-          # commits listed, or a payload that omitted the list). One commit remains.
+          # A newly created branch whose commits are already in the repo has an empty
+          # list. Falling back to `after` would report that existing head again.
+          # A new branch that does contain new commits lists them, so those are still
+          # reported. An update of an existing branch with an empty list still uses `after`.
           if [ "${#shas[@]}" -eq 0 ]; then
-            case "${AFTER_SHA}" in
+            if [ "${created}" = "true" ]; then
+              echo "New ref lists no commits; not reporting the existing head."
+              exit 0
+            fi
+            case "${after}" in
               "" | 0000000000000000000000000000000000000000) ;;
-              *) shas+=("${AFTER_SHA}") ;;
+              *) shas+=("${after}") ;;
             esac
           fi
 
@@ -167,16 +177,19 @@ jobs:
             '{repo:$repo, branch:$branch, pusher:$pusher, commits:$commits}' > "${payload}"
 
           echo "Posting ${count} commit(s) to the webhook."
+          # Plain --retry resends on timeout and HTTP 408/429/5xx. --retry-all-errors
+          # would also resend after other failures the server may already have accepted.
+          # Idempotency-Key is for the receiver; curl does not dedupe on its own.
           curl --fail-with-body \
             --silent \
             --show-error \
             --retry 2 \
             --retry-delay 2 \
-            --retry-all-errors \
             --connect-timeout 10 \
             --max-time 30 \
             -X POST \
             -H "Authorization: Bearer ${WEBHOOK_SECRET}" \
             -H "Content-Type: application/json" \
+            -H "Idempotency-Key: ${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}" \
             --data-binary @"${payload}" \
             "${WEBHOOK_URL}"
