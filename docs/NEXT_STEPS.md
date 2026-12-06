@@ -1,12 +1,21 @@
-# Next steps (updated 2026-11-15)
+# Next steps (updated 2026-12-06)
 
-This is the working plan. Read the objective first; if a task does not serve it, it waits.
+The order below is still the working plan from 2026-11-15. Facts that have moved since then:
+
+- The newest published IPA is [v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65) (2026-12-06), not v59. Releases are the live list; CI keeps the newest 15 numbered tags.
+- Sign-in uses the built-in legacy app ID (`00000000402b5328`). The own-app-ID path and the "test mode" wording are gone. Developer options still has "Use a different app ID" (`app-id.txt`). It has not been run end to end on a phone.
+- `horizon/` differs from baseline `6a824fc` by **71 files, +11356 / -135** (22 new, 49 modified). Sections S and T (2026-12-06) are the loading veil and the Guide button on the title screen.
+- The launcher's touch editor was redrawn to match the game's (2026-12-06, release v65). `horizon-client-input` has 407 `#[test]` functions (339 when the touch note below was written). That count was not re-run as `cargo test`.
+- `fabric-layer/` (2026-11-21) reads Fabric jars and does not run mods. See `FABRIC_LAYER.md`.
+- `github.com/horizon-rust/horizon` and the mod-registry Pages URL answer 404 as of 2026-12-06. [playhorizon.dev](https://playhorizon.dev) is up and says GitHub is not serving downloads. The app still requests `https://horizon-rust.github.io/horizon-mods/index.json`.
+
+This is the working plan from 2026-11-15. Read the objective first; if a task does not serve it, it waits.
 
 ## Objective
 
 Make iMC the best way to play Minecraft: Java Edition on an iPhone: the game runs well and is smooth, and the app around it (the launcher) feels like a finished native iOS app, not a developer tool.
 
-The game runs on the phone (confirmed 2026-11-10) and the launcher has been remade and is in daily use by the owner. The touch controls are polished and the launcher's main parts are done (owner, 2026-11-15). What is left is testing Quit Game back to the launcher on the phone, making the test sign-in the real one, measuring and tuning, the pieces of the launcher that do not exist yet, and preparing the game files on the phone.
+The game runs on the phone (confirmed 2026-11-10) and the launcher has been remade and is in daily use by the owner. The touch controls are polished and the launcher's main parts are done (owner, 2026-11-15). What was left then is testing Quit Game back to the launcher on the phone, measuring and tuning, the pieces of the launcher that do not exist yet, and preparing the game files on the phone. The test sign-in became the real sign-in in code on 2026-11-18; a phone run of that flow is still open.
 
 ## Rules that stay in force
 
@@ -19,7 +28,7 @@ The game runs on the phone (confirmed 2026-11-10) and the launcher has been rema
 
 ## What has been done (2026-11-10 to 2026-11-14)
 
-Evidence labels: **phone** = the owner has used it on the phone and reported back; **CI** = compiled by CI (and, for Rust logic, covered by tests), not yet confirmed on a phone. Releases: v59 is the newest (2026-11-14).
+Evidence labels: **phone** = the owner has used it on the phone and reported back; **CI** = compiled by CI (and, for Rust logic, covered by tests), not yet confirmed on a phone. Releases named here are as of 2026-11-14 (v59). The newest published IPA on 2026-12-06 is v65.
 
 **Toolchain and pipeline**
 - CI builds on `macos-26` with Xcode 26 and the iOS 26 SDK (v35 onward); the build fails if the SDK is older. It repeats the compiler's first errors as annotations, checks the stack budget (the check was made to match frames by stable name pieces, 2026-11-13), checks that the built app carries every alternate icon, and the shell check keeps the theme list, the icon sets and `project.yml` in agreement. Every IPA carries its version, build number and commit, shown in About. (CI)
@@ -29,7 +38,7 @@ Evidence labels: **phone** = the owner has used it on the phone and reported bac
 - Remade in SwiftUI, portrait, on system Liquid Glass: Play, Packs, Controls and Settings tabs, a blue-and-red palette with nine presets and any two colours, Lightweight visuals, haptics, a dirt-block app icon with one alternate icon per colour theme (or picked by hand). The old UIKit screens are gone. **phone** (the owner has used it and reported problems, which were fixed in later builds; there is no formal walkthrough yet)
 - Account page with the player's head (from Mojang's servers, optional), sign-in code card, ownership check. Download page with speed and time left, retry and states. Game files page (import, check, delete). File manager (flat tinted list, swipe actions, rename, add files, text viewer, share). **phone** for the head, file manager and Marketplace; the rest CI.
 - Marketplace: registry and Modrinth resource packs, install, update, remove, the mod switch, page arrows, and a project page with an overview, a full Markdown description with Expand, and a changelog. (CI)
-- Diagnostics is a real tool now: a check-up the person runs (about thirty checks with advice and a shareable report), a log viewer (crash reading, filters, memory chart), and tools. (CI)
+- Diagnostics is a real tool now: a check-up the person runs (thirty-six checks with advice and a shareable report), a log viewer (crash reading, filters, memory chart), and tools. (CI)
 - "Checking the game files" no longer waits for the whole manifest to be parsed and the folder walked; the verdict is remembered per manifest and the Play tab paints the last answer at once. (CI)
 - Developer options (unlocked from About) hold the experimental switches. A lag pass moved file and settings work off the main thread; the session log gained main-thread tick and stall columns.
 
@@ -70,9 +79,9 @@ Worlds list (size and date) and Screenshots page (with Share and Save to Photos)
 Haptics in the game and an accessibility pass (M19: bigger text, a one-handed layout beyond the left-handed one), controller support (M18; first check whether the iOS build includes the controller feature), clean exit and a one-button bug-report bundle (M20: the check-up report and "share all files" exist, a single zip and the clean-exit marker do not), tests that run the Objective-C rules in CI and a signing guide (M22, M11).
 
 ## What the owner needs to do
-- Install the newest build (it is the first with the engine on upstream 2832168 and with Quit Game back to the launcher) and say whether touch, the launcher and Play-then-Quit work as before; then run the five-cycle test from item 2.
+- Install the newest build and say whether touch, the launcher and Play-then-Quit work as before; then run the five-cycle test from item 2. The engine has been on upstream 2832168 since 2026-11-15, and Quit Game back to the launcher has been in the tree since then; later IPAs (through v65) also include the loading veil, the Guide button and the launcher touch-editor redraw.
 - Say whether the entitlement test build (item 4) could run the probes: Settings > Diagnostics > Tools > "Run the JIT probes on the next start".
 - Try Account > Sign in on a phone and say what the screen shows (item 5).
 
 ## Reference
-Roadmap: `IOS_IMPLEMENTATION_ROADMAP.md` (milestone table and dated progress notes). Decisions: `IOS_DECISIONS_AND_APP_VISION.md`. What the launcher does: `LAUNCHER.md`. Where code lives: `CODE_MAP.md`. What changed under `horizon/`: `HORIZON_CHANGES.md`. What happened and why: `SESSION_LOG.md`. Fork findings: the `heyskylo/horizon-ios` repo (MIT; keep its copyright notice if code is copied).
+Roadmap: `IOS_IMPLEMENTATION_ROADMAP.md` (milestone table and dated progress notes). Decisions: `IOS_DECISIONS_AND_APP_VISION.md`. What the launcher does: `LAUNCHER.md`. Where code lives: `CODE_MAP.md`. What changed under `horizon/`: `HORIZON_CHANGES.md`. What happened and why: `SESSION_LOG.md`. Fork findings: the `heyskylo/horizon-ios` repo, which now redirects to `Kelly-Inc/horizon-ios` (MIT; keep its copyright notice if code is copied).

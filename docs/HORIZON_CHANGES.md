@@ -8,10 +8,10 @@ what `horizon/` holds now, why each exists, and how to put it back.
 ## How this stays true
 
 - **The baseline is commit `6a824fc`** (the pristine import of upstream Horizon `2832168`, 2026-11), recorded in
-  `docs/HORIZON_BASELINE`. Everything below is `git diff 6a824fc HEAD -- horizon`. At the time of writing that is
-  **69 files, +11049 / -135: 20 new files, 49 modified, none deleted.** Only 135 upstream lines are
+  `docs/HORIZON_BASELINE`. Everything below is `git diff 6a824fc HEAD -- horizon`. Checked 2026-12-06, that diff is
+  **71 files, +11356 / -135: 22 new files, 49 modified, none deleted.** Only 135 upstream lines are
   removed or rewritten in total; everything else is added. (The first import was `fa80441`, upstream `77af961`;
-  see section R for the move.)
+  see section R for the move. Sections S and T, 2026-12-06, are the two files added after that move.)
 - **The patches are the exact diff** (generated, not hand-written). When this prose and a patch
   disagree, the patch is right. There are two copies of the same diff:
   - `docs/horizon-changes.patch`: paths start with `horizon/`, for applying inside *this* repo.
@@ -36,7 +36,7 @@ could not be built without it) and some of it (the iMC Settings page, Auto Perfo
 goes beyond a touch fix. They are listed here as the facts they are, not as approved. **Each entry
 carries a risk, so you can decide what to keep when you rebase.**
 
-Entries are grouped by what they are for, not by file. Every one of the 69 files appears once, in
+Entries are grouped by what they are for, not by file. Every one of the 71 files appears once, in
 the index at the end.
 
 ---
@@ -102,9 +102,9 @@ would let the game turn upright. **7 lines, iOS only, no dependency change** (wi
 do not compile it. (Owner approved editing `horizon/` on 2026-11-10.)
 
 ### A5. The bridge crate (the C entry point the iOS app calls)
-- **New** `platform/ios-bridge/Cargo.toml` (19 lines) and `src/lib.rs` (45 lines): a `staticlib`
+- **New** `platform/ios-bridge/Cargo.toml` (19 lines) and `src/lib.rs` (116 lines after sections P and P.6; it started at 45): a `staticlib`
   exporting `horizon_ios_main`; it hands the shell's crash-reporter function to
-  `gfx::BREADCRUMB` and calls `horizon_client::entry::main_with`.
+  `gfx::BREADCRUMB` and calls `horizon_client::entry::main` (later sections add the hold, the frame window and Quit Game).
 - `Cargo.toml` (workspace): `"platform/ios-bridge"` added to `members`.
 - `Cargo.lock`: the `horizon-ios-bridge` package entry (depends on `horizon-client`, `horizon-mods`,
   `horizon-threads`).
@@ -547,7 +547,7 @@ counts: nothing in the game reads it, and nobody calls `take()` outside the iOS 
 ## Q. Bedrock-style touch, steadier cursor, Shift, presets (2026-11-13)
 
 All in files that already carry iMC changes; no new file, no dependency or `Cargo.lock` change. The
-pure logic is covered by `cargo test -p horizon-client-input` (339 tests) and the render crate's
+pure logic is covered by `cargo test -p horizon-client-input` (339 tests when this landed; the crate now has 407 `#[test]` functions, not re-run for this count) and the render crate's
 tests; the `game/` glue is compiled by CI only.
 
 | File | What changed |
@@ -665,7 +665,7 @@ went:
 
 **The baseline.** The rebuild was committed as one commit on `horizon-update`, so the pristine upstream was added afterwards as its own commit (the
 `HORIZON_BASELINE` id) and joined to the branch with a no-change merge; `tools/horizon_diff.sh` diffs against it. Checked: the baseline's tree is
-upstream `2832168` byte for byte, and `git diff <baseline> HEAD -- horizon` is the 69 files listed in F.
+upstream `2832168` byte for byte. At the time of the move, `git diff <baseline> HEAD -- horizon` was 69 files. Section F now lists 71, after sections S and T.
 
 ## S. The title menu says it is still loading (2026-12-06)
 
@@ -736,7 +736,9 @@ any new crate or dependency since `77af961` may need the same Apple treatment as
 ### The procedure
 
 1. Work in a **clone of upstream**, not in this repo: `git clone https://github.com/horizon-rust/horizon.git`,
-   then `git checkout <the commit you want>`.
+   then `git checkout <the commit you want>`. As of 2026-12-06 that URL answers 404 (GitHub is not serving the
+   `horizon-rust` organisation; [playhorizon.dev](https://playhorizon.dev) still links it and says so). Do not
+   point this step at a third-party fork unless the owner names one.
 2. Apply the upstream-relative patch: `git apply --3way /path/to/iMC/docs/horizon-changes-upstream.patch`.
    (`docs/horizon-changes.patch` has `horizon/` in every path and does not apply there.) Git writes
    conflict markers into the 20-ish files above and applies the rest; `git diff --name-only --diff-filter=U`
