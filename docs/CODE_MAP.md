@@ -284,7 +284,7 @@ Sizes (Rust lines): `horizon-client` 633k (919 files), `horizon-client-render` 2
 | `PlayTab.swift`, `LauncherState.swift` | Play tab; `play()`/`playInProcess()` |
 | `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift` | game download, prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
-| `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open) |
+| `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |
 | `SettingsTab.swift`, `Prefs.swift` | Settings pages (Look, Game, Marketplace), `LauncherFile` (read/write `launcher.txt`), `Prefs`, `AccentLook`, `Haptics` |
 | `AccountPage.swift`, `SkinHead.swift` | sign-in UI, player head from Mojang |
 | `DiagnosticsPage.swift`, `DiagnosticsEngine.swift`, `LogsView.swift`, `DeveloperPage.swift` | check-up, logs, hidden Developer options (tap the app mark in About 3 times) |
