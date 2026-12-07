@@ -2,6 +2,11 @@
 
 static NSString *const kFileHost = @"https://github.com/horizon-rust/horizon-mods/releases/download/";
 static NSString *const kImageHost = @"https://horizon-rust.github.io/horizon-mods/";
+// The catalogue Horizon publishes while GitHub Pages for the registry is down (2026-12-07).
+static NSString *const kMirrorBase = @"https://dl.playhorizon.dev/mods";
+static NSString *const kMirrorFileHost = @"https://dl.playhorizon.dev/mods/releases/";
+static NSString *const kMirrorImageHost = @"https://dl.playhorizon.dev/mods/pages/";
+static NSString *const kProjectPage = @"https://playhorizon.dev/mods/";
 static const NSUInteger kMaxScreenshots = 8;
 static const NSUInteger kSchema = 1;
 
@@ -69,10 +74,10 @@ static BOOL NoWhitespace(NSString *s) {
     return YES;
 }
 
-// A release asset of the registry: <host><tag>/<name>, each part plain, nothing else after it.
-+ (BOOL)isRegistryFileURL:(NSString *)url {
-    if (![url hasPrefix:kFileHost] || !NoWhitespace(url)) return NO;
-    NSArray *parts = [[url substringFromIndex:kFileHost.length] componentsSeparatedByString:@"/"];
+// A release asset: <host><tag>/<name>, each part plain, nothing else after it.
++ (BOOL)releaseURL:(NSString *)url host:(NSString *)host {
+    if (![url hasPrefix:host] || !NoWhitespace(url)) return NO;
+    NSArray *parts = [[url substringFromIndex:host.length] componentsSeparatedByString:@"/"];
     if (parts.count != 2) return NO;
     for (NSString *p in parts) {
         if (p.length == 0 || [p isEqualToString:@"."] || [p isEqualToString:@".."]) return NO;
@@ -85,12 +90,20 @@ static BOOL NoWhitespace(NSString *s) {
     return YES;
 }
 
-+ (BOOL)isRegistryImageURL:(NSString *)url {
-    if (![url hasPrefix:kImageHost] || !NoWhitespace(url) || url.length == kImageHost.length) return NO;
-    NSString *rest = [url substringFromIndex:kImageHost.length];
++ (BOOL)isRegistryFileURL:(NSString *)url {
+    return [self releaseURL:url host:kFileHost] || [self releaseURL:url host:kMirrorFileHost];
+}
+
++ (BOOL)imageURL:(NSString *)url host:(NSString *)host {
+    if (![url hasPrefix:host] || !NoWhitespace(url) || url.length == host.length) return NO;
+    NSString *rest = [url substringFromIndex:host.length];
     if ([rest containsString:@".."] || [rest containsString:@"\\"] || [rest containsString:@"?"] || [rest containsString:@"#"]) return NO;
     NSString *ext = rest.pathExtension.lowercaseString;
     return [ext isEqualToString:@"png"] || [ext isEqualToString:@"jpg"] || [ext isEqualToString:@"jpeg"];
+}
+
++ (BOOL)isRegistryImageURL:(NSString *)url {
+    return [self imageURL:url host:kImageHost] || [self imageURL:url host:kMirrorImageHost];
 }
 
 + (NSString *)extensionForKind:(NSString *)kind {
@@ -192,12 +205,52 @@ static BOOL NoWhitespace(NSString *s) {
     return p;
 }
 
+// The mirror catalogue (dl.playhorizon.dev/mods/index.json) is one flat record per project, not schema 1.
+// Turn it into the schema the checks below already know. A record that fails those checks still fails the whole list.
++ (NSDictionary *)schema1FromMirror:(NSDictionary *)root {
+    NSMutableArray *projects = [NSMutableArray new];
+    for (id md in JList(root, @"mods") ?: @[]) {
+        NSString *pid = JText(md, @"id") ?: @"";
+        NSString *ver = JText(md, @"version") ?: @"";
+        NSString *fname = JText(md, @"file") ?: @"";
+        NSString *sha = JText(md, @"sha256") ?: @"";
+        id size = [md isKindOfClass:NSDictionary.class] ? md[@"size"] : nil;
+        NSString *url = [NSString stringWithFormat:@"%@%@-%@/%@", kMirrorFileHost, pid, ver, fname];
+        [projects addObject:@{
+            @"id": pid,
+            @"kind": JText(md, @"kind") ?: @"",
+            @"name": JText(md, @"name") ?: @"",
+            @"license": JText(md, @"license") ?: @"",
+            @"source": [kProjectPage stringByAppendingString:pid],
+            @"summary": JText(md, @"summary") ?: @"",
+            @"description": @"",
+            @"icon": [NSString stringWithFormat:@"%@icons/%@.png", kMirrorImageHost, pid],
+            @"authors": JList(md, @"authors") ?: @[],
+            @"categories": JList(md, @"categories") ?: @[],
+            @"versions": @[@{
+                @"version": ver,
+                @"game": JText(md, @"game") ?: @"",
+                @"published": JText(md, @"published") ?: @"",
+                @"changelog": @"",
+                @"file": @{@"name": fname, @"url": url, @"sha256": sha, @"size": size ?: @0},
+            }],
+        }];
+    }
+    NSMutableArray *revoked = [NSMutableArray new];
+    for (id rid in JList(root, @"skipped_revoked") ?: @[]) {
+        if ([rid isKindOfClass:NSString.class] && [rid length]) [revoked addObject:@{@"id": rid, @"reason": @"revoked"}];
+    }
+    return @{@"schema": @1, @"generated": JText(root, @"generated_at") ?: @"", @"projects": projects, @"revoked": revoked};
+}
+
 + (HZMarketIndex *)parse:(NSData *)json error:(NSString **)error {
     #define REFUSE(msg) do { if (error) *error = (msg); return nil; } while (0)
     if (json.length == 0) REFUSE(@"The registry sent nothing.");
     if (json.length > [self maxIndexBytes]) REFUSE(@"The registry's list is bigger than the app will read.");
     id root = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
     if (![root isKindOfClass:NSDictionary.class]) REFUSE(@"That is not a mod index.");
+    if (JCount(root, @"schema") < 0 && JList(root, @"mods") && [JText(root, @"mirror_base") isEqualToString:kMirrorBase])
+        root = [self schema1FromMirror:root];
     long long schema = JCount(root, @"schema");
     if (schema < 0) REFUSE(@"That is not a mod index.");
     if ((unsigned long long)schema > kSchema) REFUSE(@"The registry uses a newer format than this app reads. Update the app.");

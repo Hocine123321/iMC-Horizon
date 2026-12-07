@@ -236,7 +236,7 @@ static NSString *const kModsDir = @"horizon-mods";
         @"kind": [p.kind isEqualToString:@"resourcepack"] ? @"resource-pack" : p.kind,   // the desktop reads kebab-case: "resource-pack"
         @"version": v.version, @"number": v.version, @"file": relative,
         @"checksum": [@"SHA-256:" stringByAppendingString:v.file.sha256],
-        @"page": [@"https://horizon-rust.github.io/horizon-mods/" stringByAppendingString:p.projectId],
+        @"page": [@"https://playhorizon.dev/mods/" stringByAppendingString:p.projectId],
         @"dependency": @NO, @"verdict": @"Unsigned",
     };
     NSMutableArray *next = [NSMutableArray array];

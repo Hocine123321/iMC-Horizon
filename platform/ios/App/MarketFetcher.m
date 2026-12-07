@@ -18,7 +18,8 @@
 + (BOOL)isAllowedRedirectHost:(NSString *)host scheme:(NSString *)scheme {
     if (![scheme.lowercaseString isEqualToString:@"https"]) return NO;
     NSString *h = host.lowercaseString;
-    return [h isEqualToString:@"github.com"] || [h isEqualToString:@"githubusercontent.com"] || [h hasSuffix:@".githubusercontent.com"];
+    return [h isEqualToString:@"github.com"] || [h isEqualToString:@"githubusercontent.com"] || [h hasSuffix:@".githubusercontent.com"]
+        || [h isEqualToString:@"dl.playhorizon.dev"];
 }
 
 - (void)fetch:(HZMarketFile *)file stagingDir:(NSString *)stagingDir progress:(void (^)(double))progress done:(void (^)(NSString *, NSString *))done {
