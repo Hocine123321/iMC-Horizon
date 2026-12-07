@@ -13,7 +13,7 @@ Facts recorded before that edit:
 
 - Releases are numbered v3.0, v3.1, ... from 2026-12-07 (workflow-counted; the older v1 to v67 tags are the previous numbering). v65 (2026-12-06) was the last of those named in the README. Releases are the live list; CI keeps the newest 15.
 - Playing needs no JIT. Download is greyed out until game files can be prepared on the phone (`Features.gameDownload`).
-- **Do not build with the iOS 27 SDK** (runner `xcode-27`) until the app adopts the UIScene life cycle: v3.0 was built that way and closed instantly on launch (iOS 27 refuses apps built with the latest SDK that lack scenes). CI is back on macos-26. Adopting scenes under winit is the open Duo item.
+- **iPhone Duo is paused (owner, 2026-12-08).** v3.0 is the only release that supports Duo (built with the iOS 27 SDK; it closed instantly on the owner's iPhone 12). v3.1 and later use the iOS 26 SDK and run on a Duo in the small window. **Do not build with the iOS 27 SDK** (runner `xcode-27`) until the app adopts the UIScene life cycle: iOS 27 refuses apps built with the latest SDK that lack scenes. Adopting scenes under winit is the open item if Duo is picked up again; the plan is in `LAUNCHER.md`.
 - Not tested on a device: iPhone Duo, the touch editor's orientation in Play-without-closing, the update check and the bug-report zip (CI builds them; Swift is not compiled in the authoring container).
 - Sign-in uses the built-in legacy app ID (`00000000402b5328`). Developer options can still save a different ID in `app-id.txt`.
 - `horizon/` differs from baseline `6a824fc` by **71 files, +11356 / -135** (22 new, 49 modified). Sections S and T (2026-12-06) are the loading veil and the Guide button on the title screen.
