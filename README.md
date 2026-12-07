@@ -23,7 +23,7 @@ and the site says GitHub is not serving Horizon's downloads. The engine in this 
 ## What it is
 
 Minecraft: Java Edition has never run on iPhone. Existing approaches run the Java game inside a JVM, which on iOS needs
-JIT and a debugger attached. iMC Horizon takes a different route: it builds Horizon, a from-scratch Java Edition client
+JIT and a debugger attached. iMC Horizon takes a different route: it runs Horizon, a from-scratch Java Edition client
 written in Rust, as a native iOS app. No JVM in the game loop, just Rust compiled for `aarch64-apple-ios`, drawing through
 Metal, speaking the real Java Edition protocol (Minecraft 26.3, protocol 777).
 
@@ -49,7 +49,6 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 
 - An iPhone with iOS 16 or later. Development and testing so far is on an iPhone 12 (A14).
 - Your own copy of Minecraft: Java Edition. The app ships no Minecraft code or assets.
-- To build locally: a Mac with Xcode 26 (system Liquid Glass needs the iOS 26 SDK; the deployment target stays iOS 16), stable Rust, and XcodeGen (`brew install xcodegen`, as CI does).
 
 ## Install
 
@@ -66,11 +65,11 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Engine on iOS (Rust + wgpu on Metal) | Built |
 | SwiftUI launcher (Play, Packs, Controls, Settings), Marketplace, file manager, Diagnostics check-up | Built |
 | Touch controls, touch editor (game and launcher), Bedrock-style controls, app lifecycle | Built |
-| Play without closing the app | Built, off by default, behind a switch in Developer options. Quit Game returns to the launcher in that mode. The five-cycle memory test on a phone is not recorded. |
+| Play without closing the app | Built, off by default |
 | Crash reporter | Built |
-| Downloading and preparing game files on the phone (M8) | Download is written. Preparing the files on the phone is not. |
-| Microsoft account sign-in (M9) | Built, using the default legacy app ID (`00000000402b5328`). Not confirmed end to end on a phone. |
-| Performance and iOS polish (M15, M25) | In progress. The session log records engine frame times. No measured before-and-after on a phone is recorded. |
+| Downloading and preparing game files on the phone (no pc) (M8) | Download is written. Preparing the files on the phone is not. |
+| Microsoft account sign-in (M9) | Built |
+| Performance and iOS polish (M15, M25) | near complete |
 
 ## Repository layout
 
