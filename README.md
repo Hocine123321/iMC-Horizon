@@ -66,7 +66,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Touch controls, touch editor (game and launcher), Bedrock-style controls, app lifecycle | Built |
 | Play without closing the app | Built, tested, **on by default** (Settings > Game; turn it off if the app fails to launch) |
 | Update check (Releases, with what's new), Report a bug (GitHub Issues plus an optional redacted diagnostics zip) | Built |
-| iPhone Duo (iOS 27 foldable, resizes with the fold) | Written, **not tested on a device** |
+| iPhone Duo (iOS 27 foldable) | Runs in the small iPhone-sized window. Resizing with the fold needs the iOS 27 SDK, which makes iOS 27 refuse apps without the UIScene life cycle; this app's life cycle is winit's, so it is blocked on that (v3.0 was built that way and closed instantly on launch). The launcher's scene-based sizing is written and untested. |
 | Crash reporter | Built |
 | Downloading and preparing game files on the phone (no pc) (M8) | Download is written but **greyed out** in the launcher: preparing the files on the phone is not possible yet. Import a folder prepared on a computer. |
 | Microsoft account sign-in (M9) | Built |
@@ -86,7 +86,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 ## Building
 
 Every push to `main` that touches the paths in [`.github/workflows/ios-app.yml`](.github/workflows/ios-app.yml) runs the **iOS app**
-workflow on an Xcode 27 runner (`xcode-27`; iPhone Duo needs the iOS 27 SDK): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
+workflow on a macOS 26 runner (Xcode 26; **do not** build with the iOS 27 SDK yet, see iPhone Duo in the Status table): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
 with XcodeGen, builds an unsigned `Horizon.app`, checks the startup stack budget, and publishes the IPA under Releases as
 *iMC Horizon v3.N* (a prerelease) with a "What's new" list of the commits since the last one. The workflow keeps the newest 15 releases. It is the source of truth for whether the app builds.
 

@@ -48,8 +48,7 @@ targets:
         UIRequiredDeviceCapabilities: [arm64, metal]
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
-        # No UIRequiresFullScreen: with the iOS 27 SDK the app is resized with the iPhone Duo's fold, and that key asks
-        # to be left at the full screen size. (Inert on iPhone otherwise. Untested on a Duo.)
+        UIRequiresFullScreen: true
         # The launcher is portrait; the game window asks for landscape only (horizon-client-input window.rs).
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
