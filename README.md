@@ -10,6 +10,7 @@ Horizon's site is [playhorizon.dev](https://playhorizon.dev). As of 2026-12-06, 
 and the site says GitHub is not serving Horizon's downloads. The engine in this repository is the imported snapshot below, not a live clone of that URL.
 
 [Download the latest IPA](https://github.com/Hocine123321/iMC-Horizon/releases) ·
+[Changelog](#changelog) ·
 [Roadmap](docs/IOS_IMPLEMENTATION_ROADMAP.md) ·
 [How it works](docs/IOS_DECISIONS_AND_APP_VISION.md)
 
@@ -54,7 +55,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 ## Install
 
 1. Open [Releases](https://github.com/Hocine123321/iMC-Horizon/releases) and download the newest `iMC-Horizon-vN.ipa`.
-   Each app push to `main` publishes one. As of 2026-12-06 the newest is [v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65).
+   Each app push to `main` publishes one. The newest is [v67](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v67), published 6 December 2026 at 23:28 (Africa/Algiers).
 2. Sign and install it with a sideloading tool such as AltStore, SideStore or Sideloadly (the IPA is unsigned).
 3. Bring your own prepared Java Edition game files for now (see [`docs/PC_PREPARATION_GUIDE.md`](docs/PC_PREPARATION_GUIDE.md)),
    and put them in the app's folder through the Files app.
@@ -117,6 +118,44 @@ A local build shows `dev` and `local` in About instead of a release number and c
 - [`docs/IOS_CRASH_STACK.md`](docs/IOS_CRASH_STACK.md): the stack overflow that killed the title screen.
 - [`docs/CODE_MAP.md`](docs/CODE_MAP.md): where the code lives.
 - [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md): the working plan.
+
+## Changelog
+
+What changed for someone using the app. Every app push to `main` also publishes an unsigned IPA; CI keeps the newest 15 numbered releases, so an older tag named here can disappear. The day-by-day record is [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md).
+
+### 6 December 2026 — [v67](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v67)
+
+- Launcher lists use one icon colour. Settings > Look shows the real app-icon pictures, in light and dark.
+- Buttons share one press motion.
+- A Marketplace failure names the registry address. A 404 says the list is not at that address.
+- A native-mod file named `.hmod` is listed. Native mods still need a desktop build and are not installed on the phone.
+- The launcher's touch editor matches the in-game editor: flat buttons, frames, snap, the safe-area outline, and the side panel ([v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65)).
+- The title screen has a Guide button. Its card says where Phone preset, Touch Controls, Edit touch controls, Calibrate touch, the Cursor button, and Auto Performance are.
+- While the game files load, the title menu is dimmed and shows "Loading game files..." with a turning ring.
+
+### 21–22 November 2026
+
+- `fabric-layer` reads Fabric mod jars: `fabric.mod.json`, version predicates, dependency order, class-file constant pools, and Mixin annotations. It runs no mod code.
+
+### 18–19 November 2026 — [v61](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v61)
+
+- Sign-in uses the built-in legacy app ID `00000000402b5328` for everyone. Developer options can still save a different ID in `app-id.txt`.
+- iMC settings are split: graphics under Video Settings > iMC, touch under Controls > Touch Controls.
+- The session log records the engine's frame times (rate, average, slowest, and frames over 16.7 ms and 33.4 ms). `tools/perf_summary.py` summarises a log.
+
+### 15–17 November 2026 — [v60](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v60)
+
+- `horizon/` was rebuilt on upstream Horizon `2832168`, with the iOS changes re-applied.
+- With Play without closing the app turned on, Quit Game returns to the launcher (`App::Idle`). That path is compiled and unit-tested. The five-cycle memory test on a phone is still open.
+
+### 10–14 November 2026
+
+- The engine runs on a real iPhone (confirmed 10 November 2026), from game files prepared on a computer.
+- The launcher is SwiftUI: Play, Packs, Controls, and Settings, plus Account, Download, Game files, the file manager, Diagnostics, and About. Nine colour themes, or any two colours, and a dirt-block icon that can follow the theme.
+- Touch: an editor in the game and in the launcher, cursor mode, Bedrock-style world controls, a Shift button, and the built-in layouts Default, Left-handed, Compact, Bedrock, and Big thumbs.
+- Play without closing the app is off by default, under Developer options (unlock it by tapping the mark in About three times).
+- Marketplace can browse, install, update, and remove Horizon content mods, resource packs, and shader packs, plus Modrinth resource packs when that tab is on.
+- Microsoft sign-in and the Mojang file download are written. Preparing those files on the phone is still open.
 
 ## Gameplay footage
 
