@@ -59,7 +59,9 @@ public final class EngineOverlay: NSObject {
     private static func raise(first: Bool) {
         if cover == nil {
             guard UIApplication.shared.applicationState != .background || first else { return }
-            let window = UIWindow(frame: UIScreen.main.bounds)
+            // Tied to the scene when there is one, so the window is resized with it (iPhone Duo folding and unfolding);
+            // at launch, before a scene exists, a frame is the only way, and the next raise ties it to the scene.
+            let window = SceneGeometry.scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: SceneGeometry.bounds)
             window.windowLevel = UIWindow.Level.alert + 1       // above whatever winit shows, including its keyboard
             window.backgroundColor = HZTheme.background()
             let host = OverlayHost(rootView: RootView())
@@ -73,10 +75,13 @@ public final class EngineOverlay: NSObject {
             horizon_ios_breadcrumb(first ? "overlay: launcher window up at launch" : "overlay: launcher window up (late)")
         }
         guard let window = cover, !dismissing else { return }
+        if window.windowScene == nil, let scene = SceneGeometry.scene { window.windowScene = scene }
         window.isHidden = false
         if !window.isKeyWindow { window.makeKeyAndVisible() }
-        // The scene (if the system has made one) may start landscape because the engine's window asks for it.
-        turn(window.windowScene, to: .portrait)
+        // The scene (if the system has made one) may start landscape because the engine's window asks for it. The launcher's
+        // own mask is portrait, except while its touch editor is open (LauncherOrientation): forcing portrait here would
+        // turn the editor back at every foreground and fold.
+        turn(window.windowScene, to: LauncherOrientation.mask)
     }
 
     /// Play was accepted by the engine: turn the scene to landscape under the cover, then fade the cover away.
@@ -110,6 +115,7 @@ public final class EngineOverlay: NSObject {
         horizon_ios_breadcrumb("overlay: back to the launcher after Quit Game")
         raise(first: false)
         // The engine's landscape window is gone: let the phone settle on the launcher's portrait now.
+        LauncherOrientation.mask = .portrait
         if let scene = cover?.windowScene ?? UIApplication.shared.connectedScenes.first as? UIWindowScene {
             turn(scene, to: .portrait)
         }
@@ -137,10 +143,13 @@ public final class EngineOverlay: NSObject {
     }
 }
 
-/// Portrait for the launcher; the engine's own controller is landscape only (A7), and the key window's controller is
-/// the one the system asks while the cover is up.
+/// Portrait for the launcher, landscape while its touch editor is open (`LauncherOrientation.mask`); the engine's own
+/// controller is landscape only (A7), and the key window's controller is the one the system asks while the cover is up.
+/// This used to answer portrait always, so the editor could never turn the scene to landscape in in-process play.
 private final class OverlayHost: UIHostingController<RootView> {
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
-    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { LauncherOrientation.mask }
+    override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
+        LauncherOrientation.mask.contains(.portrait) ? .portrait : .landscapeRight
+    }
     override var prefersStatusBarHidden: Bool { false }
 }

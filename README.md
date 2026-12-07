@@ -21,7 +21,7 @@ rendered with wgpu on Metal, wrapped in a SwiftUI launcher built for touch.
 ## What it is
 
 Minecraft: Java Edition has never run on iPhone. Existing approaches run the Java game inside a JVM, which on iOS needs
-JIT and a debugger attached. iMC Horizon takes a different route: it runs Horizon, a from-scratch Java Edition client
+JIT and a debugger attached. iMC Horizon takes a different route, and **playing it needs no JIT and no debugger**: it runs Horizon, a from-scratch Java Edition client
 written in Rust, as a native iOS app. No JVM in the game loop, just Rust compiled for `aarch64-apple-ios`, drawing through
 Metal, speaking the real Java Edition protocol (Minecraft 26.3, protocol 777).
 
@@ -36,7 +36,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 - **Touch controls you can edit.** On-screen controls with a full-screen touch editor (snapping, guides, overlap checks)
   and the in-game **iMC Settings** page for touch, cursor and performance options. The launcher's Controls tab edits the same file.
 - **Marketplace.** Browse, install, update and remove Horizon content mods (`.hmod`), resource packs and shader packs, and
-  Modrinth resource packs when that tab is turned on. Native mods are listed and refused on the phone: they need a desktop build.
+  Modrinth resource packs (the first tab in Packs, and the default: it is the source Horizon is most compatible with). Native mods are listed and refused on the phone: they need a desktop build.
 - **Multiplayer.** Join Java Edition servers, and find LAN worlds hosted on other devices on your network.
 - **File manager and Files app support.** Game files live in `Documents/Horizon`, visible in the iOS Files app.
 - **Diagnostics and crash reporting.** A built-in check-up (memory, heat, storage, game files, network) and a crash reporter
@@ -50,8 +50,9 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 
 ## Install
 
-1. Open [Releases](https://github.com/Hocine123321/iMC-Horizon/releases) and download the newest `iMC-Horizon-vN.ipa`.
-   Each app push to `main` publishes one. As of 2026-12-06 the newest is [v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65).
+1. Open [Releases](https://github.com/Hocine123321/iMC-Horizon/releases) and download the newest `iMC-Horizon-v3.N.ipa`.
+   Each app push to `main` publishes one. Versions run v3.0, v3.1, v3.2 and so on, counted up by the workflow (the app's
+   version is 3.N.0). Older v1 to v67 tags are from the earlier numbering. The app's **Updates** page shows when a newer one is out, with what's new.
 2. Sign and install it with a sideloading tool such as AltStore, SideStore or Sideloadly (the IPA is unsigned).
 3. Bring your own prepared Java Edition game files for now (see [`docs/PC_PREPARATION_GUIDE.md`](docs/PC_PREPARATION_GUIDE.md)),
    and put them in the app's folder through the Files app.
@@ -63,9 +64,11 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Engine on iOS (Rust + wgpu on Metal) | Built |
 | SwiftUI launcher (Play, Packs, Controls, Settings), Marketplace, file manager, Diagnostics check-up | Built |
 | Touch controls, touch editor (game and launcher), Bedrock-style controls, app lifecycle | Built |
-| Play without closing the app | Built, off by default |
+| Play without closing the app | Built, tested, **on by default** (Settings > Game; turn it off if the app fails to launch) |
+| Update check (Releases, with what's new), Report a bug (GitHub Issues plus an optional redacted diagnostics zip) | Built |
+| iPhone Duo (iOS 27 foldable, resizes with the fold) | Written, **not tested on a device** |
 | Crash reporter | Built |
-| Downloading and preparing game files on the phone (no pc) (M8) | Download is written. Preparing the files on the phone is not. |
+| Downloading and preparing game files on the phone (no pc) (M8) | Download is written but **greyed out** in the launcher: preparing the files on the phone is not possible yet. Import a folder prepared on a computer. |
 | Microsoft account sign-in (M9) | Built |
 | Performance and iOS polish (M15, M25) | near complete |
 | Horizon mods compat | not at the moment |
@@ -83,9 +86,9 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 ## Building
 
 Every push to `main` that touches the paths in [`.github/workflows/ios-app.yml`](.github/workflows/ios-app.yml) runs the **iOS app**
-workflow on a macOS 26 runner: it builds the Rust static library with `cargo build --locked`, generates the Xcode project
+workflow on an Xcode 27 runner (`xcode-27`; iPhone Duo needs the iOS 27 SDK): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
 with XcodeGen, builds an unsigned `Horizon.app`, checks the startup stack budget, and publishes the IPA under Releases as
-*iMC Horizon vN* (a prerelease). The workflow keeps the newest 15 numbered releases. It is the source of truth for whether the app builds.
+*iMC Horizon v3.N* (a prerelease) with a "What's new" list of the commits since the last one. The workflow keeps the newest 15 releases. It is the source of truth for whether the app builds.
 
 On a Mac, the script matches that Rust step (locked release build, device and simulator) and copies each library where `project.yml` looks:
 
@@ -104,7 +107,7 @@ mkdir -p ../platform/ios/build/rust/device && cp target/aarch64-apple-ios/releas
 cd ../platform/ios && xcodegen generate && open Horizon.xcodeproj
 ```
 
-A local build shows `dev` and `local` in About instead of a release number and commit (`HZ_BUILD_TAG` and `HZ_COMMIT` in `platform/ios/project.yml`).
+The version stream is 3.x from here on: the workflow reads the highest published `v3.N` tag and publishes `v3.(N+1)`, so nothing is numbered by hand. A local build shows `dev` and `local` in About instead of a release number and commit (`HZ_BUILD_TAG` and `HZ_COMMIT` in `platform/ios/project.yml`).
 
 ## Read more
 

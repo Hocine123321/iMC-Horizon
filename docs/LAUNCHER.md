@@ -55,12 +55,12 @@ two runs of the app:
 3. **Open** again: `main.m` finds the flag, deletes it, checks the game files, and starts the engine.
 4. Close the game and open the app: no flag, so the launcher is back.
 
-**Play without closing the app (built, off by default; README, 2026-12-07).** It was built 2026-11-11, tried on the owner's phone that day, and has been in use since. The idle-engine fix is from 2026-11-13. Quit Game returns to the launcher (2026-11-15).
-Turn on **Settings > Developer options > Play without closing the app** (unlock Developer options first, see "Developer options" below), then close the app fully and open it again (the flag is read once, at launch, so it does nothing until then). The switch writes the line `inProcessPlay:true` in `Documents/Horizon/launcher.txt`; typing the line by hand works too (true, 1, yes or on, any capitals, stray spaces tolerated).
+**Play without closing the app (built, tested, ON by default since v3.0; the way Play works now).** It was built 2026-11-11 and has been verified working on the owner's phone. The relaunch route above is what happens when the switch is off, and the launcher recommends turning the switch off only if the app fails to launch with it on. The idle-engine fix is from 2026-11-13. Quit Game returns to the launcher (2026-11-15).
+The switch is **Settings > Game > Play without closing the app** (no longer in Developer options). Changing it takes effect after the app is closed fully and opened again (the flag is read once, at launch). With no `inProcessPlay` line in `launcher.txt`, the default is on; the switch writes the line `inProcessPlay:true` or `inProcessPlay:false` in `Documents/Horizon/launcher.txt`; typing the line by hand works too (true, 1, yes or on, any capitals, stray spaces tolerated).
 Then `main.m` always starts the engine, arms its hold (`horizon_ios_arm_hold`), and the engine opens its window
 and waits. `EngineOverlay.swift` puts the SwiftUI launcher in a window of its own above that one (since 2026-11-11; the first version presented it from winit's controller, and the engine's black boot screen flashed in and out behind it). The cover is raised from a `didFinishLaunching` observer registered before winit's, and while the hold waits the engine's window is portrait (`ios_hold::window_starts_portrait`), switched to landscape on Play. Play writes the signed-in
 account's session file, calls `horizon_ios_play()` (the engine's loader goes on), and dismisses the launcher.
-Quit Game goes back to the launcher (built 2026-11-15, not yet tried on a phone): the game and its window are dropped, the launcher comes back, and the next Play loads a fresh game. If the app misbehaves after a Quit, close it fully. Delete the line to go back to the
+Quit Game goes back to the launcher (built 2026-11-15, not yet tried on a phone): the game and its window are dropped, the launcher comes back, and the next Play loads a fresh game. If the app misbehaves after a Quit, close it fully. Set the line to false to go back to the
 relaunch. If the engine's window never appears the launcher is not shown (20 s limit, noted in the breadcrumb);
 the app then switches the flag off itself, so the next open is the normal launcher (or remove the line in the Files app). `openGame:1` and `start-game` are ignored in this mode.
 
@@ -132,9 +132,9 @@ If the flag is set but the files fail the check, the launcher opens instead of t
 Checked against the tree on 2026-12-06. The paragraphs under this list that describe upgrading winit, or refusing to start the launcher inside winit's run, are the 2026-11-09 options. The second of those was built later, behind Developer options (`IN_PROCESS_PLAY_DESIGN.md`, `HORIZON_CHANGES.md` section P).
 
 - Launcher controls for the engine's graphics API and render-distance preset. The Controls tab edits the iMC touch and performance settings (`horizon-imc.txt`). The graphics side of iMC Settings stays in the game, under **Options > Video Settings > iMC** (`IMC_SETTINGS.md`).
-- Preparing the game files on the phone, with no PC (M8). The download is written. Preparing the files on the phone is not. (README, 2026-12-07)
+- Preparing the game files on the phone, with no PC (M8). The download is written but **greyed out** (Play tile, Settings row; one switch, `Features.gameDownload` in `Swift/Features.swift`) because nothing on the phone can prepare the downloaded files yet. Game files come from a folder prepared on a computer (`PC_PREPARATION_GUIDE.md`).
 - Worlds and Screenshots pages (M12). Logs exist (`LogsView.swift`).
-- With Play without closing the app off, closing the app is how you get back to the launcher. The switch is off by default. (README, 2026-12-07: the feature is built.)
+- With Play without closing the app off, closing the app is how you get back to the launcher. The switch is on by default.
 
 winit 0.30's `EventLoop::run` asserts that
 `UIApplicationMain` has not been called and calls it itself with no app class and no delegate
@@ -191,21 +191,28 @@ system's own controls turn into glass without any code, and the custom ones coul
   **Marketplace** (Modrinth resource packs, Show mods, Show shaders, Show everything else, Ask before installing),
   **Start-up** (Open straight into the game). All saved in `launcher.txt` (`LauncherPrefs.{h,m}`), defaults the safe way.
 - **What the Marketplace shows** (owner's rule): resource packs and Installed by default. Mods, Shaders and Everything are
-  tabs that exist only once their switch is on; Modrinth likewise. Checked by `launcher_prefs_check.py`.
+  tabs that exist only once their switch is on. **Modrinth is the first tab and the default** (v3.0: it is the source with the best Horizon compatibility, resource packs only); its switch defaults to on. Checked by `launcher_prefs_check.py`.
 - **The ... menu** is grouped: Library (File manager, Game files), Tools (Diagnostics), Appearance, Settings, About.
 
-## Developer options (2026-11-12; Play without closing the app was tried on the phone on 2026-11-11, and the page itself has no separate walkthrough)
+## Developer options (2026-11-12)
 
 Features that are off by default because they are unfinished, untested or only useful to testers live on one page, **Developer options** (`Swift/DeveloperPage.swift`), hidden until unlocked, as on Android:
 
 - **Unlock:** About > tap the app mark three times, each within two seconds of the last. The second tap shows "One more tap to open developer options"; the third turns developer mode on (`devMode:true` in `launcher.txt`, so it survives restarts), gives a success haptic and opens the page. Tapping three times again when it is already on just opens the page.
 - **Where it is afterwards:** a **Developer options** row under About in Settings, shown only while developer mode is on. **Turn off developer mode** (bottom of the page) removes the row again. It does not switch the features back off: each keeps the value it has. **Reset launcher settings** also turns developer mode off.
-- **What is on it:** the experimental feature switches (today: *Play without closing the app*, moved here from Settings > Game, same `inProcessPlay` line, same restart rule); the sign-in state (built-in app ID, or one you set) and **Use a different app ID**: a field to paste another launcher's legacy app ID (Paste, Save, and a control that goes back to the built-in ID). It is written to `Documents/Horizon/app-id.txt` (the older `test-client-id.txt` is still read, then removed when a new ID is saved), checked as letters, digits and dashes (8 to 64), shown masked, and applies to the next sign-in; and a read-only list of this build (launcher version, whether Play-without-closing and open-straight-into-the-game are on). The build's own Azure app ID and the "test mode" wording were removed on 2026-11-18 (`IOS_SIGN_IN.md`).
-- **Adding a feature to it:** a new off-by-default switch goes in `DeveloperPage.swift` under "Experimental features", with a `Prefs` property and a `launcher.txt` line like the others.
+- **What is on it:** the experimental feature switches (none today: *Play without closing the app* left this page and is in Settings > Game, on by default); the sign-in state (built-in app ID, or one you set) and **Use a different app ID**: a field to paste another launcher's legacy app ID (Paste, Save, and a control that goes back to the built-in ID). It is written to `Documents/Horizon/app-id.txt` (the older `test-client-id.txt` is still read, then removed when a new ID is saved), checked as letters, digits and dashes (8 to 64), shown masked, and applies to the next sign-in; and a read-only list of this build (launcher version, whether Play-without-closing and open-straight-into-the-game are on). The build's own Azure app ID and the "test mode" wording were removed on 2026-11-18 (`IOS_SIGN_IN.md`).
+- **Adding a feature to it:** a new off-by-default switch goes in `DeveloperPage.swift` (the "Experimental features" section was removed when the last one graduated; add it back), with a `Prefs` property and a `launcher.txt` line like the others.
 
 Not a security boundary: anyone can find it. It only keeps unfinished things out of the normal settings.
 
 **Glass and the 2026-11-12 screenshots.** `GlassStack` no longer wraps its content in a `GlassEffectContainer`: a container merges glass shapes that are within its spacing into one, which pinched the Logs buttons (Share, Copy, trash) and the Marketplace tabs into waisted shapes. Each card and chip now stays its own shape. The Marketplace tab row is a fixed 50 pt band with space below it, so the first card no longer slides under the chips, and the Logs trash button is an explicit circle.
+
+## Updates, bug reports and iPhone Duo (v3.0)
+
+- **Update check** (`Swift/UpdateChecker.swift`). The app asks GitHub Releases (`Hocine123321/iMC-Horizon`, newest 30) when it opens and when it returns to the foreground, at most every 15 minutes, and shows a banner on Play and an **Updates** page (Settings > Updates, About) with each newer release and its "What's new" (the commit list the workflow writes into the release notes). Only a `v3.N` tag newer than the running build counts; a build from the old numbering (v1 to v67) is older than every v3.N, and a local or `v3.N-dev` build is never told to update. Settings > Updates has **Check for updates** and a switch to stop the automatic check (`checkUpdates`, default on). The only thing sent is the request to api.github.com.
+- **Report a bug** (`Swift/BugReport.swift`, Settings > Report a bug, About). Opens GitHub Issues with a short template (build, iOS, device model, whether Play without closing is on). **Make a diagnostics zip** is optional (default on, and the person can turn it off or cancel the share sheet): crash reports, the last 300 KB of each log and the start-up report, with the player's name, the phone's name, emails, UUIDs, IPs, server addresses, tokens and the phone's folder paths replaced by placeholders (`Redactor`), plus a README listing what was removed. Worlds, screenshots, the account file and passwords are never included. The zip is saved in `Documents/Horizon/bug-reports`, shown in the share sheet, and GitHub opens when the sheet closes.
+- **iPhone Duo (iOS 27 foldable).** Apps built with the iOS 27 SDK are resized with the fold; older SDKs run in a small iPhone-sized window. So CI builds on the `xcode-27` runner, and the launcher reads sizes from the window scene, never `UIScreen.main` (`Swift/SceneGeometry.swift`; the overlay window is created with `UIWindow(windowScene:)`). **Not tested on a Duo** (no device); the engine's own window and safe-area handling on fold are unverified.
+- **Touch editor orientation.** In Play-without-closing the overlay window used to answer portrait always, so the editor stayed portrait. `LauncherOrientation.mask` (in `TouchEditor.swift`) now drives both the overlay window and the editor, and the editor turns itself 90 degrees if the scene stays portrait. Not tested on a device.
 
 ## The source files (`platform/ios/App`)
 

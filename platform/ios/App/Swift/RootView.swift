@@ -22,6 +22,7 @@ struct RootView: View {
                         case .files: GameFilesPage()
                         case .account: AccountPage()
                         case .diagnostics: DiagnosticsPage(start: .logs)
+                        case .updates: UpdatePage()
                         }
                     }
             }
@@ -46,10 +47,10 @@ struct RootView: View {
         .environment(\.brandDeep, look.brandDeep)
         .environment(\.brand2Deep, look.brand2Deep)
         .environment(\.lightweight, look.lightweight)
-        .onAppear { state.refresh() }
+        .onAppear { state.refresh(); UpdateChecker.shared.check() }
         .onChange(of: tab) { _ in state.refresh() }
         .onChange(of: path) { _ in state.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in state.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in state.refresh(); UpdateChecker.shared.check() }
         // Settings are written to launcher.txt a moment after they change; make sure none is left behind.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in HZTheme.flushSettings() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in HZTheme.flushSettings() }

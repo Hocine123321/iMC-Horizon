@@ -2,7 +2,7 @@
 
 The README is the status, edited 2026-12-07:
 
-- **Play without closing the app** is built and off by default.
+- **Play without closing the app** is built, tested and on by default (v3.0).
 - **Microsoft account sign-in (M9)** is built.
 - **Performance and iOS polish (M15, M25)** are near complete.
 - **Downloading and preparing game files on the phone (no PC) (M8):** the download is written. Preparing the files on the phone is not.
@@ -11,7 +11,9 @@ The order below is the working plan from 2026-11-15. Where it still calls sign-i
 
 Facts recorded before that edit:
 
-- The newest published IPA named in the README is [v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65) (2026-12-06). Releases are the live list; CI keeps the newest 15 numbered tags.
+- Releases are numbered v3.0, v3.1, ... from 2026-12-07 (workflow-counted; the older v1 to v67 tags are the previous numbering). v65 (2026-12-06) was the last of those named in the README. Releases are the live list; CI keeps the newest 15.
+- Playing needs no JIT. Download is greyed out until game files can be prepared on the phone (`Features.gameDownload`).
+- Not tested on a device: iPhone Duo, the touch editor's orientation in Play-without-closing, the update check and the bug-report zip (CI builds them; Swift is not compiled in the authoring container).
 - Sign-in uses the built-in legacy app ID (`00000000402b5328`). Developer options can still save a different ID in `app-id.txt`.
 - `horizon/` differs from baseline `6a824fc` by **71 files, +11356 / -135** (22 new, 49 modified). Sections S and T (2026-12-06) are the loading veil and the Guide button on the title screen.
 - The launcher's touch editor was redrawn to match the game's (2026-12-06, release v65). `horizon-client-input` has 407 `#[test]` functions (339 when the touch note below was written). That count was not re-run as `cargo test`.
@@ -70,7 +72,7 @@ Evidence labels: **phone** = the owner has used it on the phone and reported bac
 Install the newest release and walk every tab (Play, Packs, Controls, Settings and every page under it), the touch editor, the new Bedrock controls and the alternate icons (the one thing nobody has seen: whether a re-signed install keeps working alternate icons). Write down what looks or behaves wrong. This turns "CI-compiled" into "seen" for most of the list above. Done when the list is empty or turned into tasks.
 
 ### 2. Test Quit Game and measure Play without closing the app (M24 stage 3)
-The README (2026-12-07) records Play without closing the app as built and off by default. The notes under this heading are the 2026-11-15 plan.
+The README (2026-12-07) records Play without closing the app as built and on by default. The notes under this heading are the 2026-11-15 plan.
 
 Built 2026-11-15 (see above). Next, on the phone: Play, Quit Game, Play again, five times, writing down the footprint after each (Diagnostics prints it; record it in `docs/ios-evidence/`). Done when five cycles leave memory flat and the switch can move out of Developer options. If a cycle does not return the memory, the fallback is the relaunch Play had before.
 

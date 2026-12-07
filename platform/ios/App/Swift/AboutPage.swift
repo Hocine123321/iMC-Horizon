@@ -25,7 +25,7 @@ struct AboutPage: View {
                     .contentShape(Rectangle())
                     .onTapGesture { tapMark() }
                 Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
-                Text("Build \(tag)").font(.headline).foregroundStyle(brand)
+                Text("Version \(tag)").font(.headline).foregroundStyle(brand)
                 Text("Launcher \(version) (\(build))  ·  Minecraft 26.3")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Text("Commit \(commit)").font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -38,6 +38,16 @@ struct AboutPage: View {
             }
             .padding(.vertical, 18).frame(maxWidth: .infinity)
 
+            GlassGroup {
+                NavigationLink { UpdatePage() } label: {
+                    RowLabel(symbol: "arrow.down.app.fill", title: "Updates", detail: "Check GitHub releases for a newer version.")
+                }.buttonStyle(.press)
+                Sep()
+                NavigationLink { ReportBugPage() } label: {
+                    RowLabel(symbol: "ladybug.fill", title: "Report a bug", detail: "Opens GitHub Issues, with an optional diagnostics zip.")
+                }.buttonStyle(.press)
+            }
+
             card("What this is", "An unofficial iOS port of Horizon, a Minecraft: Java Edition client written in Rust. It is a personal engineering project, not a product of Mojang or Microsoft.")
             card("Not an official Minecraft product", "This app is not made by, approved by or associated with Mojang Studios, Microsoft or Xbox. Minecraft is a trademark of Mojang Studios. The app contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition, which this app downloads from Mojang's servers to your phone after you sign in with the account that owns it.")
             card("Built on", "Horizon, by Ludovic Marie and the Horizon contributors, under the MIT licence.")
@@ -48,7 +58,7 @@ struct AboutPage: View {
                 Sep()
                 linkRow("This app's source", "https://github.com/Hocine123321/iMC-Horizon", "shippingbox")
             }
-            card("Privacy", "The launcher keeps its logs on the phone and sends them nowhere unless you share them yourself. The game itself sends Horizon's anonymous \"I'm playing\" ping to telemetry.playhorizon.dev once a minute while you play, as Horizon does on every platform.")
+            card("Privacy", "The launcher keeps its logs on the phone and sends them nowhere unless you share them yourself. Once each time it opens it asks GitHub whether a newer version exists (Settings > Game > Check for updates turns that off). The game itself sends Horizon's anonymous \"I'm playing\" ping to telemetry.playhorizon.dev once a minute while you play, as Horizon does on every platform.")
             GlassGroup {
                 NavigationLink { TextPage(title: "Licence of Horizon", resource: "LICENSE") } label: {
                     RowLabel(symbol: "doc.text.fill", title: "Licence of Horizon", detail: "MIT, as shipped with Horizon.")

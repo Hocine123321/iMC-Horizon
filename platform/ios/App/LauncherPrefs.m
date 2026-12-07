@@ -18,7 +18,7 @@
 + (BOOL)showMods { return [self get:@"market.mods" fallback:NO]; }
 + (BOOL)showShaders { return [self get:@"market.shaders" fallback:NO]; }
 + (BOOL)showOtherKinds { return [self get:@"market.other" fallback:NO]; }
-+ (BOOL)useModrinth { return [self get:@"market.modrinth" fallback:NO]; }
++ (BOOL)useModrinth { return [self get:@"market.modrinth" fallback:YES]; }   // on by default since v3.0: the Packs page starts with Modrinth
 + (void)setShowMods:(BOOL)on { [self set:on key:@"market.mods"]; }
 + (void)setShowShaders:(BOOL)on { [self set:on key:@"market.shaders"]; }
 + (void)setShowOtherKinds:(BOOL)on { [self set:on key:@"market.other"]; }

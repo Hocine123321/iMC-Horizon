@@ -9,10 +9,16 @@ public final class LauncherOrientation: NSObject {
     static func request(_ mask: UIInterfaceOrientationMask) {
         self.mask = mask
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        scene?.windows.forEach { $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+        // Every window's controller is asked again (the launcher is a window of its own above the engine's in in-process
+        // play), the presented editor included.
+        scene?.windows.forEach { window in
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            window.rootViewController?.presentedViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
         scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
             NSLog("iMC orientation request failed: %@", error.localizedDescription)
         }
+        UIViewController.attemptRotationToDeviceOrientation()
     }
 }
 
@@ -20,8 +26,10 @@ public final class LauncherOrientation: NSObject {
 /// 320 x 240 units, so an iPhone 12 (2532 x 1170) is 633 x 292.5 units. The editor sizes its text and panel in these units.
 enum GameGui {
     static var size: CGSize {
-        let b = UIScreen.main.nativeBounds
-        let long = max(b.width, b.height), short = max(1, min(b.width, b.height))
+        // The window's size in pixels, read now (a foldable's window changes size when it folds or unfolds).
+        let px = SceneGeometry.screen.scale
+        let b = SceneGeometry.bounds.size
+        let long = max(b.width, b.height) * px, short = max(1, min(b.width, b.height) * px)
         let scale = max(1, min((long / 320).rounded(.down), (short / 240).rounded(.down)))
         return CGSize(width: long / scale, height: short / scale)
     }
@@ -421,20 +429,16 @@ struct TouchEditorScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            GeometryReader { g in
-                let aspect = TouchEditorScreen.deviceAspect
-                let w = min(g.size.width, g.size.height * aspect)
-                let fit = CGSize(width: w, height: w / aspect)
-                let u = fit.height / GameGui.size.height
-                TouchCanvas(model: model)
-                    .frame(width: fit.width, height: fit.height)
-                    .overlay(alignment: .trailing) {
-                        EditorPanel(model: model, u: u,
-                                    done: { model.save(); dismiss() },
-                                    cancel: { model.cancel(); dismiss() },
-                                    askReset: { confirmReset = true })
-                    }
-                    .position(x: g.size.width / 2, y: g.size.height / 2)
+            GeometryReader { outer in
+                // The editor is asked to turn the scene to landscape (`LauncherOrientation`). If the scene is still, or stays,
+                // portrait (the system refused the turn, or it has not happened yet), the editor is drawn turned a quarter
+                // inside it instead, so it is always the shape of the game's screen. Touches follow the turn.
+                let turned = outer.size.height > outer.size.width
+                let size = turned ? CGSize(width: outer.size.height, height: outer.size.width) : outer.size
+                editor(in: size)
+                    .frame(width: size.width, height: size.height)
+                    .rotationEffect(.degrees(turned ? 90 : 0))
+                    .position(x: outer.size.width / 2, y: outer.size.height / 2)
             }
         }
         .statusBarHidden(true)
@@ -447,10 +451,25 @@ struct TouchEditorScreen: View {
         } message: { Text("All buttons go back to the standard layout.") }
     }
 
+    /// The canvas, as large as fits in `size`, in the shape of the game's screen, with the side panel on its right.
+    private func editor(in size: CGSize) -> some View {
+        let aspect = TouchEditorScreen.deviceAspect
+        let w = min(size.width, size.height * aspect)
+        let fit = CGSize(width: w, height: w / aspect)
+        let u = fit.height / GameGui.size.height
+        return TouchCanvas(model: model)
+            .frame(width: fit.width, height: fit.height)
+            .overlay(alignment: .trailing) {
+                EditorPanel(model: model, u: u,
+                            done: { model.save(); dismiss() },
+                            cancel: { model.cancel(); dismiss() },
+                            askReset: { confirmReset = true })
+            }
+            .position(x: size.width / 2, y: size.height / 2)
+    }
+
     /// The device's own landscape proportions, so the canvas is the shape of the game screen.
     static var deviceAspect: CGFloat {
-        let b = UIScreen.main.nativeBounds
-        let long = max(b.width, b.height), short = max(1, min(b.width, b.height))
-        return long / short
+        SceneGeometry.aspect      // read now, not at launch: a foldable's window changes shape when it folds
     }
 }

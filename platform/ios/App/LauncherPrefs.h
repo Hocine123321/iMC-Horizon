@@ -4,7 +4,7 @@
 //
 // What the Marketplace shows (the owner's rule, 2026-11-10): resource packs by default. Mods, shaders and
 // every other category stay hidden until turned on here. Modrinth resource packs are a separate switch
-// because they reach another company's server.
+// because they reach another company's server; it is on by default since v3.0 and Modrinth is the first tab.
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN

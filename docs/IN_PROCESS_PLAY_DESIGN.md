@@ -1,11 +1,11 @@
 ---
 title: Play and Quit Game in one process (design, M24 stage 3)
-summary: What the engine change involves. The README (2026-12-07) records Play without closing the app as built and off by default.
+summary: What the engine change involves. The README (2026-12-07) records Play without closing the app as built and on by default.
 ---
 
 # Play and Quit Game in one process
 
-**Status (README, 2026-12-07):** Play without closing the app is built and off by default. Steps 1 and 2 are the implementation (see `HORIZON_CHANGES.md` P.4): `App::Idle`, the quit path, the shell's "engine is idle" call, and a shared copy of the loaded resources so each Play does not leak a new one.
+**Status (README, 2026-12-07):** Play without closing the app is built, tested and on by default (v3.0). Steps 1 and 2 are the implementation (see `HORIZON_CHANGES.md` P.4): `App::Idle`, the quit path, the shell's "engine is idle" call, and a shared copy of the loaded resources so each Play does not leak a new one.
 
 Written 2026-11-10 from reading the code. The status line above is the later state: steps 1 and 2 are compiled. Labels: READ (seen in a file), GUESS (not checked).
 
@@ -27,7 +27,7 @@ We do **not** copy that: it is built around their launcher protocol, their title
 2. **Quit Game asks for Idle** instead of `event_loop.exit()` when running as the iOS app (`cfg(target_os = "ios")` and the flag below). Every other exit (error, window close) still ends the process.
 3. **A tiny request channel**, in our own code, between the launcher (Swift) and the engine: `play` and `quit_ack`. A static atomic plus `winit` `EventLoopProxy` wake-up is enough; no socket, no new crate, no `Cargo.lock` change (GUESS: confirm no dependency is needed before writing it).
 4. **Orientation**: the window is already landscape only (A5). While Idle the launcher (portrait) must be shown by the app, not the window; how the SwiftUI view and the Metal window share the screen is the open question below.
-5. **Behind a flag**, off by default, until the memory numbers are good.
+5. **Behind a flag.** Off by default while it was tested; on by default since v3.0 (verified on the owner's phone), with the switch kept as the fallback if launch fails.
 
 ## Open questions (all need the phone or a runner)
 

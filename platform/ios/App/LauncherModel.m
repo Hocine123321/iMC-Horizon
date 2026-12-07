@@ -113,7 +113,7 @@
         NSString *v = [[[line substringFromIndex:14] stringByTrimmingCharactersInSet:ws] lowercaseString];
         return [v isEqualToString:@"true"] || [v isEqualToString:@"1"] || [v isEqualToString:@"yes"] || [v isEqualToString:@"on"];
     }
-    return NO;   // off by default
+    return YES;   // on by default since v3.0; a line "inProcessPlay:false" (the Settings switch) turns it off
 }
 
 - (void)setInProcessPlay:(BOOL)on {
