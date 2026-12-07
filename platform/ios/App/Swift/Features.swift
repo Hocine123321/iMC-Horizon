@@ -9,5 +9,5 @@ enum Features {
     static let gameDownload = false
 
     /// What the greyed-out download says.
-    static let gameDownloadReason = "Not available yet: the downloaded files cannot be prepared on the phone. Import a folder prepared on a computer in Game files."
+    static let gameDownloadReason = "Not available yet. Import a folder prepared on a computer instead."
 }

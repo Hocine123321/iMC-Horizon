@@ -25,11 +25,12 @@ struct Page<Content: View>: View {
 
 /// The third tab: a short list of places. Each opens a page of its own.
 struct SettingsTab: View {
-    enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer, updates, report }
+    enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer, updates }
     @State private var path: [Route] = []
     @ObservedObject private var prefs = Prefs.shared
     @State private var accountName: String? = nil
     @State private var confirmReset = false
+    @State private var reportBug = false
     @ObservedObject private var updates = UpdateChecker.shared
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
@@ -75,7 +76,11 @@ struct SettingsTab: View {
                         GlassGroup {
                             link(.diagnostics, "stethoscope", .brand, "Diagnostics", "Run a check, read the logs.")
                             Sep()
-                            link(.report, "ladybug.fill", .brand, "Report a bug", "Opens GitHub Issues, with an optional diagnostics zip.")
+                            // A button, not a page: it asks (dialog) whether to add a diagnostics zip, then opens GitHub.
+                            Button { Haptics.select(); reportBug = true } label: {
+                                RowLabel(symbol: "ladybug.fill", title: "Report a bug", detail: "Opens GitHub Issues.", chevron: false)
+                            }
+                            .buttonStyle(.press)
                             Sep()
                             link(.updates, "arrow.down.app.fill", .brand, "Updates", updateDetail)
                             Sep()
@@ -112,7 +117,6 @@ struct SettingsTab: View {
                 case .about: AboutPage()
                 case .developer: DeveloperPage()
                 case .updates: UpdatePage()
-                case .report: ReportBugPage()
                 }
             }
             .alert("Reset launcher settings?", isPresented: $confirmReset) {
@@ -122,6 +126,7 @@ struct SettingsTab: View {
                 Text("Look, start-up and Marketplace choices go back to what they were on a new install. Your files, worlds, sign-in and the game's own settings are kept.")
             }
             .onAppear { accountName = HZAccountStore.shared().account()?.name }
+            .bugReportFlow(isPresented: $reportBug)
         }
     }
 
@@ -233,7 +238,7 @@ struct LookSettingsPage: View {
             SectionLabel("App icon")
             GlassGroup {
                 ToggleRow(symbol: "app.badge.fill", title: "Match the colour theme",
-                          detail: "The icon on the home screen follows the theme (a custom colour pair gets the nearest theme's icon). Pick an icon below to choose one by hand instead.",
+                          detail: "The home screen icon follows the theme. Pick one below to override.",
                           isOn: $prefs.matchIcon)
             }
             iconGrid
@@ -242,7 +247,7 @@ struct LookSettingsPage: View {
             SectionLabel("Performance")
             GlassGroup {
                 ToggleRow(symbol: "gauge.with.dots.needle.33percent", title: "Lightweight visuals",
-                          detail: "Draws list rows, groups, chips and small pills as flat tinted shapes instead of Liquid Glass. The big cards and the system's own bars keep their glass. Easier on an older phone and on the battery.",
+                          detail: "Flat shapes instead of Liquid Glass on lists. Easier on older phones and battery.",
                           isOn: $prefs.lightweight)
                 Sep()
                 ToggleRow(symbol: "battery.25percent", tone: .brand, title: "Also in Low Power Mode",
@@ -357,11 +362,11 @@ struct GameSettingsPage: View {
             SectionLabel("Start")
             GlassGroup {
                 ToggleRow(symbol: "play.rectangle.fill", tone: .brand, title: "Play without closing the app",
-                          detail: "On by default. The game starts inside the same run of the app, so Play does not close it and Quit Game comes back to the launcher. If the game does not start or the screen stays black, turn this off: Play then closes the app and the game starts the next time it opens. Close the app fully and open it again for a change to apply.",
+                          detail: "Play doesn't close the app. Turn off if the game won't start. Needs a restart.",
                           isOn: $prefs.inProcessPlay)
                 Sep()
                 ToggleRow(symbol: "bolt.fill", title: "Open straight into the game",
-                          detail: "Skips the launcher when the game files are ready. It comes back after a crash, or when a file named open-launcher is in the Horizon folder.",
+                          detail: "Skips the launcher when the game files are ready.",
                           isOn: $prefs.opensGameDirectly)
                 Sep()
                 ToggleRow(symbol: "questionmark.circle.fill", tone: .brand, title: "Ask before Play",
@@ -371,13 +376,13 @@ struct GameSettingsPage: View {
             SectionLabel("Updates")
             GlassGroup {
                 ToggleRow(symbol: "arrow.down.app.fill", title: "Check for updates",
-                          detail: "When the launcher opens, asks GitHub's releases whether a newer version exists and shows what is new. Nothing about you or the phone is sent. Off, it never asks unless you tap Check now.",
+                          detail: "Asks GitHub for new versions when the launcher opens. Nothing about you is sent.",
                           isOn: $prefs.checkUpdates)
             }
             SectionLabel("Downloads")
             GlassGroup {
                 ToggleRow(symbol: "sun.max.fill", title: "Keep the screen on while downloading",
-                          detail: Features.gameDownload ? "A download pauses when the phone locks. This stops it from locking until the download ends."
+                          detail: Features.gameDownload ? "Stops the phone locking, which would pause a download."
                                                         : Features.gameDownloadReason,
                           isOn: $prefs.keepAwake)
                     .disabled(!Features.gameDownload)
@@ -386,7 +391,7 @@ struct GameSettingsPage: View {
             SectionLabel("Account")
             GlassGroup {
                 ToggleRow(symbol: "person.crop.square.fill", tone: .brand, title: "Show my Minecraft head",
-                          detail: "Loads your skin from Mojang's own servers to show it on the Account page. Off, nothing extra is requested.",
+                          detail: "Loads your skin from Mojang to show on the Account page.",
                           isOn: $prefs.showHead)
             }
         }
@@ -403,13 +408,13 @@ struct MarketplaceSettingsPage: View {
             SectionLabel("Sources")
             GlassGroup {
                 ToggleRow(symbol: "globe", title: "Modrinth resource packs",
-                          detail: "On by default. Makes Modrinth the first tab of Packs: thousands of resource packs for 26.3, the kind that works best with Horizon. They come from Modrinth's servers and are not reviewed by Horizon. Off, the Packs tab starts with Horizon's own registry.",
+                          detail: "Makes Modrinth the first Packs tab. Horizon does not review its packs.",
                           isOn: $prefs.useModrinth)
             }
             SectionLabel("What to show")
             GlassGroup {
                 ToggleRow(symbol: "puzzlepiece.extension.fill", tone: .brand, title: "Show mods",
-                          detail: "Adds a Mods tab. Mods change the game and are off in the game until you turn them on.",
+                          detail: "Adds a Mods tab. Mods change the game.",
                           isOn: $prefs.showMods)
                 Sep()
                 ToggleRow(symbol: "sparkles", title: "Show shaders",
@@ -417,7 +422,7 @@ struct MarketplaceSettingsPage: View {
                           isOn: $prefs.showShaders)
                 Sep()
                 ToggleRow(symbol: "square.grid.2x2.fill", tone: .brand, title: "Show everything else",
-                          detail: "Adds an Everything tab, including native mods and kinds the app cannot install yet.",
+                          detail: "Adds an Everything tab, with kinds the app can't install yet.",
                           isOn: $prefs.showOtherKinds)
             }
             SectionLabel("Installing")

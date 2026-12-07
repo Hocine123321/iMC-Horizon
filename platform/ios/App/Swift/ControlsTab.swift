@@ -86,7 +86,7 @@ struct ControlsTab: View {
                         }
                         SectionLabel("Performance")
                         GlassGroup {
-                            ToggleRow(symbol: "bolt.heart.fill", title: "Auto Performance", detail: "Watches the memory iOS still lets the game use. When it runs short the game gives some back by capping far terrain, then render distance.",
+                            ToggleRow(symbol: "bolt.heart.fill", title: "Auto Performance", detail: "Frees memory when iOS runs low: far terrain first, then render distance.",
                                       isOn: store.binding("autoPerformance"))
                             if store.bool("autoPerformance") {
                                 Sep()
@@ -103,9 +103,9 @@ struct ControlsTab: View {
                         }
                         SectionLabel("Calibration")
                         GlassGroup {
-                            ChoiceRow(symbol: "arrow.left.and.right", title: "Touch shift X", detail: "Moves every touch sideways, in pixels. Use a negative value if your finger lands right of where it acts.", names: shift, selection: store.stepBinding("shiftX"))
+                            ChoiceRow(symbol: "arrow.left.and.right", title: "Touch shift X", detail: "Shifts touches sideways, in pixels. Negative if your finger lands right of the target.", names: shift, selection: store.stepBinding("shiftX"))
                             Sep()
-                            ChoiceRow(symbol: "arrow.up.and.down", tone: .brand, title: "Touch shift Y", detail: "Moves every touch up or down. Use a negative value if your finger lands below where it acts.", names: shift, selection: store.stepBinding("shiftY"))
+                            ChoiceRow(symbol: "arrow.up.and.down", tone: .brand, title: "Touch shift Y", detail: "Shifts touches up or down, in pixels. Negative if your finger lands below the target.", names: shift, selection: store.stepBinding("shiftY"))
                             Sep()
                             ChoiceRow(symbol: "arrow.left.and.right.square", title: "Button shift X", detail: "Moves where the buttons answer, not how they are drawn.", names: shift, selection: store.stepBinding("buttonShiftX"))
                             Sep()

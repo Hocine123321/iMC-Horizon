@@ -62,11 +62,15 @@ final class UpdateChecker: ObservableObject {
         }
         lastStart = Date()
         state = .checking
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=30")!)
-        request.timeoutInterval = 15
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("iMC-Horizon-launcher", forHTTPHeaderField: "User-Agent")
+        // A let, built in one go: the Task below must not capture a var.
+        let request: URLRequest = {
+            var r = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=30")!)
+            r.timeoutInterval = 15
+            r.cachePolicy = .reloadIgnoringLocalCacheData
+            r.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            r.setValue("iMC-Horizon-launcher", forHTTPHeaderField: "User-Agent")
+            return r
+        }()
         // A Task made here runs on the main actor, so the state can be set straight from it.
         Task { [weak self] in
             do {

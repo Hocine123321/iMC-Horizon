@@ -19,7 +19,7 @@
 
 // Exported by libhorizon_ios_bridge.a (horizon/platform/ios-bridge).
 extern void horizon_ios_main(void);
-// Play without closing the app (horizon/platform/ios-bridge). Only used when launcher.txt says inProcessPlay:true.
+// Play without closing the app (horizon/platform/ios-bridge). Used unless launcher.txt says inProcessPlay:false.
 extern void horizon_ios_arm_hold(void);
 // Quit Game goes back to the launcher instead of ending the app (the engine then calls horizon_ios_engine_idle, in EngineOverlay.m).
 extern void horizon_ios_allow_quit(void);
@@ -53,7 +53,7 @@ int main(int argc, char *argv[]) {
         // Read-only checks, run before the engine; see Diagnostics.m.
         HorizonWriteDiagnostics(root);
 
-        // Play without closing the app (M24 stage 3, OFF unless launcher.txt says inProcessPlay:true): the
+        // Play without closing the app (M24 stage 3, ON unless launcher.txt says inProcessPlay:false): the
         // engine starts now, shows its window, and waits; the launcher is presented over that window
         // (EngineOverlay.swift) and Play lets the engine load, in this same process. The engine's
         // arguments are the ones below, without a session file: the signed-in account is written when

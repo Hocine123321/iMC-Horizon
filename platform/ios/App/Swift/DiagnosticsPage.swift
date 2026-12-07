@@ -192,7 +192,7 @@ struct DiagnosticsPage: View {
                     .buttonStyle(.press)
                 Sep()
                 ToggleRow(symbol: "testtube.2", tone: .brand, title: "Run the JIT probes on the next start",
-                          detail: "Tries two ways of getting executable memory (MAP_JIT) once per start and records the answer. Needs JIT enabled for the app from a debugger tool first.",
+                          detail: "Tests executable memory (MAP_JIT) once per start. Needs JIT enabled first.",
                           isOn: Binding(get: { probesOn }, set: { setProbes($0) }))
                 Sep()
                 Button { try? FileManager.default.removeItem(atPath: DiagFiles.path("probe-state.txt")); note = "Probe history cleared: the probes run again on the next start." } label: {

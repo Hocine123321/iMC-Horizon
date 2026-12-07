@@ -10,6 +10,7 @@ struct AboutPage: View {
     @State private var lastTap = Date.distantPast
     @State private var hint: String? = nil
     @State private var hintWork: DispatchWorkItem? = nil
+    @State private var reportBug = false
     @State private var openDeveloper = false
 
     private var version: String { (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "?" }
@@ -43,13 +44,13 @@ struct AboutPage: View {
                     RowLabel(symbol: "arrow.down.app.fill", title: "Updates", detail: "Check GitHub releases for a newer version.")
                 }.buttonStyle(.press)
                 Sep()
-                NavigationLink { ReportBugPage() } label: {
-                    RowLabel(symbol: "ladybug.fill", title: "Report a bug", detail: "Opens GitHub Issues, with an optional diagnostics zip.")
+                Button { Haptics.select(); reportBug = true } label: {
+                    RowLabel(symbol: "ladybug.fill", title: "Report a bug", detail: "Opens GitHub Issues.", chevron: false)
                 }.buttonStyle(.press)
             }
 
             card("What this is", "An unofficial iOS port of Horizon, a Minecraft: Java Edition client written in Rust. It is a personal engineering project, not a product of Mojang or Microsoft.")
-            card("Not an official Minecraft product", "This app is not made by, approved by or associated with Mojang Studios, Microsoft or Xbox. Minecraft is a trademark of Mojang Studios. The app contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition, which this app downloads from Mojang's servers to your phone after you sign in with the account that owns it.")
+            card("Not an official Minecraft product", "This app is not made by, approved by or associated with Mojang Studios, Microsoft or Xbox. Minecraft is a trademark of Mojang Studios. The app contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition, which you bring yourself (a folder prepared on a computer; downloading it on the phone is not available yet).")
             card("Built on", "Horizon, by Ludovic Marie and the Horizon contributors, under the MIT licence.")
             GlassGroup {
                 linkRow("Horizon project site", "https://playhorizon.dev", "globe")
@@ -58,7 +59,7 @@ struct AboutPage: View {
                 Sep()
                 linkRow("This app's source", "https://github.com/Hocine123321/iMC-Horizon", "shippingbox")
             }
-            card("Privacy", "The launcher keeps its logs on the phone and sends them nowhere unless you share them yourself. Once each time it opens it asks GitHub whether a newer version exists (Settings > Game > Check for updates turns that off). The game itself sends Horizon's anonymous \"I'm playing\" ping to telemetry.playhorizon.dev once a minute while you play, as Horizon does on every platform.")
+            card("Privacy", "The launcher keeps its logs on the phone and sends them nowhere unless you share them yourself. When it opens, or returns to the foreground (at most every 15 minutes), it asks GitHub whether a newer version exists (Settings > Game > Check for updates turns that off). The game itself sends Horizon's anonymous \"I'm playing\" ping to telemetry.playhorizon.dev once a minute while you play, as Horizon does on every platform.")
             GlassGroup {
                 NavigationLink { TextPage(title: "Licence of Horizon", resource: "LICENSE") } label: {
                     RowLabel(symbol: "doc.text.fill", title: "Licence of Horizon", detail: "MIT, as shipped with Horizon.")
@@ -70,6 +71,7 @@ struct AboutPage: View {
             }
         }
         .navigationDestination(isPresented: $openDeveloper) { DeveloperPage() }
+        .bugReportFlow(isPresented: $reportBug)
     }
 
     /// Three taps within two seconds of each other. From the second tap on, a line counts down (as Android does);

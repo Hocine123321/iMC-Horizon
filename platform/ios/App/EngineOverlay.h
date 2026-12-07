@@ -1,4 +1,4 @@
-// Play without closing the app (M24 stage 3, OFF unless launcher.txt says inProcessPlay:true).
+// Play without closing the app (M24 stage 3). ON by default since v3.0; launcher.txt says inProcessPlay:false to turn it off.
 // The engine (winit) owns its UIWindow; the SwiftUI launcher lives in a window of its own above it (so the engine's boot screen is never seen) and is taken away on Play.
 #import <Foundation/Foundation.h>
 

@@ -146,70 +146,41 @@ enum BugReport {
     }
 }
 
-/// Settings > Report a bug.
-struct ReportBugPage: View {
-    @Environment(\.brand) private var brand
-    @State private var attach = LauncherFile.flag("bugZip", default: true)
-    @State private var working = false
+/// "Report a bug" is a plain button, not a page. Pressing it asks one thing, in a dialog whose answers are buttons:
+/// open GitHub with a diagnostics zip first, or open GitHub alone. Cancelling the share sheet also skips the zip.
+struct BugReportFlow: ViewModifier {
+    @Binding var ask: Bool
     @State private var zip: ShareItem? = nil
-    @State private var note: String? = nil
+    @State private var working = false
 
-    var body: some View {
-        Page("Report a bug") {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Something wrong?").font(.headline)
-                Text("This opens GitHub Issues with a short form, in your browser. You need a GitHub account to post there.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("Report a bug", isPresented: $ask, titleVisibility: .visible) {
+                Button("Add diagnostics zip") { makeZip() }
+                Button("Open GitHub only") { openGitHub() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("GitHub Issues opens in your browser. The zip has names, addresses and tokens removed.")
             }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading).glassCard(cornerRadius: 24)
-
-            GlassGroup {
-                ToggleRow(symbol: "doc.zipper", title: "Make a diagnostics zip",
-                          detail: "Optional. A zip of crash reports, logs and the start-up report, with your name, the phone's name, addresses and tokens taken out. It is saved in the Horizon folder (bug-reports) and the share sheet opens so you can save it or attach it to the issue. Off, only GitHub opens.",
-                          isOn: Binding(get: { attach }, set: { attach = $0; LauncherFile.set("bugZip", String($0)) }))
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("What the zip holds").font(.subheadline.weight(.semibold))
-                Text("Crash reports, the game log (its last part), the session log (memory, heat, frame times) and the start-up report. Never worlds, screenshots, the account file or passwords. You can read it before posting, and you can cancel the share sheet to post without it.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 4)
-
-            Button { start() } label: {
-                HStack(spacing: 8) {
-                    if working { ProgressView() }
-                    Label(attach ? "Make the zip and open GitHub" : "Open GitHub Issues", systemImage: "ladybug.fill")
-                        .font(.body.weight(.semibold))
+            .sheet(item: $zip, onDismiss: { openGitHub() }) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
+            .overlay {
+                if working {
+                    ProgressView().controlSize(.large).padding(24)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .frame(maxWidth: .infinity, minHeight: 48)
             }
-            .primaryAction()
-            .disabled(working)
-
-            if let note {
-                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-            }
-        }
-        .sheet(item: $zip, onDismiss: { openGitHub() }) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
     }
 
-    private func start() {
+    private func makeZip() {
+        guard !working else { return }
         Haptics.tap()
-        note = nil
-        guard attach else { openGitHub(); return }
         working = true
         DispatchQueue.global(qos: .userInitiated).async {
             let url = BugReport.makeZip()
             DispatchQueue.main.async {
                 working = false
-                if let url {
-                    note = "Saved as \(url.lastPathComponent) in the Horizon folder, bug-reports. GitHub opens after the share sheet closes."
-                    zip = ShareItem(url: url)       // the sheet's dismissal opens GitHub
-                } else {
-                    note = "The zip could not be made. GitHub opens without it."
-                    openGitHub()
-                }
+                if let url { zip = ShareItem(url: url) }     // the sheet's dismissal opens GitHub
+                else { openGitHub() }                        // no zip possible: GitHub opens without it
             }
         }
     }
@@ -217,4 +188,9 @@ struct ReportBugPage: View {
     private func openGitHub() {
         UIApplication.shared.open(BugReport.newIssueURL())
     }
+}
+
+extension View {
+    /// Attach once per screen that has a Report a bug button; set `isPresented` to true from the button.
+    func bugReportFlow(isPresented: Binding<Bool>) -> some View { modifier(BugReportFlow(ask: isPresented)) }
 }

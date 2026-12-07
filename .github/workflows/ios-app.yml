@@ -283,7 +283,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "iMC Horizon ${TAG}" --notes "$NOTES" --prerelease
           echo "published $TAG"
-          # Keep the newest 15 releases named v3.N.
+          # Keep the newest 15 releases named v3.N. v3.0 is never pruned: it is the only build made with the iOS 27 SDK,
+          # which makes it the only one that supports iPhone Duo (README).
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
-            --jq '[.[] | select(.tagName | test("^v3\\.[0-9]+$"))] | sort_by(.tagName | ltrimstr("v3.") | tonumber) | reverse | .[15:] | .[].tagName' \
+            --jq '[.[] | select(.tagName | test("^v3\\.[0-9]+$")) | select(.tagName != "v3.0")] | sort_by(.tagName | ltrimstr("v3.") | tonumber) | reverse | .[15:] | .[].tagName' \
             | while read -r OLD; do echo "pruning $OLD"; gh release delete "$OLD" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done
