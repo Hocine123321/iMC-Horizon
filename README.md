@@ -4,10 +4,8 @@
 
 **Minecraft: Java Edition, running natively on iPhone.**
 
-A native iOS port of [Horizon](https://github.com/horizon-rust/horizon), the Rust-based Minecraft: Java Edition client,
+A native iOS port of [Horizon](https://playhorizon.dev), the Rust-based Minecraft: Java Edition client,
 rendered with wgpu on Metal, wrapped in a SwiftUI launcher built for touch.
-Horizon's site is [playhorizon.dev](https://playhorizon.dev). As of 2026-12-06, `github.com/horizon-rust/horizon` answers 404
-and the site says GitHub is not serving Horizon's downloads. The engine in this repository is the imported snapshot below, not a live clone of that URL.
 
 [Download the latest IPA](https://github.com/Hocine123321/iMC-Horizon/releases) ·
 [Roadmap](docs/IOS_IMPLEMENTATION_ROADMAP.md) ·
@@ -70,7 +68,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Downloading and preparing game files on the phone (no pc) (M8) | Download is written. Preparing the files on the phone is not. |
 | Microsoft account sign-in (M9) | Built |
 | Performance and iOS polish (M15, M25) | near complete |
-
+| Horizon mods compat | not at the moment |
 ## Repository layout
 
 | Path | What it is |
@@ -127,7 +125,7 @@ A local build shows `dev` and `local` in About instead of a release number and c
 
 ## Credits and licence
 
-Built on [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and the Horizon contributors.
+Built on [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and the Horizon contributors (Note: as of 2026-12-07 horizon github repo is removed).
 This port is released under the [MIT licence](LICENSE). `horizon/` keeps its own [MIT licence](horizon/LICENSE) and
 [third-party notices](horizon/THIRD_PARTY_NOTICES.md). Horizon's website has since described the upstream project as LGPL;
 that is not the licence of the files imported here.
