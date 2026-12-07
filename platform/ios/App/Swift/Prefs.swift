@@ -74,8 +74,11 @@ final class Prefs: ObservableObject {
 
     // Game
     @Published var opensGameDirectly: Bool { didSet { HZLauncherModel.shared()!.opensGameDirectly = opensGameDirectly } }
-    /// Play without closing the app (experimental). Read by main.m at launch, so a change needs the app restarted.
+    /// Play without closing the app. On by default (since v3.0); turn it off if the game does not start. Read by main.m at
+    /// launch, so a change needs the app closed fully and opened again.
     @Published var inProcessPlay: Bool { didSet { HZLauncherModel.shared()!.inProcessPlay = inProcessPlay } }
+    /// Ask GitHub's releases for a newer version when the launcher opens (UpdateChecker.swift).
+    @Published var checkUpdates: Bool { didSet { LauncherFile.set("checkUpdates", String(checkUpdates)) } }
     @Published var confirmPlay: Bool { didSet { LauncherFile.set("confirmPlay", String(confirmPlay)) } }
     @Published var keepAwake: Bool { didSet { LauncherFile.set("keepAwake", String(keepAwake)) } }
 
@@ -125,6 +128,7 @@ final class Prefs: ObservableObject {
         lightweightAuto = LauncherFile.flag("lightweightAuto", default: true)
         opensGameDirectly = HZLauncherModel.shared()!.opensGameDirectly
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
+        checkUpdates = LauncherFile.flag("checkUpdates", default: true)
         confirmPlay = LauncherFile.flag("confirmPlay", default: true)
         devMode = LauncherFile.flag("devMode", default: false)
         keepAwake = LauncherFile.flag("keepAwake", default: true)
@@ -151,8 +155,9 @@ final class Prefs: ObservableObject {
         keepAwake = true
         devMode = false
         opensGameDirectly = false
-        inProcessPlay = false
-        useModrinth = false
+        inProcessPlay = true
+        checkUpdates = true
+        useModrinth = true
         showMods = false
         showShaders = false
         showOtherKinds = false

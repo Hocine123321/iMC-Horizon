@@ -25,13 +25,24 @@ struct Page<Content: View>: View {
 
 /// The third tab: a short list of places. Each opens a page of its own.
 struct SettingsTab: View {
-    enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer }
+    enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer, updates, report }
     @State private var path: [Route] = []
     @ObservedObject private var prefs = Prefs.shared
     @State private var accountName: String? = nil
     @State private var confirmReset = false
+    @ObservedObject private var updates = UpdateChecker.shared
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
+
+    /// The grey line under Updates.
+    private var updateDetail: String {
+        switch updates.state {
+        case .available: return "\(updates.newer.first?.tag ?? "A new version") is available. See what's new."
+        case .upToDate: return "You are up to date."
+        case .failed: return "Could not check. Tap to try again."
+        default: return "Check GitHub releases for a newer version."
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -42,12 +53,20 @@ struct SettingsTab: View {
                         GlassGroup {
                             link(.look, "paintpalette.fill", .brand, "Look", "Appearance, colours, haptics.")
                             Sep()
-                            link(.game, "gamecontroller.fill", .brand, "Game", "Start-up, Play, downloads.")
+                            link(.game, "gamecontroller.fill", .brand, "Game", "Start-up, Play, updates.")
                             Sep()
                             link(.marketplace, "shippingbox.fill", .brand, "Marketplace", "What the Packs tab shows.")
                         }
                         GlassGroup {
-                            link(.download, "arrow.down.circle.fill", .brand, "Download Minecraft", "Get the game files from Mojang.")
+                            if Features.gameDownload {
+                                link(.download, "arrow.down.circle.fill", .brand, "Download Minecraft", "Get the game files from Mojang.")
+                            } else {
+                                // Written but not usable: the downloaded files cannot be prepared on the phone yet (Features.swift).
+                                RowLabel(symbol: "arrow.down.circle.fill", title: "Download Minecraft", detail: Features.gameDownloadReason, chevron: false)
+                                    .opacity(0.45)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityHint("Not available")
+                            }
                             Sep()
                             link(.files, "externaldrive.fill", .brand, "Game files", "Import, check or replace them.")
                             Sep()
@@ -55,6 +74,10 @@ struct SettingsTab: View {
                         }
                         GlassGroup {
                             link(.diagnostics, "stethoscope", .brand, "Diagnostics", "Run a check, read the logs.")
+                            Sep()
+                            link(.report, "ladybug.fill", .brand, "Report a bug", "Opens GitHub Issues, with an optional diagnostics zip.")
+                            Sep()
+                            link(.updates, "arrow.down.app.fill", .brand, "Updates", updateDetail)
                             Sep()
                             link(.about, "info.circle.fill", .brand, "About", "Version, licences, credits.")
                         }
@@ -88,6 +111,8 @@ struct SettingsTab: View {
                 case .diagnostics: DiagnosticsPage()
                 case .about: AboutPage()
                 case .developer: DeveloperPage()
+                case .updates: UpdatePage()
+                case .report: ReportBugPage()
                 }
             }
             .alert("Reset launcher settings?", isPresented: $confirmReset) {
@@ -107,7 +132,7 @@ struct SettingsTab: View {
                     .font(.system(size: 38)).foregroundStyle(brand)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(accountName ?? "Not signed in").font(.title3.weight(.semibold))
-                    Text(accountName == nil ? "Sign in to download the game." : "Microsoft account · tap to manage")
+                    Text(accountName == nil ? "Sign in with your Microsoft account." : "Microsoft account · tap to manage")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
@@ -331,19 +356,32 @@ struct GameSettingsPage: View {
         Page("Game") {
             SectionLabel("Start")
             GlassGroup {
+                ToggleRow(symbol: "play.rectangle.fill", tone: .brand, title: "Play without closing the app",
+                          detail: "On by default. The game starts inside the same run of the app, so Play does not close it and Quit Game comes back to the launcher. If the game does not start or the screen stays black, turn this off: Play then closes the app and the game starts the next time it opens. Close the app fully and open it again for a change to apply.",
+                          isOn: $prefs.inProcessPlay)
+                Sep()
                 ToggleRow(symbol: "bolt.fill", title: "Open straight into the game",
                           detail: "Skips the launcher when the game files are ready. It comes back after a crash, or when a file named open-launcher is in the Horizon folder.",
                           isOn: $prefs.opensGameDirectly)
                 Sep()
                 ToggleRow(symbol: "questionmark.circle.fill", tone: .brand, title: "Ask before Play",
-                          detail: "Play closes the app and the game starts the next time it opens. This asks first.",
+                          detail: "Shows a question before the game starts.",
                           isOn: $prefs.confirmPlay)
+            }
+            SectionLabel("Updates")
+            GlassGroup {
+                ToggleRow(symbol: "arrow.down.app.fill", title: "Check for updates",
+                          detail: "When the launcher opens, asks GitHub's releases whether a newer version exists and shows what is new. Nothing about you or the phone is sent. Off, it never asks unless you tap Check now.",
+                          isOn: $prefs.checkUpdates)
             }
             SectionLabel("Downloads")
             GlassGroup {
                 ToggleRow(symbol: "sun.max.fill", title: "Keep the screen on while downloading",
-                          detail: "A download pauses when the phone locks. This stops it from locking until the download ends.",
+                          detail: Features.gameDownload ? "A download pauses when the phone locks. This stops it from locking until the download ends."
+                                                        : Features.gameDownloadReason,
                           isOn: $prefs.keepAwake)
+                    .disabled(!Features.gameDownload)
+                    .opacity(Features.gameDownload ? 1 : 0.45)
             }
             SectionLabel("Account")
             GlassGroup {
@@ -365,7 +403,7 @@ struct MarketplaceSettingsPage: View {
             SectionLabel("Sources")
             GlassGroup {
                 ToggleRow(symbol: "globe", title: "Modrinth resource packs",
-                          detail: "Adds a Modrinth tab with thousands of packs for 26.3. They come from Modrinth's servers and are not reviewed by Horizon.",
+                          detail: "On by default. Makes Modrinth the first tab of Packs: thousands of resource packs for 26.3, the kind that works best with Horizon. They come from Modrinth's servers and are not reviewed by Horizon. Off, the Packs tab starts with Horizon's own registry.",
                           isOn: $prefs.useModrinth)
             }
             SectionLabel("What to show")

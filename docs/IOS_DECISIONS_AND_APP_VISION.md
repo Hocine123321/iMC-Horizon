@@ -28,7 +28,7 @@ will be when it is done, and how much of that is real today.
 | 5 | **Distribute as an IPA you sign yourself.** No App Store, no TestFlight, no verification by Apple. | Removes App Store review and its rules from the plan. | DONE (decision); IPA builds |
 | 6 | **User-owned assets, processed locally.** Nothing from Mojang is committed, hosted or shared by this project. | The player's own copy is downloaded to their own phone from Mojang's servers. | PLANNED (M8b) |
 | 7 | **Prepare the game files on the phone**, not on a computer. | No Mac or PC is needed after install. | PLANNED, **UNKNOWN** (see section 4) |
-| 8 | **Use JIT to do that preparation, with a Java 25 runtime.** | The data generator is Java and needs JIT to run at a usable speed. | IN TEST, and **at risk**: two device runs (2026-11-08, 2026-11-10) could not make a JIT page (see 11) |
+| 8 | **Use JIT to do that preparation, with a Java 25 runtime.** (Preparation only: **playing the game needs no JIT and no debugger**, README.) | The data generator is Java and needs JIT to run at a usable speed. | IN TEST, and **at risk**: two device runs (2026-11-08, 2026-11-10) could not make a JIT page (see 11) |
 | 9 | **One JVM only** (`HORIZON_PREPARE_JOBS=1`). | A phone has limited memory; one JVM is also all that can exist in-process. | PLANNED |
 | 10 | **Pin the Java build to tag `jdk-25.0.5.0.3-ga`.** | The iOS patches apply cleanly to that tag and fail on newer ones. | DONE |
 | 11 | **Test device: iPhone 12 (A14), iOS 27.2, JIT through StikDebug.** | The A14 has no TXM, so JIT only needs a debugger attached. | **Partly shown.** The 2026-11-08 diagnostics report `CS_DEBUGGED` set (a debugger is attached), but the `MAP_JIT` test page was refused: `errno 1 (Operation not permitted)`. So a JIT page could not be made by this app in that run. Earlier text here said "JIT works (owner-confirmed)"; the log does not show that. **Second run, 2026-11-10 (v33, probes B, C, D with a debugger attached): B and C killed the app, D was refused with `errno 1`; A was not re-run.** No executable page was possible. The app has no `com.apple.developer.cs.allow-jit` entitlement, which is the next thing to try (`ios-evidence/diagnostics-2026-11-10-run2-probes.txt`). See `ios-evidence/diagnostics-2026-11-08-run1.txt`. |
@@ -44,8 +44,7 @@ on the phone from your own Minecraft account.
 
 ### What you will see, in order
 
-1. **First launch.** A short setup screen, not the game. It checks that JIT is on and tells you
-   plainly if it is not, instead of hanging.
+1. **First launch.** A short setup screen, not the game. (Planned design: it would check that JIT is on, which only the on-phone preparation needs; playing needs none.)
 2. **Sign in.** You sign in with your own Microsoft account. The app checks you own Minecraft:
    Java Edition. Without it, the game does not start.
 3. **Download.** The app downloads your copy of Minecraft 26.3 from Mojang's servers to the phone,
@@ -89,7 +88,7 @@ on the phone from your own Minecraft account.
 | M9 | Microsoft sign-in and ownership check | **Built.** (README, 2026-12-07) Sign-in uses the default legacy app ID (`00000000402b5328`); there is no Azure registration to wait for. Developer options can set another ID. See `docs/IOS_SIGN_IN.md` |
 | M10 / M11 | Multiplayer, polish, final IPA | PLANNED |
 | **M15** | **iOS optimisation: make it feel made for iOS** (added 2026-11-10): leave the game for the launcher, measure, tune speed and battery, touch polish, launcher extras | **Near complete.** (README, 2026-12-07, with M25) |
-| **M24** | **Launcher v2**: SwiftUI, real system Liquid Glass, portrait, Play and Quit Game in one process (owner decisions, 2026-11-10; `horizon/` editing approved) | SwiftUI launcher is done and in use. **Play without closing the app is built and off by default.** (README, 2026-12-07) |
+| **M24** | **Launcher v2**: SwiftUI, real system Liquid Glass, portrait, Play and Quit Game in one process (owner decisions, 2026-11-10; `horizon/` editing approved) | SwiftUI launcher is done and in use. **Play without closing the app is built, tested and on by default (v3.0).** (README, 2026-12-07) |
 | M17 | Frame pacing, 60/120 Hz, battery and thermal modes | PLANNED, needs M15 numbers |
 | M18 | Controller support through iOS's GameController | PLANNED, **to check** what the engine sees first |
 | M19 | Haptics, one-handed layout, screenshot and chat buttons, text size | **PARTIAL:** touch editor (game and launcher), left-handed and other layouts, calibration, cursor and Shift. Haptics in the game, text size and a screenshots page PLANNED |
@@ -105,7 +104,9 @@ on the phone from your own Minecraft account.
 
 **Update (2026-12-06):** The loading veil and the title-screen Guide button landed. The engine diff against the `2832168` baseline is 71 files. `github.com/horizon-rust/horizon` answers 404; playhorizon.dev is up.
 
-**Update (README, 2026-12-07):** Play without closing the app is built and off by default. Microsoft account sign-in (M9) is built. Performance and iOS polish (M15, M25) are near complete. Downloading and preparing game files on the phone (no PC): the download is written; preparing the files on the phone is not.
+**Update (v3.0, 2026-12-07):** playing the game needs no JIT and no debugger (it is compiled Rust; JIT only matters for the unfinished on-phone preparation). Versions are v3.N from here on, with an update check, a bug-report button, Modrinth first in Packs, Download greyed out until preparation works on the phone, and iPhone Duo support written but untested. See `LAUNCHER.md`.
+
+**Update (README, 2026-12-07):** Play without closing the app is built, tested and on by default (v3.0). Microsoft account sign-in (M9) is built. Performance and iOS polish (M15, M25) are near complete. Downloading and preparing game files on the phone (no PC): the download is written; preparing the files on the phone is not.
 
 ---
 
@@ -143,6 +144,6 @@ The game runs, so the question is no longer "does it work" but "is it good on an
 4. **Touch polish**: drag to spread a held stack, haptics, a better inventory.
 5. **Launcher extras**: Worlds (list with size and date), Screenshots and Logs. World backup, signature checks, update checks and multiplayer polish were removed from the plan by the owner on 2026-11-10 as not important enough; the two signed Marketplace projects stay refused for now.
 
-The README (2026-12-07) records Play without closing the app as built and off by default, sign-in as built, and M15 and M25 as near complete. What that status still leaves open for the phone, with no PC, is preparing the game files (the JIT/Java test, M8a).
+The README (2026-12-07) records Play without closing the app as built and on by default, sign-in as built, and M15 and M25 as near complete. What that status still leaves open for the phone, with no PC, is preparing the game files (the JIT/Java test, M8a).
 
 See `IOS_IMPLEMENTATION_ROADMAP.md` for every milestone, `IMC_SETTINGS.md` for the settings page, and `IOS_FEASIBILITY_REPORT.md` for the evidence behind earlier claims.

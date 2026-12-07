@@ -34,7 +34,7 @@ typedef NS_ENUM(NSInteger, HZFilesState) {
 @property (nonatomic) BOOL opensGameDirectly;
 
 // "Play without closing the app" (M24 stage 3, docs/IN_PROCESS_PLAY_DESIGN.md): launcher.txt line
-// `inProcessPlay:true`. OFF unless the file says so. When on, main.m starts the engine at launch, the
+// `inProcessPlay:true`. ON unless the file says `inProcessPlay:false` (default since v3.0). When on, main.m starts the engine at launch, the
 // engine waits for Play, and the launcher is shown over the engine's window. Off keeps the relaunch.
 @property (nonatomic) BOOL inProcessPlay;
 // Whether this open should skip the launcher and start the game. Call it before the crash

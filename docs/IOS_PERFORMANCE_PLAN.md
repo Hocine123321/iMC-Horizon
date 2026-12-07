@@ -83,7 +83,7 @@ Read the baseline before touching anything. The shapes, and what each points at:
 | Frame rate drops **later** in the run, thermal rising | Heat throttling | Frame cap, resolution, the battery modes (M17); is it the GPU or the CPU that heats |
 | `available_mb` falls toward 0 | Heading for a jetsam kill | Render distance cap, mesh pool, the arena (`IOS_MEMORY_STRATEGY.md` tiers 1 to 2) |
 | `main_stalls` high while frames are fine | The window thread is held up, not the engine | The launcher, the log writer, touch handling |
-| Footprint does not return after Quit Game | The game is not fully freed | Play without closing the app is built and off by default (README, 2026-12-07). The five-cycle reading is in NEXT_STEPS item 2, which that status replaces as the open item. |
+| Footprint does not return after Quit Game | The game is not fully freed | Play without closing the app is built, tested and on by default (v3.0) (README, 2026-12-07). The five-cycle reading is in NEXT_STEPS item 2, which that status replaces as the open item. |
 
 ## Phase 3: policy and settings (low risk), then structure (only if the data demands)
 

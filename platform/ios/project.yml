@@ -38,8 +38,8 @@ targets:
       properties:
         CFBundleDisplayName: iMC Horizon
         CFBundleName: iMC Horizon
-        # Stamped by CI (ios-app.yml, "Work out the version"): the release number vN is CFBundleVersion and
-        # HZBuildTag, the commit is HZCommit. A local build keeps the defaults under settings below.
+        # Stamped by CI (ios-app.yml, "Work out the version"): the version stream is 3.x (MARKETING_VERSION 3.N.0, tag v3.N in
+        # HZBuildTag), the run number is CFBundleVersion, the commit is HZCommit. A local build keeps the defaults under settings below.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         HZBuildTag: "$(HZ_BUILD_TAG)"
@@ -48,7 +48,8 @@ targets:
         UIRequiredDeviceCapabilities: [arm64, metal]
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
-        UIRequiresFullScreen: true
+        # No UIRequiresFullScreen: with the iOS 27 SDK the app is resized with the iPhone Duo's fold, and that key asks
+        # to be left at the full screen size. (Inert on iPhone otherwise. Untested on a Duo.)
         # The launcher is portrait; the game window asks for landscape only (horizon-client-input window.rs).
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -66,7 +67,7 @@ targets:
       base:
         INFOPLIST_FILE: App/Info.plist
         # Version defaults for a local build; CI passes its own on the xcodebuild line.
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "3.0.0"
         CURRENT_PROJECT_VERSION: "1"
         HZ_BUILD_TAG: "dev"
         HZ_COMMIT: "local"

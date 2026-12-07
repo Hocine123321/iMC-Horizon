@@ -28,7 +28,11 @@ jobs:
     # macos-26 carries Xcode 26.x and the iOS 26 SDK, which the system Liquid Glass (glassEffect, the
     # glass button styles and the floating tab bar) needs. macos-15 has Xcode 16 and cannot compile it.
     # The deployment target below stays iOS 16: the glass code is guarded by #available(iOS 26).
-    runs-on: macos-26
+    # Since v3.0 the runner is the Xcode 27 image (label xcode-27, macOS 27, iOS 27 SDK): an app built with an older SDK
+    # runs on iPhone Duo as a small iPhone-sized window; one built with the iOS 27 SDK is resized with the fold. The
+    # glass code above still applies (SDK 27 >= 26). If the image is ever unavailable, macos-26 builds the same code,
+    # and Duo falls back to the small window.
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.0"
@@ -40,6 +44,8 @@ jobs:
         include: ${{ fromJSON(inputs.simulator && '[{"sdk":"iphoneos","rust":"aarch64-apple-ios","dir":"device","dest":"generic/platform=iOS"},{"sdk":"iphonesimulator","rust":"aarch64-apple-ios-sim","dir":"sim","dest":"generic/platform=iOS Simulator"}]' || '[{"sdk":"iphoneos","rust":"aarch64-apple-ios","dir":"device","dest":"generic/platform=iOS"}]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the release notes list the commits since the previous release
       - name: Show the Xcode and SDK this build uses
         run: |
           xcodebuild -version
@@ -89,23 +95,28 @@ jobs:
       - name: Generate the Xcode project
         working-directory: platform/ios
         run: xcodegen generate
-      # The release number is worked out before the build so the app carries it: About shows
-      # "iMC Horizon v34 · Launcher 0.1.0 (34) · commit abc1234". Same rule as the publish step: one more
-      # than the highest vN already published. A build that will not be published is tagged vN-dev.
+      # The version stream is 3.x (from v3.0, 2026-12-07): releases are v3.0, v3.1, v3.2 ... one minor step per published
+      # build, worked out here from the highest v3.N already published, so the app carries it:
+      # About shows "iMC Horizon v3.1 · 3.1.0 (build 412) · commit abc1234". The app version is 3.N.0 and the build number
+      # is the workflow run number (always rising). A build that will not be published is tagged v3.N-dev.
+      # Older numeric tags (v1 ... v67) are left alone and ignored.
       - name: Work out the version
         id: ver
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
         run: |
           LAST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
-            --jq '[.[].tagName | select(test("^v[0-9]+$")) | ltrimstr("v") | tonumber] | max // 0')
+            --jq '[.[].tagName | select(test("^v3\\.[0-9]+$")) | ltrimstr("v3.") | tonumber] | max // -1')
           N=$((LAST + 1))
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then TAG="v$N"; else TAG="v$N-dev"; fi
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then TAG="v3.$N"; else TAG="v3.$N-dev"; fi
           SHORT=$(git rev-parse --short HEAD)
-          echo "number=$N" >> "$GITHUB_OUTPUT"
+          echo "minor=$N" >> "$GITHUB_OUTPUT"
+          echo "marketing=3.$N.0" >> "$GITHUB_OUTPUT"
+          echo "build=$RUN" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "commit=$SHORT" >> "$GITHUB_OUTPUT"
-          echo "This build: $TAG (build $N), commit $SHORT"
+          echo "This build: $TAG (app 3.$N.0, build $RUN), commit $SHORT"
       - name: Build the app (unsigned)
         working-directory: platform/ios
         run: |
@@ -115,7 +126,7 @@ jobs:
             -derivedDataPath build/dd \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO EXCLUDED_ARCHS= \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ steps.ver.outputs.number }} \
+            MARKETING_VERSION=${{ steps.ver.outputs.marketing }} CURRENT_PROJECT_VERSION=${{ steps.ver.outputs.build }} \
             HZ_BUILD_TAG=${{ steps.ver.outputs.tag }} HZ_COMMIT=${{ steps.ver.outputs.commit }} \
             build 2>&1 | tee ../../xcodebuild.log | tail -60
       # The runner's logs are not reachable from every tool, but check annotations are: the first compiler errors
@@ -240,8 +251,9 @@ jobs:
           retention-days: 7
       # Every successful device build on main is published under Releases, so the IPA is one tap
       # away on the phone and does not expire like a workflow artifact (7 days). Releases are named
-      # "iMC Horizon v7": the number counts published releases (not workflow runs, which also count
-      # failures), and the commit and run are in the notes. The newest 15 are kept.
+      # "iMC Horizon v3.1": the minor number counts published releases (not workflow runs, which also count
+      # failures). The notes are "What's new": the commits since the previous release; the launcher's update check
+      # shows them. The newest 15 v3.N releases are kept.
       - name: Publish the IPA to Releases
         if: matrix.sdk == 'iphoneos' && steps.stack.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -254,13 +266,23 @@ jobs:
           # The version the app was built with ("Work out the version"), so the release and the
           # About page always agree.
           TAG="${{ steps.ver.outputs.tag }}"
-          NOTES=$(printf 'Unsigned IPA for iPhone (sideload with AltStore, Sideloadly or similar).\n\nChange: %s\n\nCommit %s, workflow run %s.' "$SUBJECT" "$SHORT" "$RUN")
+          PREV=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
+            --jq '[.[].tagName | select(test("^v3\\.[0-9]+$"))] | sort_by(ltrimstr("v3.") | tonumber) | last // ""')
+          LOG=""
+          if [ -n "$PREV" ]; then
+            BASE=$(gh release view "$PREV" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)
+            if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              LOG=$(git log --no-merges --pretty='- %s' "$BASE..HEAD" | head -20)
+            fi
+          fi
+          [ -n "$LOG" ] || LOG="- $SUBJECT"
+          NOTES=$(printf "What's new\n%s\n\nUnsigned IPA for iPhone (sideload with AltStore, SideStore, Sideloadly or similar).\nCommit %s, workflow run %s." "$LOG" "$SHORT" "$RUN")
           cp Horizon-unsigned.ipa "iMC-Horizon-${TAG}.ipa"
           gh release create "$TAG" "iMC-Horizon-${TAG}.ipa" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "iMC Horizon ${TAG}" --notes "$NOTES" --prerelease
           echo "published $TAG"
-          # Keep the newest 15 releases named vN.
+          # Keep the newest 15 releases named v3.N.
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
-            --jq '[.[] | select(.tagName | test("^v[0-9]+$"))] | sort_by(.tagName | ltrimstr("v") | tonumber) | reverse | .[15:] | .[].tagName' \
+            --jq '[.[] | select(.tagName | test("^v3\\.[0-9]+$"))] | sort_by(.tagName | ltrimstr("v3.") | tonumber) | reverse | .[15:] | .[].tagName' \
             | while read -r OLD; do echo "pruning $OLD"; gh release delete "$OLD" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done

@@ -335,7 +335,7 @@ enum DiagnosticsSuite {
         }
         add("display", "Phone", "Screen", "display") {
             await MainActor.run {
-                let s = UIScreen.main
+                let s = SceneGeometry.screen
                 let px = CGSize(width: s.nativeBounds.width, height: s.nativeBounds.height)
                 return Outcome(status: .info, detail: "\(Int(px.width)) x \(Int(px.height)) pixels, up to \(s.maximumFramesPerSecond) Hz.")
             }

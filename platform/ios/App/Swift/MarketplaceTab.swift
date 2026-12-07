@@ -75,10 +75,12 @@ final class MarketController: ObservableObject {
         }
     }
 
-    @Published var tab: Tab = .packs
+    /// Modrinth is the front of the page (it only has resource packs, the kind that works best with Horizon); with its switch off,
+    /// the registry's resource packs are.
+    @Published var tab: Tab = Prefs.shared.useModrinth ? .modrinth : .packs
     @Published var query = ""
     @Published private(set) var rows: [MarketRow] = []
-    @Published private(set) var tabs: [Tab] = [.packs, .installed]
+    @Published private(set) var tabs: [Tab] = [.modrinth, .packs, .installed]
     @Published private(set) var banner: String? = nil
     @Published private(set) var loading = false
     @Published private(set) var loadingModrinth = false
@@ -114,14 +116,14 @@ final class MarketController: ObservableObject {
 
     func rebuildTabs() {
         let p = Prefs.shared
-        var t: [Tab] = [.packs]
-        if p.useModrinth { t.append(.modrinth) }
+        var t: [Tab] = p.useModrinth ? [.modrinth, .packs] : [.packs]
         if p.showMods { t.append(.mods) }
         if p.showShaders { t.append(.shaders) }
         if p.showOtherKinds { t.append(.all) }
         t.append(.installed)
         tabs = t
-        if !t.contains(tab) { tab = .packs }
+        if !t.contains(tab) { tab = t[0] }
+        if tab == .modrinth && modrinthHits.isEmpty { searchModrinth(force: false) }
         refilter()
     }
 

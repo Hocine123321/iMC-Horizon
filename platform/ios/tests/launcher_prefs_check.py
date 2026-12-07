@@ -34,26 +34,26 @@ class Settings:
         if kind == "shader": return self.boolean("market.shaders", False)
         return self.boolean("market.other", False)
     def tabs(self):
-        t = ["Resource packs"]
-        if self.boolean("market.modrinth", False): t.append("Modrinth")
+        # Modrinth is the front of the page and on by default (v3.0); switched off, the registry's packs are first.
+        t = ["Modrinth", "Resource packs"] if self.boolean("market.modrinth", True) else ["Resource packs"]
         if self.boolean("market.mods", False): t.append("Mods")
         if self.boolean("market.shaders", False): t.append("Shaders")
         if self.boolean("market.other", False): t.append("Everything")
         return t + ["Installed"]
 
 d = tempfile.mkdtemp(); s = Settings(os.path.join(d, "launcher.txt"))
-check("fresh install: only resource packs and Installed", s.tabs() == ["Resource packs", "Installed"])
+check("fresh install: Modrinth first, then resource packs and Installed", s.tabs() == ["Modrinth", "Resource packs", "Installed"])
 check("fresh install: mods hidden", not s.visible("mod"))
 check("fresh install: shaders hidden", not s.visible("shader"))
 check("fresh install: native mods, modpacks, data packs hidden", not any(s.visible(k) for k in ["native-mod", "modpack", "datapack", "shaderpack", "weird"]))
 check("fresh install: resource packs shown", s.visible("resourcepack"))
-check("fresh install: Modrinth off", not s.boolean("market.modrinth", False))
+check("fresh install: Modrinth on", s.boolean("market.modrinth", True))
 check("fresh install: asks before installing", s.boolean("confirmInstalls", True))
 check("fresh install: compact off, motion on", not s.boolean("compact", False) and not s.boolean("reduceMotion", False))
 s.set("true", "market.mods")
-check("turning on mods adds the Mods tab only", s.tabs() == ["Resource packs", "Mods", "Installed"] and s.visible("mod") and not s.visible("shader"))
+check("turning on mods adds the Mods tab only", s.tabs() == ["Modrinth", "Resource packs", "Mods", "Installed"] and s.visible("mod") and not s.visible("shader"))
 s.set("true", "market.modrinth"); s.set("true", "market.shaders"); s.set("true", "market.other")
-check("all on: every tab, in a fixed order", s.tabs() == ["Resource packs", "Modrinth", "Mods", "Shaders", "Everything", "Installed"])
+check("all on: every tab, in a fixed order", s.tabs() == ["Modrinth", "Resource packs", "Mods", "Shaders", "Everything", "Installed"])
 check("all on: other kinds visible", s.visible("native-mod") and s.visible("modpack"))
 s.set("false", "market.mods")
 check("turning mods off hides them again", not s.visible("mod") and "Mods" not in s.tabs())
@@ -69,7 +69,7 @@ check("an unreadable value falls back to the default", not s.boolean("market.mod
 check("value text is trimmed and case-insensitive", s.boolean("compact", False) is True)
 open(s.path, "w").write("compact:  TRUE \n")
 check("true with spaces and capitals is still true", s.boolean("compact", False))
-check("a missing file reads as defaults", Settings(os.path.join(d, "nope.txt")).tabs() == ["Resource packs", "Installed"])
+check("a missing file reads as defaults", Settings(os.path.join(d, "nope.txt")).tabs() == ["Modrinth", "Resource packs", "Installed"])
 check("key prefix must match exactly (market.mod is not market.mods)", (lambda: (open(s.path, "w").write("market.modsX:true\n"), not s.boolean("market.mods", False))[1])())
 print("\n%s" % ("all checks passed" if fails == 0 else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

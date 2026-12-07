@@ -27,13 +27,6 @@ struct DeveloperPage: View {
         Page("Developer options") {
             warning
 
-            SectionLabel("Experimental features")
-            GlassGroup {
-                ToggleRow(symbol: "play.rectangle.fill", title: "Play without closing the app",
-                          detail: "Untested. Starts the game inside this run of the app, so Play no longer closes it, and Quit Game comes back to the launcher. Close the app fully and open it again for this to apply. Blank screen at start? Delete the line inProcessPlay from launcher.txt in the Horizon folder.",
-                          isOn: $prefs.inProcessPlay)
-            }
-
             SectionLabel("Sign-in")
             GlassGroup {
                 stateRow("person.badge.key.fill", .brand, "Sign-in app ID", signInMode.value, signInMode.kind)
@@ -45,7 +38,7 @@ struct DeveloperPage: View {
             GlassGroup {
                 stateRow("shippingbox.fill", .brand, "Launcher", "\(tag) · \(version) (\(build)) · \(commit)", .info)
                 Sep()
-                stateRow("play.rectangle", .brand, "Play without closing", prefs.inProcessPlay ? "On (next start)" : "Off", prefs.inProcessPlay ? .warn : .info)
+                stateRow("play.rectangle", .brand, "Play without closing", prefs.inProcessPlay ? "On" : "Off (Settings > Game)", prefs.inProcessPlay ? .ok : .warn)
                 Sep()
                 stateRow("bolt.fill", .brand, "Open straight into the game", prefs.opensGameDirectly ? "On" : "Off", .info)
                 Sep()

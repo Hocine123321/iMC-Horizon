@@ -421,7 +421,7 @@ section. **Re-apply:** the `graphics_ui.rs` additions are self-contained; let th
 ## P. Play without closing the app: the hold (2026-11-11, M24 stage 3, step 1)
 
 The engine can now be started with the app and told to wait for Play before it reads any game file.
-**Off unless the iOS shell arms it** (`launcher.txt` `inProcessPlay:true`, default off): every other
+**Off unless the iOS shell arms it** (`launcher.txt` `inProcessPlay`, which the shell now defaults to true; the engine itself still does nothing unless armed): every other
 build and run, including desktop, behaves exactly as before. This is step 1 of `IN_PROCESS_PLAY_DESIGN.md`
 (start, wait, load on Play). **Not in this step:** returning from the game to the launcher (`App::Idle`,
 Quit Game). Written and unit tested in the input crate (4 tests); the other edits are type checked on Linux
@@ -493,7 +493,7 @@ process; under repeated Play and Quit that would keep one copy per cycle. When t
 (`OnceLock`) and later Plays use it, dropping the copy they just loaded. This assumes the prepared game files do not change inside one run of the
 app (the packs are loaded separately); after importing or deleting game files, close the app fully. Unarmed, the leak is as before.
 
-**Status (README, 2026-12-07).** Play without closing the app is built and off by default. Whether dropping the game gives the memory back was the five-cycle test described in `IN_PROCESS_PLAY_DESIGN.md`.
+**Status (README, 2026-12-07).** Play without closing the app is built, tested and on by default (v3.0). Whether dropping the game gives the memory back was the five-cycle test described in `IN_PROCESS_PLAY_DESIGN.md`.
 
 | File | Change |
 |---|---|

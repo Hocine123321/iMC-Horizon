@@ -11,7 +11,14 @@
 
 @implementation HZLauncherDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    // Sized from the window scene when there is one (iPhone Duo: the window follows the fold); the screen's bounds are
+    // only the fallback for the moment before a scene exists (SceneGeometry.swift has the same rule).
+    UIScene *scene = UIApplication.sharedApplication.connectedScenes.anyObject;
+    if ([scene isKindOfClass:UIWindowScene.class]) {
+        self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    } else {
+        self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    }
     // The launcher is SwiftUI (App/Swift): three tabs in the system tab bar. The screens that are not rewritten yet
     // (Marketplace, Settings, Download, Files, Account) are still the UIKit ones, hosted inside it.
     self.window.rootViewController = [HZLauncherHost makeRoot];

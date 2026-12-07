@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlayRoute: Hashable { case download, files, account, diagnostics }
+enum PlayRoute: Hashable { case download, files, account, diagnostics, updates }
 
 /// The first tab: the state of the game, one big Play button, the way to the files, and what the phone has left.
 struct PlayTab: View {
@@ -10,6 +10,7 @@ struct PlayTab: View {
     var open: (PlayRoute) -> Void
 
     @State private var confirmPlay = false
+    // The Update banner shows by itself when a newer release exists (UpdateChecker.swift).
 
     var body: some View {
         ScrollView {
@@ -17,9 +18,10 @@ struct PlayTab: View {
                 VStack(spacing: 16) {
                     header
                     heroCard
+                    UpdateBanner { open(.updates) }
                     if state.hasCrash { crashCard }
                     HStack(spacing: 14) {
-                        tile("Download", "arrow.down.circle.fill", "Get the game files from Mojang.", .brand) { open(.download) }
+                        tile("Download", "arrow.down.circle.fill", Features.gameDownload ? "Get the game files from Mojang." : "Not available yet.", .brand, enabled: Features.gameDownload) { open(.download) }
                         tile("Game files", "folder.fill", "Import or check a prepared folder.", .brand) { open(.files) }
                     }
                     storageCard
@@ -111,7 +113,8 @@ struct PlayTab: View {
         .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), interactive: true, repeated: true)
     }
 
-    private func tile(_ title: String, _ symbol: String, _ detail: String, _ tone: IconTile.Tone, _ action: @escaping () -> Void) -> some View {
+    /// A tile that opens a page. `enabled: false` greys it out and it does nothing (a feature that is written but not usable yet).
+    private func tile(_ title: String, _ symbol: String, _ detail: String, _ tone: IconTile.Tone, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.tap(); action() } label: {
             VStack(alignment: .leading, spacing: 12) {
                 IconTile(symbol: symbol, tone: tone, size: 40)
@@ -124,7 +127,10 @@ struct PlayTab: View {
             .padding(16).frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading).contentShape(Rectangle())
         }
         .buttonStyle(.press)
-        .glassCard(cornerRadius: 26, interactive: true, repeated: true)
+        .glassCard(cornerRadius: 26, interactive: enabled, repeated: true)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .accessibilityHint(enabled ? "" : Features.gameDownloadReason)
     }
 
     private var storageCard: some View {
@@ -138,7 +144,7 @@ struct PlayTab: View {
             // Enough room to download Minecraft and prepare it (the download plan says about 673 MB, and the
             // download needs room for the old and new copy while it works).
             let need: Int64 = 2_500_000_000
-            if !state.isReady {
+            if !state.isReady && Features.gameDownload {
                 MixBar(fraction: min(1, Double(state.freeBytes) / Double(need)))
                 Text(state.freeBytes >= need ? "Enough room to download the game."
                                              : "Downloading needs about \(ByteText.string(need)) free.")
@@ -188,7 +194,7 @@ struct PlayTab: View {
     private var detail: String {
         switch state.files {
         case .checking: return "One moment."
-        case .missing: return "Download them from Mojang, or import a folder you prepared on a computer."
+        case .missing: return Features.gameDownload ? "Download them from Mojang, or import a folder you prepared on a computer." : "Import a folder you prepared on a computer (Game files)."
         case .damaged(let why): return why + " Import them again."
         case .ready: return "Everything the game needs is on this phone."
         }
