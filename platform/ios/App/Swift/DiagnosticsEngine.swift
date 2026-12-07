@@ -409,6 +409,28 @@ enum DiagnosticsSuite {
             if ok == 0 && skipped == 0 { return Outcome(status: .info, detail: "No JSON files in the resources folder.") }
             return Outcome(status: .pass, detail: "\(ok) data file\(ok == 1 ? "" : "s") read without a problem" + (skipped > 0 ? "; \(skipped) very large one skipped." : "."))
         }
+        add("verify", "Game files", "Verify every game file", "checkmark.shield") {
+            // The deep check: the manifest's hash of each table, the parts a preparation adds, and the number of files. The
+            // test above only asks that the manifest reads, which a folder with a file missing still passes.
+            let resources = DiagFiles.path("resources")
+            guard let sig = LauncherState.manifestSignature(resources) else {
+                return Outcome(status: .info, detail: "No prepared game files to verify.", advice: "Import a prepared folder or download the game.")
+            }
+            let report = await Task.detached(priority: .utility) { GameFilesVerifier.run(resources: resources, signature: sig) }.value
+            await MainActor.run { FilesVerification.shared.adopt(report) }
+            let size = DiagFiles.bytes(UInt64(max(0, report.hashedBytes)))
+            if !report.ok {
+                let lines = report.serious.prefix(6).map { "• " + $0.line }.joined(separator: "\n")
+                return Outcome(status: .fail, detail: report.summary + "\n" + lines,
+                               advice: "Import the game files again (Settings > Game files), then run this check again. A missing file is what makes the game wait at the title screen.")
+            }
+            if !report.notes.isEmpty {
+                let lines = report.notes.map { "• " + $0.name }.joined(separator: "\n")
+                return Outcome(status: .warn, detail: "Everything the game needs is there (\(report.checked) files looked at, \(size) checked by hash). These optional parts are not:\n" + lines,
+                               advice: "The game starts without them. Prepare the game again on a computer to include them.")
+            }
+            return Outcome(status: .pass, detail: "\(report.checked) files looked at and \(size) checked by hash: every game file is there and unchanged.")
+        }
         add("minecraft", "Game files", "Downloaded Minecraft", "arrow.down.circle") {
             let p = DiagFiles.path("minecraft")
             guard DiagFiles.exists(p) else { return Outcome(status: .info, detail: "Not downloaded. Not needed if you imported prepared files.") }

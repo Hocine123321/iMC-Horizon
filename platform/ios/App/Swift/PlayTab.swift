@@ -9,6 +9,7 @@ struct PlayTab: View {
     @Environment(\.brand2) private var brand2
     var open: (PlayRoute) -> Void
 
+    @ObservedObject private var verify = FilesVerification.shared
     @State private var confirmPlay = false
     // The Update banner shows by itself when a newer release exists (UpdateChecker.swift).
 
@@ -19,6 +20,7 @@ struct PlayTab: View {
                     header
                     heroCard
                     UpdateBanner { open(.updates) }
+                    if state.isReady, filesCardShown { filesCard.transition(.opacity.combined(with: .scale(scale: 0.97))) }
                     if state.hasCrash { crashCard }
                     HStack(spacing: 14) {
                         tile("Download", "arrow.down.circle.fill", Features.gameDownload ? "Get the game files from Mojang." : "Not available yet.", .brand, enabled: Features.gameDownload) { open(.download) }
@@ -28,6 +30,7 @@ struct PlayTab: View {
                     footer
                 }
                 .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 40)
+                .animation(Motion.smooth, value: filesCardShown)
             }
         }
         .scrollIndicators(.hidden)
@@ -36,7 +39,8 @@ struct PlayTab: View {
             Button(HZIsInProcessPlay() ? "Play" : "Close app and play") { state.play() }
             Button("Cancel", role: .cancel) { state.cancelPlay() }
         } message: {
-            Text(HZIsInProcessPlay() ? "The game loads now." : "iMC Horizon closes now. Open it again and the game starts.")
+            Text((verify.failed != nil ? "Some game files look missing or changed, so the game may stop at the title screen. " : "")
+                 + (HZIsInProcessPlay() ? "The game loads now." : "iMC Horizon closes now. Open it again and the game starts."))
         }
         .alert("Could not start", isPresented: $state.startFailed) {
             Button("OK", role: .cancel) {}
@@ -93,6 +97,71 @@ struct PlayTab: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 32, tint: brand.opacity(0.22))
         .animation(Motion.smooth, value: state.isReady)
+    }
+
+    // MARK: game files verification
+
+    /// The card is there while the files are being verified, when they failed, and when the last start did not finish.
+    private var filesCardShown: Bool { verify.isRunning || verify.failed != nil || state.trouble != nil }
+
+    private var filesCard: some View {
+        let resources = HZLauncherModel.shared()!.resources as String
+        return VStack(alignment: .leading, spacing: 12) {
+            if case .running(let fraction, let name) = verify.phase {
+                HStack(spacing: 14) {
+                    IconTile(symbol: "checkmark.shield.fill", tone: .brand, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Checking your game files").font(.body.weight(.semibold))
+                        Text("Once, the first time they are found. The game can start while this runs, but a missing file would stop it.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                ProgressView(value: fraction).tint(brand).animation(Motion.smooth, value: fraction)
+                if !name.isEmpty { Text(name).font(.caption.monospaced()).foregroundStyle(.tertiary).lineLimit(1) }
+            } else if let report = verify.failed {
+                HStack(alignment: .top, spacing: 14) {
+                    IconTile(symbol: "exclamationmark.triangle.fill", tone: .warn, size: 40)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Some game files are missing").font(.body.weight(.semibold))
+                        Text("The game waits at the title screen for a file it cannot find. Import the game files again to get them back.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(report.serious.prefix(4).enumerated()), id: \.offset) { _, p in
+                        Text("• " + p.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if report.serious.count > 4 { Text("and \(report.serious.count - 4) more").font(.caption).foregroundStyle(.tertiary) }
+                }
+                HStack(spacing: 10) {
+                    Button { Haptics.tap(); open(.files) } label: { Text("Import again").frame(maxWidth: .infinity) }.primaryAction()
+                    Button { Haptics.tap(); verify.start(resources: resources) } label: { Text("Check again").frame(maxWidth: .infinity) }.secondaryAction()
+                }
+            } else if let trouble = state.trouble {
+                let checked = verify.report
+                HStack(alignment: .top, spacing: 14) {
+                    IconTile(symbol: "questionmark.circle.fill", tone: .warn, size: 40)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("The last start did not finish").font(.body.weight(.semibold))
+                        Text(checked == nil
+                             ? "The game \(trouble.ending) \(trouble.stoppedAt). A game file that did not get across is a common cause. Verify the game files to find out."
+                             : "The game \(trouble.ending) \(trouble.stoppedAt), but every game file checked out. Try again; if it repeats, share the logs from Diagnostics.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                HStack(spacing: 10) {
+                    if checked == nil {
+                        Button { Haptics.tap(); verify.start(resources: resources) } label: { Text("Verify game files").frame(maxWidth: .infinity) }.primaryAction()
+                    } else {
+                        Button { Haptics.tap(); open(.diagnostics) } label: { Text("Diagnostics").frame(maxWidth: .infinity) }.primaryAction()
+                    }
+                    Button { Haptics.tap(); state.dismissTrouble() } label: { Text("Not now").frame(maxWidth: .infinity) }.secondaryAction()
+                }
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 24, tint: Palette.warn.opacity(verify.isRunning ? 0 : 0.14))
+        .animation(Motion.smooth, value: verify.phase)
     }
 
     private var crashCard: some View {

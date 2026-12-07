@@ -13,6 +13,7 @@
 #import "Launcher.h"
 #import "LauncherModel.h"
 #import "EngineOverlay.h"
+#import "ControllerBridge.h"
 #include <crt_externs.h>   // _NSGetArgc / _NSGetArgv (iOS 13 SDK and later)
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,9 @@ int main(int argc, char *argv[]) {
         // Before anything else can fail: a native crash writes Documents/Horizon/crash.txt.
         HorizonInstallCrashReporter(root);
         horizon_ios_breadcrumb("main: crash reporter installed");
+
+        // Game controllers (Apple's GameController framework) for the engine's pad reader; see ControllerBridge.h.
+        HZStartControllers();
 
         // A timeline of memory, heat and battery in Documents/Horizon/session-log.csv, for the
         // benchmark work (M6, M7). Local only; the launcher's Share button hands it over.

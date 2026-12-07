@@ -14,6 +14,16 @@
 static int gFd = -1;                         // crash.txt, opened at install time
 static char gRunningPath[1024];              // the marker file
 static char gBreadcrumb[160];                // last step reached (written by any thread)
+static char gTroublePath[1024];              // start-trouble.txt: starts that did not reach "game started" (see NoteStartTrouble)
+static CFAbsoluteTime gFirstCrumb = 0;       // when the engine took its first step this run
+static BOOL gStallNoted = NO;                // this run has been counted already
+static const char kStarted[] = "finish: game started";
+
+// The engine's loading steps (loading_screen.rs), as against the shell's own ("main: ...") that the launcher leaves too:
+// only a run that was loading the game and never got to kStarted is a start that did not finish.
+static BOOL IsLoadingStep(const char *step) {
+    return step && (strncmp(step, "set_ui", 6) == 0 || strncmp(step, "finish:", 7) == 0) && strcmp(step, kStarted) != 0;
+}
 static char gMemory[160];
 static char gStack[200];                     // main thread stack bounds, set at install                    // last memory figures (refreshed by the main thread)
 static struct sigaction gOld[32];
@@ -22,6 +32,9 @@ static const int kSignals[] = { SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGTRAP, SIGFP
 void horizon_ios_breadcrumb(const char *step) {
     if (!step) return;
     strlcpy(gBreadcrumb, step, sizeof gBreadcrumb);
+    if (gFirstCrumb == 0 && (strncmp(step, "set_ui", 6) == 0 || strncmp(step, "finish:", 7) == 0)) gFirstCrumb = CFAbsoluteTimeGetCurrent();
+    // The game got as far as playing: the starts before it that did not are not a pattern any more.
+    if (strcmp(step, kStarted) == 0 && gTroublePath[0]) unlink(gTroublePath);
     // Also to the file at once, so a kill with no signal still shows the last step.
     if (gFd >= 0) {
         char line[256];
@@ -98,6 +111,26 @@ static void OnException(NSException *e) {
     if (gFd >= 0 && c) { (void)!write(gFd, c, strlen(c)); fsync(gFd); }
 }
 
+// A start that did not get to "game started" is counted in <root>/start-trouble.txt: the count, the last step it reached
+// and how it ended (stalled: the app was sent away after sitting there; ended: killed; crashed). The launcher reads it and,
+// from one such start, suggests verifying the game files: a game file that never got across makes the game wait at the
+// title screen for it, which looks like a freeze and leaves no crash. A start that reaches "game started" removes the file.
+static void NoteStartTrouble(NSString *root, NSString *stage, NSString *how) {
+    NSString *path = [root stringByAppendingPathComponent:@"start-trouble.txt"];
+    NSString *old = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    NSInteger count = [[old componentsSeparatedByString:@"\n"].firstObject integerValue];
+    NSString *text = [NSString stringWithFormat:@"%ld\n%@\n%@\n", (long)count + 1, stage, how];
+    [text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+// The step a report ends on: the text of its last "breadcrumb: " line.
+static NSString *LastBreadcrumb(NSString *report) {
+    NSRange r = [report rangeOfString:@"breadcrumb: " options:NSBackwardsSearch];
+    if (r.location == NSNotFound) return @"";
+    NSString *rest = [report substringFromIndex:NSMaxRange(r)];
+    return [rest componentsSeparatedByString:@"\n"].firstObject ?: @"";
+}
+
 void HorizonCrashReporterCleanExit(void) {
     if (gRunningPath[0]) unlink(gRunningPath);
 }
@@ -129,6 +162,13 @@ void HorizonInstallCrashReporter(NSString *root) {
     BOOL wasCrash = [previous containsString:@"=== FATAL SIGNAL"] || [previous containsString:@"=== UNCAUGHT"]
                  || [previous containsString:@"=== PREVIOUS RUN ENDED"];
     if (wasCrash) [previous writeToFile:[root stringByAppendingPathComponent:@"crash-previous.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    strlcpy(gTroublePath, [root stringByAppendingPathComponent:@"start-trouble.txt"].fileSystemRepresentation, sizeof gTroublePath);
+    {
+        // The last run was killed or crashed before the game had started (a kill with a marker left, or a report): it counts.
+        NSString *crumb = LastBreadcrumb(previous);
+        BOOL died = wasCrash || [fm fileExistsAtPath:marker];
+        if (died && IsLoadingStep(crumb.UTF8String)) NoteStartTrouble(root, crumb, wasCrash ? @"crashed" : @"ended");
+    }
 
     gFd = open(crash.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     NSString *head = [NSString stringWithFormat:@"%@launch: %@\ndevice: iOS %@\n",
@@ -189,7 +229,16 @@ void HorizonInstallCrashReporter(NSString *root) {
         [fm removeItemAtPath:countFile error:nil];
     });
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil
-        usingBlock:^(NSNotification *n) { [fm removeItemAtPath:marker error:nil]; [fm removeItemAtPath:countFile error:nil]; }];
+        usingBlock:^(NSNotification *n) {
+            // Sent away while still starting, after sitting there a while: the freeze at the title screen that leaves
+            // no crash behind (the marker goes below, so nothing else would record it).
+            if (!gStallNoted && IsLoadingStep(gBreadcrumb) && gFirstCrumb > 0
+                && CFAbsoluteTimeGetCurrent() - gFirstCrumb >= 20) {
+                gStallNoted = YES;
+                NoteStartTrouble(root, [NSString stringWithUTF8String:gBreadcrumb], @"stalled");
+            }
+            [fm removeItemAtPath:marker error:nil]; [fm removeItemAtPath:countFile error:nil];
+        }];
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
         usingBlock:^(NSNotification *n) { [@"" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:nil]; }];
 }

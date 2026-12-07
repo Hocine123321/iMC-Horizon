@@ -329,6 +329,11 @@ impl Game<'_> {
         };
         self.touch.seen = true;
         self.last_input = Instant::now();
+        // iMC: a finger takes the game back from a controller (the on-screen buttons come back, and the
+        // controller's prompts go); the controller takes it again with its next button or stick.
+        if touch.phase == TouchPhase::Started {
+            self.pad_yield_input(event_loop);
+        }
         self.touch.logic.resize(size);
         // iMC Settings may have changed since the last finger.
         self.settings.imc.apply(&mut self.touch.logic);
@@ -718,6 +723,8 @@ impl Game<'_> {
             && self.settings.imc.controls
             && self.title.is_none()
             && self.screen == Screen::Playing
+            // iMC: while a controller is in charge, the on-screen buttons give way to it.
+            && !self.pad.in_use
     }
 
     /// The crosshair is on an entity before any block (`pick_entity.rs`).

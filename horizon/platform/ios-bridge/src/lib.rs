@@ -101,6 +101,53 @@ fn idle_notifier() {
     unsafe { horizon_ios_engine_idle() };
 }
 
+/// A game controller connected, read by the shell with Apple's GameController framework (`GameController.m`). `family`:
+/// 0 Xbox, 1 PlayStation, 2 Nintendo, anything else a controller of no known maker. `name` is a C string, or null.
+#[unsafe(no_mangle)]
+pub extern "C" fn horizon_ios_pad_connect(family: i32, name: *const std::ffi::c_char) {
+    let name = if name.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the shell passes a NUL-terminated string that lives until this returns; it is copied here.
+        unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned()
+    };
+    horizon_client::ios_pad::connect(horizon_client::ios_pad::Family::from_code(family), &name);
+}
+
+/// The controller went away.
+#[unsafe(no_mangle)]
+pub extern "C" fn horizon_ios_pad_disconnect() {
+    horizon_client::ios_pad::disconnect();
+}
+
+/// The controller's inputs now: `buttons` is the engine's bit set (South is bit 0 ... DPadRight bit 15), sticks have right and
+/// up positive, triggers run 0..1.
+#[unsafe(no_mangle)]
+pub extern "C" fn horizon_ios_pad_update(buttons: u32, lx: f32, ly: f32, rx: f32, ry: f32, lt: f32, rt: f32) {
+    horizon_client::ios_pad::update(buttons, [lx, ly], [rx, ry], [lt, rt]);
+}
+
+/// The next vibration step the engine asked for: true and the motor strengths (0..1) and length in milliseconds, or false.
+#[unsafe(no_mangle)]
+pub extern "C" fn horizon_ios_pad_next_rumble(strong: *mut f32, weak: *mut f32, millis: *mut u32) -> bool {
+    let Some(step) = horizon_client::ios_pad::next_rumble() else {
+        return false;
+    };
+    // SAFETY: the shell passes three valid, writable addresses (or null, which is skipped).
+    unsafe {
+        if !strong.is_null() {
+            *strong = step.strong;
+        }
+        if !weak.is_null() {
+            *weak = step.weak;
+        }
+        if !millis.is_null() {
+            *millis = step.millis;
+        }
+    }
+    true
+}
+
 unsafe extern "C" {
     /// The shell's crash reporter (`platform/ios/App/CrashReporter.m`): remembers the step and
     /// writes it to crash.txt, so a crash report says how far the game got.

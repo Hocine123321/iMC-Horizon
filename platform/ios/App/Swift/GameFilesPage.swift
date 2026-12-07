@@ -75,6 +75,7 @@ final class FilesController: ObservableObject {
 
 struct GameFilesPage: View {
     @StateObject private var c = FilesController()
+    @ObservedObject private var verify = FilesVerification.shared
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
     @State private var picking = false
@@ -90,10 +91,11 @@ struct GameFilesPage: View {
                 }
                 .primaryAction().tint(brand).controlSize(.large).disabled(c.busy)
                 HStack(spacing: 12) {
-                    Button { c.check() } label: {
-                        Label("Check", systemImage: "checkmark.seal").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                    // The real check: every game file the preparation recorded, not only that the manifest reads.
+                    Button { Haptics.tap(); if case .ready = c.state { verify.start(resources: c.resourcesPath) } else { c.check() } } label: {
+                        Label("Verify", systemImage: "checkmark.seal").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
                     }
-                    .secondaryAction().disabled(c.busy)
+                    .secondaryAction().disabled(c.busy || verify.isRunning)
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete", systemImage: "trash").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
                     }
@@ -131,6 +133,28 @@ struct GameFilesPage: View {
                     StatusPill(kind: .info, text: "\(c.items) items")
                 }
             }
+            if case .running(let fraction, let name) = verify.phase {
+                ProgressView(value: fraction).tint(brand).animation(Motion.smooth, value: fraction)
+                if !name.isEmpty { Text(name).font(.caption.monospaced()).foregroundStyle(.tertiary).lineLimit(1) }
+            }
+            if let report = verify.failed {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(report.serious.prefix(6).enumerated()), id: \.offset) { _, p in
+                        Text("• " + p.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if report.serious.count > 6 { Text("and \(report.serious.count - 6) more").font(.caption).foregroundStyle(.tertiary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let report = verify.report, !report.notes.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Optional parts that are not there").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(Array(report.notes.enumerated()), id: \.offset) { _, p in
+                        Text("• " + p.name).font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(22).frame(maxWidth: .infinity)
         .glassCard(cornerRadius: 32, tint: brand.opacity(0.16))
@@ -141,7 +165,11 @@ struct GameFilesPage: View {
         case .checking: return ("Checking...", "One moment.", .neutral, "hourglass")
         case .missing: return ("No game files yet", "Import a folder prepared on a computer, or download the game from the Download page.", .warn, "tray")
         case .damaged(let why): return ("Game files need attention", why + " Import them again.", .bad, "exclamationmark.triangle.fill")
-        case .ready: return ("Game files are ready", "Everything the game needs is on this phone.", .ok, "checkmark.seal.fill")
+        case .ready:
+            if let r = verify.failed { return ("Some game files are missing", r.summary + " Import them again.", .bad, "exclamationmark.triangle.fill") }
+            if verify.isRunning { return ("Verifying...", "Checking every game file against the list the preparation made.", .brand, "checkmark.shield.fill") }
+            if let r = verify.report { return ("Game files are ready", "Verified \(r.date.formatted(date: .abbreviated, time: .shortened)): every game file the game needs is there and unchanged.", .ok, "checkmark.seal.fill") }
+            return ("Game files are ready", "Everything the game needs is on this phone.", .ok, "checkmark.seal.fill")
         }
     }
 
@@ -158,7 +186,7 @@ struct GameFilesPage: View {
     private var helpCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Where they live").font(.headline)
-            Text("Files > On My iPhone > iMC Horizon > Horizon > resources. Pick the folder that has horizon-resources.json in it, or the folder above it; the import copies it into place and checks it.")
+            Text("Files > On My iPhone > iMC Horizon > Horizon > resources. Pick the folder that has horizon-resources.json in it, or the folder above it; the import copies it into place, and Verify checks every file against the list the preparation made.")
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)

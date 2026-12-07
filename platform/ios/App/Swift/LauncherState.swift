@@ -14,6 +14,8 @@ final class LauncherState: ObservableObject {
     @Published var accountOwns = false
     @Published var hasCrash = false
     @Published var startFailed = false
+    /// A start that did not reach "game started" (stalled, killed or crashed while loading), read from start-trouble.txt.
+    @Published var trouble: StartTrouble? = nil
 
     var isReady: Bool { if case .ready = files { return true } else { return false } }
 
@@ -44,7 +46,9 @@ final class LauncherState: ObservableObject {
             let name = account?.name, uuid = account?.uuid, owns = account?.owns ?? false
             let free = Self.freeSpace(at: root)
             let why = (problem as String?) ?? ""
+            let trouble = StartTrouble.read(root)
             DispatchQueue.main.async {
+                self.trouble = trouble
                 switch state {
                 case .missing: self.files = .missing
                 case .damaged: self.files = .damaged(why)
@@ -56,6 +60,8 @@ final class LauncherState: ObservableObject {
                 self.accountOwns = owns
                 self.freeBytes = free
                 if state != .ready { self.resourceBytes = 0 }
+                // The first time these game files are sensed, and each time they are replaced, they are verified once.
+                if state == .ready { FilesVerification.shared.noticeFiles(resources: resources) } else { FilesVerification.shared.forget() }
             }
             // Stage 2: the slower things, shown when they arrive. The size of the files is walked once per manifest and
             // remembered (walking thousands of files at every tab change was most of the old "Checking the game files").
@@ -133,6 +139,47 @@ final class LauncherState: ObservableObject {
     }
 
     func cancelPlay() { _ = model.consumeStartGameFlag() }
+
+    /// "Not now" on the start-trouble card: the file is removed, and the next start that stalls writes it again.
+    func dismissTrouble() {
+        StartTrouble.clear(model.root as String)
+        trouble = nil
+    }
+}
+
+/// What start-trouble.txt (CrashReporter.m) says about starts of the game that never got to "game started": how many in a
+/// row, the last step the last one reached and how it ended.
+struct StartTrouble: Equatable {
+    var count: Int
+    var stage: String
+    var how: String
+
+    nonisolated static func path(_ root: String) -> String { (root as NSString).appendingPathComponent("start-trouble.txt") }
+
+    nonisolated static func read(_ root: String) -> StartTrouble? {
+        guard let text = try? String(contentsOfFile: path(root), encoding: .utf8) else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        guard let first = lines.first, let count = Int(first.trimmingCharacters(in: .whitespaces)), count > 0 else { return nil }
+        return StartTrouble(count: count, stage: lines.count > 1 ? lines[1] : "", how: lines.count > 2 ? lines[2] : "")
+    }
+
+    nonisolated static func clear(_ root: String) { try? FileManager.default.removeItem(atPath: path(root)) }
+
+    /// Where the start stopped, in words for a person (the engine's breadcrumb steps, loading_screen.rs).
+    var stoppedAt: String {
+        if stage.hasPrefix("set_ui") { return "while the title screen was loading" }
+        if stage.contains("starting the game") || stage.contains("world renderer") { return "while the game was being set up" }
+        return "while the game was starting"
+    }
+
+    /// How it ended, as a clause: "stopped answering", "was ended by the system", "crashed".
+    var ending: String {
+        switch how {
+        case "crashed": return "crashed"
+        case "ended": return "was ended by the system"
+        default: return "stopped answering"
+        }
+    }
 }
 
 enum ByteText {

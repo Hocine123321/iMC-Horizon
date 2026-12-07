@@ -249,3 +249,72 @@ enum TouchLayoutFile {
         return out
     }
 }
+
+// MARK: - horizon-controller.txt
+
+/// The game's controller settings (Options > Controls > Controller Settings in the game), edited from the launcher: the lines
+/// `key:value` of `home/horizon-controller.txt`, the file the game reads. Only the keys here are changed; every other line (the
+/// button bindings, the radial menu's pages, a newer game's settings) is kept as it is.
+@MainActor
+final class PadStore: ObservableObject {
+    static let fileName = "horizon-controller.txt"
+    static var path: String { DiagFiles.path("home", fileName) }
+
+    @Published private var lines: [String] = []
+
+    /// The glyph styles in the file's own words, in the order the picker shows them.
+    static let glyphs = ["auto", "xbox", "playstation", "nintendo"]
+    /// What each Look speed step means (the game's own range is 0..1, 0.5 is its default speed).
+    static let lookSteps: [Double] = [0.15, 0.3, 0.5, 0.7, 0.9]
+
+    func load() {
+        lines = (DiagFiles.text(Self.path) ?? "").components(separatedBy: "\n").filter { !$0.isEmpty }
+    }
+
+    private func value(_ key: String) -> String? {
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            if line[..<colon].trimmingCharacters(in: .whitespaces) == key { return line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
+
+    private func set(_ key: String, _ text: String) {
+        var replaced = false
+        lines = lines.map { line in
+            guard !replaced, let colon = line.firstIndex(of: ":"), line[..<colon].trimmingCharacters(in: .whitespaces) == key else { return line }
+            replaced = true
+            return "\(key):\(text)"
+        }
+        if !replaced { lines.append("\(key):\(text)") }
+        try? FileManager.default.createDirectory(atPath: DiagFiles.home, withIntermediateDirectories: true)
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: Self.path, atomically: true, encoding: .utf8)
+    }
+
+    func flag(_ key: String, default fallback: Bool) -> Binding<Bool> {
+        Binding(get: {
+            switch self.value(key) { case "true": return true; case "false": return false; default: return fallback }
+        }, set: { self.set(key, $0 ? "true" : "false") })
+    }
+
+    /// A choice from `choices` (the file's words) as the index of the picker.
+    func choice(_ key: String, _ choices: [String], default fallback: Int) -> Binding<Int> {
+        Binding(get: { self.value(key).flatMap { choices.firstIndex(of: $0) } ?? fallback },
+                set: { self.set(key, choices[min(max($0, 0), choices.count - 1)]) })
+    }
+
+    /// A number the picker steps through, `steps[i]` being step i; reads as the step nearest the file's value.
+    func step(_ key: String, _ steps: [Double], default fallback: Int) -> Binding<Int> {
+        Binding(get: {
+            guard let v = self.value(key).flatMap(Double.init) else { return fallback }
+            return steps.indices.min(by: { abs(steps[$0] - v) < abs(steps[$1] - v) }) ?? fallback
+        }, set: { self.set(key, String(steps[min(max($0, 0), steps.count - 1)])) })
+    }
+
+    var isDefault: Bool { lines.isEmpty }
+
+    func reset() {
+        lines = []
+        try? FileManager.default.removeItem(atPath: Self.path)
+    }
+}

@@ -1,4 +1,5 @@
 import SwiftUI
+import GameController
 
 /// A stepped setting: a title, one line of help and a menu of the choices.
 struct ChoiceRow: View {
@@ -30,6 +31,8 @@ struct ChoiceRow: View {
 /// page, written to the same file. Plus the button layout editor.
 struct ControlsTab: View {
     @StateObject private var store = ImcStore()
+    @StateObject private var pad = PadStore()
+    @State private var controllerName: String? = nil
     @StateObject private var preview = TouchEditorModel()
     @State private var editing = false
     @State private var confirmReset = false
@@ -84,6 +87,35 @@ struct ControlsTab: View {
                             Sep()
                             ToggleRow(symbol: "eye.slash.fill", tone: .brand, title: "Grey out unused settings", detail: "Greys out game settings that do nothing on an iPhone.", isOn: store.binding("greyUnused"))
                         }
+                        SectionLabel("Controller")
+                        GlassGroup {
+                            HStack(spacing: 14) {
+                                IconTile(symbol: "gamecontroller.fill", tone: controllerName == nil ? .neutral : .ok)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(controllerName ?? "No controller connected").font(.body.weight(.semibold))
+                                    Text(controllerName == nil
+                                         ? "Pair an Xbox, PlayStation or Switch controller in Settings > Bluetooth, then open the game."
+                                         : "Ready. The on-screen buttons step aside while it plays, and come back when you touch the screen.")
+                                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            Sep()
+                            ToggleRow(symbol: "gamecontroller", title: "Use controllers", detail: "Turn off to ignore controllers completely.", isOn: pad.flag("enabled", default: true))
+                            Sep()
+                            ToggleRow(symbol: "waveform", title: "Vibration", detail: "The controller rumbles when you are hit, break a block and so on.", isOn: pad.flag("vibration", default: true))
+                            Sep()
+                            ChoiceRow(symbol: "eye.fill", title: "Look speed", detail: "How fast the right stick turns the view.", names: look, selection: pad.step("lookSensitivity", PadStore.lookSteps, default: 2))
+                            Sep()
+                            ToggleRow(symbol: "arrow.up.and.down", title: "Invert look (up and down)", detail: "Pushing the right stick up looks down.", isOn: pad.flag("invertY", default: false))
+                            Sep()
+                            ToggleRow(symbol: "figure.walk", title: "Sneak button toggles", detail: "Press once to sneak and again to stop, instead of holding it.", isOn: pad.flag("toggleSneak", default: true))
+                            Sep()
+                            ChoiceRow(symbol: "square.grid.2x2.fill", title: "Button pictures", detail: "Whose buttons the prompts show.", names: ["Automatic", "Xbox", "PlayStation", "Nintendo"], selection: pad.choice("glyphs", PadStore.glyphs, default: 0))
+                        }
+                        Text("More controller settings (button layout, deadzones, the radial menu) are in the game: Options > Controls > Controller Settings.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
                         SectionLabel("Performance")
                         GlassGroup {
                             ToggleRow(symbol: "bolt.heart.fill", title: "Auto Performance", detail: "Frees memory when iOS runs low: far terrain first, then render distance.",
@@ -127,7 +159,9 @@ struct ControlsTab: View {
             .navigationBarTitleDisplayMode(.large)
         }
         .fullScreenCover(isPresented: $editing, onDismiss: { preview.objectWillChange.send(); reloadPreview() }) { TouchEditorScreen() }
-        .onAppear { store.load(); reloadPreview() }
+        .onAppear { store.load(); pad.load(); controllerName = HZCurrentControllerName(); reloadPreview() }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in controllerName = HZCurrentControllerName() }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in controllerName = HZCurrentControllerName() }
         .alert("Reset game settings?", isPresented: $confirmReset) {
             Button("Reset", role: .destructive) { store.reset() }
             Button("Cancel", role: .cancel) {}
