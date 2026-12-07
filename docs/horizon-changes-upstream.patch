@@ -2334,6 +2334,254 @@ index 00000000..66b2f672
 +        assert_eq!(state(), State::Cancelled);
 +    }
 +}
+diff --git a/crates/horizon-client-input/src/ios_pad.rs b/crates/horizon-client-input/src/ios_pad.rs
+new file mode 100644
+index 00000000..04a0218c
+--- /dev/null
++++ b/crates/horizon-client-input/src/ios_pad.rs
+@@ -0,0 +1,242 @@
++//! iMC (iOS): the one game controller Apple's GameController framework reports, handed to the engine.
++//!
++//! winit gives an iOS app no controller events and gilrs has no iOS backend, so the app shell (`GameController.m`) reads the
++//! controller with `GCController` and calls the `horizon_ios_pad_*` functions of the bridge, which write here. The engine's pad
++//! reader (`game/pad/hardware.rs`) reads a snapshot each frame and plays the controller as it would a gilrs one: the same
++//! buttons, sticks and triggers, the same rebinding, deadzones, look speed and menu navigation. Rumble goes the other way:
++//! the engine queues vibration steps here and the shell plays them with Core Haptics.
++//!
++//! Buttons are `gamepad::Button`'s bit set (`South` is bit 0 ... `DPadRight` bit 15); sticks have right and up positive,
++//! triggers run 0..1, as in `gamepad::PadState`. Plain data behind one lock, no dependencies: the bridge and the engine both
++//! link it.
++use std::sync::Mutex;
++
++/// Whose buttons the controller wears, for the prompts' pictures.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum Family {
++    Xbox,
++    PlayStation,
++    Nintendo,
++    /// A controller of no known maker (the prompts then look like Xbox's).
++    #[default]
++    Other,
++}
++
++impl Family {
++    /// From the shell's number: 0 Xbox, 1 PlayStation, 2 Nintendo, anything else Other.
++    pub fn from_code(code: i32) -> Self {
++        match code {
++            0 => Family::Xbox,
++            1 => Family::PlayStation,
++            2 => Family::Nintendo,
++            _ => Family::Other,
++        }
++    }
++}
++
++/// What the controller is doing, and the changes the engine has not seen yet.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct Snapshot {
++    pub connected: bool,
++    pub name: String,
++    pub family: Family,
++    /// Counts each connect and disconnect, so the engine notices a controller that came and went between two frames.
++    pub generation: u64,
++    pub buttons: u32,
++    pub left: [f32; 2],
++    pub right: [f32; 2],
++    pub triggers: [f32; 2],
++    /// The furthest each stick (left, right) leant since the last `take`: a flick out and back between two frames
++    /// still reaches the radial menu.
++    pub peaks: [[f32; 2]; 2],
++}
++
++/// One step of a vibration: motor strengths 0..1 and how long it lasts.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct RumbleStep {
++    pub strong: f32,
++    pub weak: f32,
++    pub millis: u32,
++}
++
++#[derive(Default)]
++struct Shared {
++    now: Snapshot,
++    rumble: Vec<RumbleStep>,
++}
++
++static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
++
++fn with<R>(f: impl FnOnce(&mut Shared) -> R) -> R {
++    // A panic elsewhere must not take the controller away: the data is plain, so a poisoned lock is still usable.
++    let mut guard = SHARED.lock().unwrap_or_else(|e| e.into_inner());
++    f(guard.get_or_insert_with(Shared::default))
++}
++
++fn length(v: [f32; 2]) -> f32 {
++    (v[0] * v[0] + v[1] * v[1]).sqrt()
++}
++
++fn clean(v: f32) -> f32 {
++    if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }
++}
++
++/// A controller connected (or another one took over). Everything it held is released.
++pub fn connect(family: Family, name: &str) {
++    with(|s| {
++        s.now = Snapshot {
++            connected: true,
++            name: name.to_owned(),
++            family,
++            generation: s.now.generation + 1,
++            ..Snapshot::default()
++        };
++        s.rumble.clear();
++    });
++}
++
++/// The controller went away.
++pub fn disconnect() {
++    with(|s| {
++        s.now = Snapshot {
++            generation: s.now.generation + 1,
++            ..Snapshot::default()
++        };
++        s.rumble.clear();
++    });
++}
++
++/// The controller's inputs now. Ignored while none is connected.
++pub fn update(buttons: u32, left: [f32; 2], right: [f32; 2], triggers: [f32; 2]) {
++    with(|s| {
++        if !s.now.connected {
++            return;
++        }
++        let left = [clean(left[0]), clean(left[1])];
++        let right = [clean(right[0]), clean(right[1])];
++        s.now.buttons = buttons & 0xFFFF;
++        s.now.left = left;
++        s.now.right = right;
++        s.now.triggers = [clean(triggers[0]).max(0.0), clean(triggers[1]).max(0.0)];
++        if length(left) > length(s.now.peaks[0]) {
++            s.now.peaks[0] = left;
++        }
++        if length(right) > length(s.now.peaks[1]) {
++            s.now.peaks[1] = right;
++        }
++    });
++}
++
++/// The controller as it is, and the peaks start again from where the sticks rest now.
++pub fn take() -> Snapshot {
++    with(|s| {
++        let out = s.now.clone();
++        s.now.peaks = [s.now.left, s.now.right];
++        out
++    })
++}
++
++/// The controller as it is, without starting the peaks again (`pad status`).
++pub fn peek() -> Snapshot {
++    with(|s| s.now.clone())
++}
++
++/// The engine asks for a vibration: it replaces one that has not been played yet.
++pub fn queue_rumble(steps: Vec<RumbleStep>) {
++    with(|s| {
++        if s.now.connected {
++            s.rumble = steps;
++        }
++    });
++}
++
++/// The shell takes the next vibration step, if any.
++pub fn next_rumble() -> Option<RumbleStep> {
++    with(|s| if s.rumble.is_empty() { None } else { Some(s.rumble.remove(0)) })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    // One lock holds all of it, so the tests take turns.
++    static TURN: Mutex<()> = Mutex::new(());
++
++    fn fresh() -> std::sync::MutexGuard<'static, ()> {
++        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
++        disconnect();
++        turn
++    }
++
++    #[test]
++    fn nothing_is_read_while_no_controller_is_connected() {
++        let _t = fresh();
++        update(1, [1.0, 0.0], [0.0; 2], [1.0, 0.0]);
++        let s = take();
++        assert!(!s.connected);
++        assert_eq!((s.buttons, s.left, s.triggers), (0, [0.0; 2], [0.0; 2]));
++    }
++
++    #[test]
++    fn a_connected_controllers_inputs_come_through_and_are_kept_in_range() {
++        let _t = fresh();
++        connect(Family::PlayStation, "DualSense");
++        update(0b101, [0.5, -2.0], [f32::NAN, 0.25], [1.5, -0.5]);
++        let s = take();
++        assert!(s.connected && s.family == Family::PlayStation && s.name == "DualSense");
++        assert_eq!(s.buttons, 0b101);
++        assert_eq!(s.left, [0.5, -1.0], "a stick past its range is the end of the range");
++        assert_eq!(s.right, [0.0, 0.25], "a reading that is not a number is a stick at rest");
++        assert_eq!(s.triggers, [1.0, 0.0], "a trigger is 0..1");
++    }
++
++    #[test]
++    fn a_stick_flicked_out_and_back_between_two_reads_leaves_its_peak() {
++        let _t = fresh();
++        connect(Family::Xbox, "Xbox");
++        update(0, [1.0, 0.0], [0.0; 2], [0.0; 2]);
++        update(0, [0.0; 2], [0.0; 2], [0.0; 2]);
++        let first = take();
++        assert_eq!(first.left, [0.0; 2]);
++        assert_eq!(first.peaks[0], [1.0, 0.0]);
++        assert_eq!(take().peaks[0], [0.0; 2], "the peaks start again after a read");
++    }
++
++    #[test]
++    fn each_connect_and_disconnect_is_counted_and_clears_what_was_held() {
++        let _t = fresh();
++        let before = take().generation;
++        connect(Family::Nintendo, "Pro Controller");
++        update(1, [0.0; 2], [0.0; 2], [0.0; 2]);
++        connect(Family::Xbox, "Xbox");
++        let s = take();
++        assert_eq!(s.generation, before + 2);
++        assert_eq!(s.buttons, 0, "a new controller starts with nothing pressed");
++        disconnect();
++        assert!(!take().connected);
++    }
++
++    #[test]
++    fn a_vibration_replaces_one_not_played_yet_and_goes_with_the_controller() {
++        let _t = fresh();
++        let step = |millis| RumbleStep { strong: 1.0, weak: 0.0, millis };
++        queue_rumble(vec![step(10)]);
++        assert_eq!(next_rumble(), None, "no controller, no vibration");
++        connect(Family::Xbox, "Xbox");
++        queue_rumble(vec![step(10), step(20)]);
++        queue_rumble(vec![step(30)]);
++        assert_eq!(next_rumble(), Some(step(30)));
++        assert_eq!(next_rumble(), None);
++        queue_rumble(vec![step(40)]);
++        disconnect();
++        assert_eq!(next_rumble(), None);
++    }
++
++    #[test]
++    fn the_shells_family_numbers() {
++        assert_eq!(Family::from_code(0), Family::Xbox);
++        assert_eq!(Family::from_code(1), Family::PlayStation);
++        assert_eq!(Family::from_code(2), Family::Nintendo);
++        assert_eq!(Family::from_code(9), Family::Other);
++    }
++}
 diff --git a/crates/horizon-client-input/src/keybinds.rs b/crates/horizon-client-input/src/keybinds.rs
 index 215d8bb1..33959987 100644
 --- a/crates/horizon-client-input/src/keybinds.rs
@@ -2363,10 +2611,10 @@ index 215d8bb1..33959987 100644
          Key::Dead(Some(c)) => learn(name, c.encode_utf8(&mut [0; 4])),
          _ => {}
 diff --git a/crates/horizon-client-input/src/lib.rs b/crates/horizon-client-input/src/lib.rs
-index aa143533..0784f7c1 100644
+index aa143533..d574c22e 100644
 --- a/crates/horizon-client-input/src/lib.rs
 +++ b/crates/horizon-client-input/src/lib.rs
-@@ -4,11 +4,15 @@
+@@ -4,11 +4,16 @@
  //! (`horizon_client::keybinds`, ...).
  #![forbid(unsafe_code)]
  pub mod actions;
@@ -2379,10 +2627,11 @@ index aa143533..0784f7c1 100644
  pub mod input;
 +pub mod frame_probe;
 +pub mod ios_hold;
++pub mod ios_pad;
  pub mod input_source;
  pub mod interaction_input;
  pub mod key_names;
-@@ -18,4 +22,10 @@ pub mod modifiers;
+@@ -18,4 +23,10 @@ pub mod modifiers;
  pub mod mouse;
  pub mod radial;
  pub mod snap;
@@ -8796,10 +9045,10 @@ index 3e7595ee..31269a31 100644
    "horizon.debug.pass_detail.inside_passes": "timestamps inside passes",
    "horizon.debug.pass_detail.separate_passes": "separate passes, adds GPU time",
 diff --git a/crates/horizon-client/src/client_lib.rs b/crates/horizon-client/src/client_lib.rs
-index cbe92a15..2fe8949d 100644
+index cbe92a15..0e1149ea 100644
 --- a/crates/horizon-client/src/client_lib.rs
 +++ b/crates/horizon-client/src/client_lib.rs
-@@ -175,10 +175,12 @@ pub use horizon_client_input::actions;
+@@ -175,10 +175,13 @@ pub use horizon_client_input::actions;
  pub use horizon_client_input::clipboard;
  pub use horizon_client_input::gamepad;
  pub use horizon_client_input::gameplay_guide;
@@ -8809,6 +9058,7 @@ index cbe92a15..2fe8949d 100644
  pub use horizon_client_input::input_source;
  pub use horizon_client_input::interaction_input;
 +pub use horizon_client_input::ios_hold;
++pub use horizon_client_input::ios_pad;
  pub use horizon_client_input::key_names;
  pub use horizon_client_input::keybinds;
  pub use horizon_client_input::keymapping;
@@ -10230,6 +10480,161 @@ index bbf44226..3f176dd8 100644
          // Before the releases below: a cancelled press must not click, a cancelled trigger
          // change the recipe book's category as it comes up, nor a cancelled radial menu
          // commit when its opener comes up.
+diff --git a/crates/horizon-client/src/game/pad/hardware.rs b/crates/horizon-client/src/game/pad/hardware.rs
+index 8ba55fa2..3a90cd82 100644
+--- a/crates/horizon-client/src/game/pad/hardware.rs
++++ b/crates/horizon-client/src/game/pad/hardware.rs
+@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
+ 
+ mod face_buttons;
+ mod hid_layout;
++#[cfg(target_os = "ios")]
++mod ios_pad;
+ mod sdl_row;
+ mod trigger_effects;
+ mod triggers;
+@@ -41,6 +43,11 @@ pub(super) struct Devices {
+     routed: Option<Vec<Value>>,
+     /// While `PadRouter` has the reader and isn't lending it: vibrations it hasn't played yet.
+     routed_rumbles: Vec<gamepad::Pulse>,
++    /// iOS: the generation of the shell's controller at the last read (`ios_pad.rs`), and whether it was connected.
++    #[cfg(target_os = "ios")]
++    ios_seen: Option<u64>,
++    #[cfg(target_os = "ios")]
++    ios_connected: bool,
+ }
+ 
+ /// `pad status`'s line for a controller. `uuid` is the id an SDL mapping row starts with, so a
+@@ -77,8 +84,19 @@ impl Devices {
+             (None, Some(routed)) => routed.clone(),
+             (None, None) => Vec::new(),
+         };
++        #[cfg(target_os = "ios")]
++        let (pads, ios) = {
++            let ios = horizon_client_input::ios_pad::peek();
++            let mut pads = pads;
++            if self.gilrs.is_none() && ios.connected {
++                pads.push(json!({ "name": ios.name, "family": format!("{:?}", ios.family), "mapping_source": "ios", "active": true }));
++            }
++            (pads, true)
++        };
++        #[cfg(not(target_os = "ios"))]
++        let ios = false;
+         json!({
+-            "backend": self.gilrs.is_some() || self.routed.is_some(),
++            "backend": self.gilrs.is_some() || self.routed.is_some() || ios,
+             "controllers": pads,
+             "dualsense_output": self.output.as_ref().and_then(|o| o.open()).map(|t| format!("{t:?}")),
+             "trigger_effects": self.shown.map(|s| s.triggers),
+@@ -219,6 +237,11 @@ impl Pads {
+     /// Drain gilrs' events and read the active pad (opening gilrs the first time).
+     pub(super) fn read(&mut self) -> PadState {
+         self.start();
++        // iOS has no gilrs backend: the shell's GameController reader is the controller (`ios_pad.rs`).
++        #[cfg(target_os = "ios")]
++        if self.devices.gilrs.is_none() {
++            return self.read_ios();
++        }
+         let Some(gilrs) = self.devices.gilrs.as_mut() else {
+             return PadState::default();
+         };
+@@ -748,6 +771,12 @@ impl Game<'_> {
+             output.rumble(steps.collect());
+             return;
+         }
++        // iOS: the shell plays the steps with Core Haptics on the controller (`GameController.m`).
++        #[cfg(target_os = "ios")]
++        if self.pad.devices.gilrs.is_none() {
++            self.pad_vibrate_ios(rumble);
++            return;
++        }
+         // Splitscreen's router holds the only reader, and plays this after the player's turn.
+         if self.pad.feed.is_some() && self.pad.devices.gilrs.is_none() {
+             self.pad.devices.routed_rumbles.push(pulse);
+diff --git a/crates/horizon-client/src/game/pad/hardware/ios_pad.rs b/crates/horizon-client/src/game/pad/hardware/ios_pad.rs
+new file mode 100644
+index 00000000..bc963b83
+--- /dev/null
++++ b/crates/horizon-client/src/game/pad/hardware/ios_pad.rs
+@@ -0,0 +1,78 @@
++//! iMC (iOS): the controller Apple's GameController reports, read as a gilrs pad is.
++//!
++//! The shell (`platform/ios/App/GameController.m`) reads the controller with `GCController` and writes its buttons, sticks
++//! and triggers to `horizon_client_input::ios_pad` through the bridge; this reads that each frame and hands the engine the
++//! same `PadState` a gilrs pad gives. Everything after it is Horizon's own: the rebinding, deadzones, look speed, the menu
++//! cursor and the radial menu, the prompts' pictures for the controller's family. Vibration goes back the same way.
++use super::{Connection, Device, GlyphStyle, Game, PadState, Pads, Rumble};
++use horizon_client_input::ios_pad::{self, Family, RumbleStep};
++
++/// The prompts' pictures for a controller's family; a controller of no known maker looks like Xbox's, as on other platforms.
++fn style_of(family: Family) -> GlyphStyle {
++    match family {
++        Family::PlayStation => GlyphStyle::PlayStation,
++        Family::Nintendo => GlyphStyle::Nintendo,
++        Family::Xbox | Family::Other => GlyphStyle::Xbox,
++    }
++}
++
++impl Pads {
++    /// The shell's controller now. A controller already there when the game starts is not news (as gilrs'); one that
++    /// comes or goes after is, and a controller that goes while it was playing lets go of what it held.
++    pub(super) fn read_ios(&mut self) -> PadState {
++        let snap = ios_pad::take();
++        let first = self.devices.ios_seen.is_none();
++        if self.devices.ios_seen != Some(snap.generation) {
++            self.devices.ios_seen = Some(snap.generation);
++            if !first {
++                if snap.connected {
++                    self.connections.push(Connection::Connected(style_of(snap.family)));
++                } else if self.devices.ios_connected {
++                    self.connections.push(Connection::Disconnected { active: true });
++                }
++            }
++            if self.devices.ios_connected != snap.connected || !snap.connected {
++                // Another pad, or none: its A going away isn't a release.
++                self.menu.armed = None;
++                self.radial.cancel();
++                self.menu.stop_craft();
++            }
++            self.devices.ios_connected = snap.connected;
++        }
++        self.peaks = snap.peaks;
++        if !snap.connected {
++            self.device = None;
++            return PadState::default();
++        }
++        self.device = Some(Device {
++            name: snap.name.clone(),
++            vendor: None,
++            product: None,
++        });
++        self.style = style_of(snap.family);
++        PadState {
++            buttons: snap.buttons,
++            left: snap.left,
++            right: snap.right,
++            triggers: snap.triggers,
++        }
++    }
++}
++
++impl Game<'_> {
++    /// Queue `rumble`'s steps for the shell to play (a new one replaces one not played yet).
++    pub(super) fn pad_vibrate_ios(&mut self, rumble: Rumble) {
++        let steps: Vec<RumbleStep> = rumble
++            .shape()
++            .into_iter()
++            .map(|p| RumbleStep {
++                strong: p.strong,
++                weak: p.weak,
++                millis: p.millis,
++            })
++            .collect();
++        if !steps.is_empty() {
++            ios_pad::queue_rumble(steps);
++        }
++    }
++}
 diff --git a/crates/horizon-client/src/game/pad_menu.rs b/crates/horizon-client/src/game/pad_menu.rs
 index f2e5cf01..5c534ca9 100644
 --- a/crates/horizon-client/src/game/pad_menu.rs
@@ -10527,10 +10932,10 @@ index 2a142eca..b0812171 100644
          super::narrator::draw_toast(
 diff --git a/crates/horizon-client/src/game/touch.rs b/crates/horizon-client/src/game/touch.rs
 new file mode 100644
-index 00000000..7dd24d3a
+index 00000000..6e2fa376
 --- /dev/null
 +++ b/crates/horizon-client/src/game/touch.rs
-@@ -0,0 +1,1041 @@
+@@ -0,0 +1,1048 @@
 +//! Touch on a phone: fingers become the inputs the game already has.
 +//!
 +//! The finger logic is `horizon_client_input::touch` (pure, unit tested). This file only
@@ -10862,6 +11267,11 @@ index 00000000..7dd24d3a
 +        };
 +        self.touch.seen = true;
 +        self.last_input = Instant::now();
++        // iMC: a finger takes the game back from a controller (the on-screen buttons come back, and the
++        // controller's prompts go); the controller takes it again with its next button or stick.
++        if touch.phase == TouchPhase::Started {
++            self.pad_yield_input(event_loop);
++        }
 +        self.touch.logic.resize(size);
 +        // iMC Settings may have changed since the last finger.
 +        self.settings.imc.apply(&mut self.touch.logic);
@@ -11251,6 +11661,8 @@ index 00000000..7dd24d3a
 +            && self.settings.imc.controls
 +            && self.title.is_none()
 +            && self.screen == Screen::Playing
++            // iMC: while a controller is in charge, the on-screen buttons give way to it.
++            && !self.pad.in_use
 +    }
 +
 +    /// The crosshair is on an entity before any block (`pick_entity.rs`).
@@ -13087,10 +13499,10 @@ index 00000000..e43a3173
 +workspace = true
 diff --git a/platform/ios-bridge/src/lib.rs b/platform/ios-bridge/src/lib.rs
 new file mode 100644
-index 00000000..3e71f61e
+index 00000000..b5f5cf49
 --- /dev/null
 +++ b/platform/ios-bridge/src/lib.rs
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,163 @@
 +//! The iOS app's way into Horizon.
 +//!
 +//! winit's `EventLoop::run_app` calls `UIApplicationMain` itself on iOS, so the Xcode project
@@ -13192,6 +13604,53 @@ index 00000000..3e71f61e
 +fn idle_notifier() {
 +    // SAFETY: the shell's function takes no arguments and only schedules work on the main queue.
 +    unsafe { horizon_ios_engine_idle() };
++}
++
++/// A game controller connected, read by the shell with Apple's GameController framework (`GameController.m`). `family`:
++/// 0 Xbox, 1 PlayStation, 2 Nintendo, anything else a controller of no known maker. `name` is a C string, or null.
++#[unsafe(no_mangle)]
++pub extern "C" fn horizon_ios_pad_connect(family: i32, name: *const std::ffi::c_char) {
++    let name = if name.is_null() {
++        String::new()
++    } else {
++        // SAFETY: the shell passes a NUL-terminated string that lives until this returns; it is copied here.
++        unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned()
++    };
++    horizon_client::ios_pad::connect(horizon_client::ios_pad::Family::from_code(family), &name);
++}
++
++/// The controller went away.
++#[unsafe(no_mangle)]
++pub extern "C" fn horizon_ios_pad_disconnect() {
++    horizon_client::ios_pad::disconnect();
++}
++
++/// The controller's inputs now: `buttons` is the engine's bit set (South is bit 0 ... DPadRight bit 15), sticks have right and
++/// up positive, triggers run 0..1.
++#[unsafe(no_mangle)]
++pub extern "C" fn horizon_ios_pad_update(buttons: u32, lx: f32, ly: f32, rx: f32, ry: f32, lt: f32, rt: f32) {
++    horizon_client::ios_pad::update(buttons, [lx, ly], [rx, ry], [lt, rt]);
++}
++
++/// The next vibration step the engine asked for: true and the motor strengths (0..1) and length in milliseconds, or false.
++#[unsafe(no_mangle)]
++pub extern "C" fn horizon_ios_pad_next_rumble(strong: *mut f32, weak: *mut f32, millis: *mut u32) -> bool {
++    let Some(step) = horizon_client::ios_pad::next_rumble() else {
++        return false;
++    };
++    // SAFETY: the shell passes three valid, writable addresses (or null, which is skipped).
++    unsafe {
++        if !strong.is_null() {
++            *strong = step.strong;
++        }
++        if !weak.is_null() {
++            *weak = step.weak;
++        }
++        if !millis.is_null() {
++            *millis = step.millis;
++        }
++    }
++    true
 +}
 +
 +unsafe extern "C" {

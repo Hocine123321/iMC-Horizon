@@ -567,7 +567,7 @@ tests; the `game/` glue is compiled by CI only.
 **Re-apply:** the `COUNT` constant and the two appended names in `touch_layout.rs`, the `PadKind::Menu`
 variant (a new match arm in `slot`, `label`, `base`), and the `Tap` and `Hold` arms in `touch_apply`.
 
-## F. Index: all 71 files
+## F. Index: all 74 files
 
 `A` = new file, `M` = modified. Section in brackets.
 
@@ -577,6 +577,7 @@ M horizon/Cargo.toml                                                     [A5]
 M horizon/crates/horizon-client-input/Cargo.toml                         [A2]
 A horizon/crates/horizon-client-input/src/auto_performance.rs            [E1]
 M horizon/crates/horizon-client-input/src/gamepad.rs                     [M]
+A horizon/crates/horizon-client-input/src/ios_pad.rs                      [U]
 A horizon/crates/horizon-client-input/src/imc_settings.rs                [D1, N]
 A horizon/crates/horizon-client-input/src/frame_probe.rs                  [P]
 A horizon/crates/horizon-client-input/src/ios_hold.rs                    [P]
@@ -620,6 +621,8 @@ M horizon/crates/horizon-client/src/game/loading_window.rs               [B]
 M horizon/crates/horizon-client/src/game/no_resources.rs                 [A4]
 M horizon/crates/horizon-client/src/game/options.rs                      [E2, I2, J2]
 M horizon/crates/horizon-client/src/game/pad.rs                          [C2, I2, M]
+M horizon/crates/horizon-client/src/game/pad/hardware.rs                 [U]
+A horizon/crates/horizon-client/src/game/pad/hardware/ios_pad.rs        [U]
 M horizon/crates/horizon-client/src/game/pad_menu.rs                     [I2]
 M horizon/crates/horizon-client/src/game/play_keys.rs                    [I2]
 A horizon/crates/horizon-client/src/game/ios_loading_veil.rs            [S]
@@ -630,7 +633,7 @@ M horizon/crates/horizon-client/src/game/screens.rs                      [I2]
 M horizon/crates/horizon-client/src/game/split.rs                        [C2]
 M horizon/crates/horizon-client/src/game/split/players.rs                [B]
 M horizon/crates/horizon-client/src/game/startup_menu.rs                 [B, I2, J2, P, S]
-A horizon/crates/horizon-client/src/game/touch.rs                        [C1, C2, I2, J2, K2, L2, N, T]
+A horizon/crates/horizon-client/src/game/touch.rs                        [C1, C2, I2, J2, K2, L2, N, T, U]
 A horizon/crates/horizon-client/src/game/touch_calibration.rs            [J1]
 A horizon/crates/horizon-client/src/game/touch_cursor.rs                 [N]
 A horizon/crates/horizon-client/src/game/touch_guide.rs                  [T]
@@ -642,7 +645,7 @@ M horizon/crates/horizon-hdr/src/lib.rs                                  [A1]
 M horizon/crates/horizon-threads/src/process_memory.rs                   [A3]
 M horizon/crates/horizon-threads/src/allocator_stats.rs                   [A3]
 A horizon/platform/ios-bridge/Cargo.toml                                 [A5]
-A horizon/platform/ios-bridge/src/lib.rs                                 [A5, P]
+A horizon/platform/ios-bridge/src/lib.rs                                 [A5, P, U]
 ```
 
 ## R. Moving horizon/ to upstream `2832168` (2026-11-15)
@@ -700,6 +703,31 @@ While the card is open it takes every finger. It reads and writes no setting, an
 **Risk:** low: iOS-visible only, drawing and touch routing, no dependency change. The card's wording names menu pages, so if a page is renamed (sections O, Q)
 the text in `touch_guide.rs` must follow. **Not done:** a version/about line (the card has no version or credits), a Guide in the pause menu.
 **Re-apply:** copy the new file, add the `mod` line, the field and its default, and the two calls.
+
+## U. Controller support on iOS (2026-12-07)
+
+The game could not see any controller on iOS: winit gives an iOS app no controller events and gilrs has no iOS backend (it builds as a
+stub that opens nothing), so a paired Xbox, PlayStation or Switch controller did nothing. The shell now reads Apple's GameController
+framework and hands the controller in use to the engine, which plays it through the same pad code as a gilrs controller: the rebinding,
+deadzones, look speed, menu cursor and focus, radial menu, glyph families, vibration. Nothing of that was rewritten.
+
+| File | Change |
+|---|---|
+| `crates/horizon-client-input/src/ios_pad.rs` | **New.** The one controller's state behind a lock: connect (with its family and name), disconnect, update (buttons in the engine's bit set, sticks, triggers), `take` (a snapshot, with the furthest each stick leant since the last, for the radial menu), `peek`, and the vibration steps the engine queues for the shell. Dependency-free, six tests. |
+| `crates/horizon-client-input/src/lib.rs`, `crates/horizon-client/src/client_lib.rs` | `pub mod ios_pad;` and its re-export, as `ios_hold`. |
+| `platform/ios-bridge/src/lib.rs` | Four exports for the shell: `horizon_ios_pad_connect`, `_disconnect`, `_update` and `_next_rumble`. |
+| `crates/horizon-client/src/game/pad/hardware.rs` | `mod ios_pad;` (iOS only), two fields of `Devices` (the generation last seen, was it connected); `Pads::read` calls `read_ios` where gilrs did not open (always on iOS); `pad_vibrate` calls `pad_vibrate_ios` there; `pad status` lists the controller. |
+| `crates/horizon-client/src/game/pad/hardware/ios_pad.rs` | **New.** `Pads::read_ios` (the snapshot as a `PadState`, a connection notice when one comes or goes after the start, the radial menu and a held menu button let go when the controller goes), `Game::pad_vibrate_ios` (the rumble's steps queued for the shell). |
+| `crates/horizon-client/src/game/touch.rs` | A finger going down hands the game back from a controller (`pad_yield_input`), and the on-screen buttons are not drawn or heard while a controller is in charge (`!pad.in_use`), so they step aside for it and return on touch. |
+
+**Shell side** (not in `horizon/`): `platform/ios/App/ControllerBridge.m` (GCController: the latest controller with an extended gamepad plays;
+buttons by position, not letter; family from its product category; vibration with Core Haptics), started from `main.m`; the launcher's
+Controls tab has a Controller section (`PadStore`, edits `home/horizon-controller.txt`).
+
+**Risk:** low for everything else: iOS-only code, and the touch change only acts while a controller is in use. **Not seen on a phone or
+compiled here**: the Rust is compiled by CI, the Objective-C by the shell check, the Swift by the app build. **Not done:** the controller's
+touchpad, gyro and lightbar, and more than one controller at a time. **Re-apply:** copy the two new files and the module line, the bridge
+exports, the `hardware.rs` hooks and the two touch lines.
 
 ## G. Rebase checklist
 

@@ -24,6 +24,23 @@ Glass is only the system's: `glassEffect`, `GlassEffectContainer`, `.glass` and 
 materials before that; nothing imitates glass. The mark (`BrandMark`) is drawn in code and matches the app icon
 (`tools/make_app_icon.py` writes the three icon files). The mark and the icon are one picture: a Minecraft dirt block drawn the same way (six cells to a face, the same browns by the same formula) on a plain background: a navy-to-wine gradient with the theme's first colour glowing in the top left corner and its second in the bottom right, and nothing else (no ground, no horizon, no pattern). There is one icon per colour theme (the same picture in that theme's two colours: `AppIcon` for Blue and red, `AppIcon-<theme>` for the other eight). `AppIconTheme.swift` puts the home screen icon on through iOS alternate icons: while Settings > Look > App icon > Match the colour theme is on, the icon follows the theme (a custom colour pair gets the nearest theme's), changing once the colours have been still for a moment; the nine icons in that section can also be picked by hand, which turns the matching off and keeps that icon whatever the theme does. iOS shows its own short notice each time the icon changes; that cannot be turned off. `tools/make_app_icon.py --check` (run by the shell-check workflow) keeps the theme list, the icon sets and `project.yml` in agreement, and the app build fails if the built Info.plist lacks an alternate icon..
 
+**Game files are verified, not only read (2026-12-07).** The engine's own test and the launcher's old one only asked that `horizon-resources.json` be
+valid JSON, so a folder with one file missing (a tester's did not get across) passed, and the game then waited at the title screen for it. `GameFilesVerifier`
+(`GameFilesVerifier.swift`) now checks the folder against that manifest: every table whose SHA-256 the manifest records is there, not empty and
+that file; the parts a preparation adds (built-in packs, Unifont, languages, sounds, the six-face panorama) are there (noted only, the game starts without
+them); and the folder holds about as many files as the manifest says it made (a lower bound with room for case-folded names). It runs **once, the first
+time these files are sensed** (and again when they are replaced: the manifest's size-date signature changes), when **the last start did not finish**,
+and from **Game files > Verify** and **Diagnostics > Verify every game file**. The Play tab shows a card while it runs, a warning naming the missing files
+(with Import again) when it fails, and the Play confirmation says so. The answer is kept in `verify-report.json`. **A start that did not finish**:
+`CrashReporter.m` counts a start that never reached the engine's "game started" step (the app sent away after twenty seconds of loading, killed, or crashed
+while loading) in `start-trouble.txt`, and the Play tab then suggests verifying; a start that reaches "game started" removes it. Rules mirrored in
+`platform/ios/tests/game_files_verify_check.py`.
+
+**Controllers (2026-12-07).** A paired Xbox, PlayStation or Switch controller plays the game: `ControllerBridge.m` reads it with GameController and the
+engine's own pad code does the rest (docs/HORIZON_CHANGES.md section U). The Controls tab has a **Controller** section (status, Use controllers,
+Vibration, Look speed, Invert look, Sneak toggles, Button pictures: `PadStore`, the lines of `home/horizon-controller.txt`); the game's Options > Controls >
+Controller Settings has the rest.
+
 **One colour for icons (2026-12-06).** Every row icon (`IconTile`) is a gradient of the theme's first colour; the second colour (`brand2`) is only for the two colour pickers in Settings > Look, whose icons show the colour they change. State icons keep their own colours: green (`.ok`), amber (`.warn`), red (`.bad`, the fixed `Palette.red`, for something wrong). **The icon picker shows the real icons**: `IconPreview` draws `IconPreview-<theme>.imageset`, which `tools/make_app_icon.py` writes from the same drawing as the icon (the any and the dark picture, as the home screen picks them), instead of a SwiftUI redrawing that never matched; `make_app_icon.py --check` (CI) fails when a set is missing. **Motion**: `Motion` (in `Look.swift`) holds the app's springs and eases and `PressStyle` (`.buttonStyle(.press)`) the press of every card-like button, so screens move the same way.
 
 **Tabs** (the system tab bar): **Play**, **Packs**, **Controls**, **Settings**.
