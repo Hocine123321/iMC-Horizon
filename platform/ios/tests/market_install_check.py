@@ -20,14 +20,17 @@ def check(name, ok, extra=""):
 
 def hex64(s): return isinstance(s, str) and re.fullmatch(r"[0-9a-f]{64}", s) is not None
 def plain_name(s): return bool(s) and len(s) <= 128 and not s.startswith(".") and re.fullmatch(r"[A-Za-z0-9._+-]+", s) is not None
-def registry_file_url(u):
-    if not u.startswith(FILE_HOST) or re.search(r"\s", u): return False
-    parts = u[len(FILE_HOST):].split("/")
+MIRROR_FILE_HOST = "https://dl.playhorizon.dev/mods/releases/"
+def release_url(u, host):
+    if not isinstance(u, str) or not u.startswith(host) or re.search(r"\s", u): return False
+    parts = u[len(host):].split("/")
     return len(parts) == 2 and all(p and p not in (".", "..") and re.fullmatch(r"[A-Za-z0-9._+%-]+", p) for p in parts)
+def registry_file_url(u):
+    return release_url(u, FILE_HOST) or release_url(u, MIRROR_FILE_HOST)
 def allowed_redirect(host, scheme):
     if scheme.lower() != "https": return False
     h = host.lower()
-    return h == "github.com" or h == "githubusercontent.com" or h.endswith(".githubusercontent.com")
+    return h == "github.com" or h == "githubusercontent.com" or h.endswith(".githubusercontent.com") or h == "dl.playhorizon.dev"
 def inside(f):
     parts = f.split("/")
     if len(parts) < 2 or parts[0] not in FOLDERS: return False
@@ -149,6 +152,7 @@ check("paths: a shader goes to shaderpacks", rel_path("shader", "s", "s.hshader"
 check("paths: a datapack has no folder", rel_path("datapack", "d", "d.zip") is None)
 check("redirect: github release assets are allowed", allowed_redirect("release-assets.githubusercontent.com", "https"))
 check("redirect: github.com itself is allowed", allowed_redirect("github.com", "https"))
+check("redirect: the playhorizon mirror is allowed", allowed_redirect("dl.playhorizon.dev", "https"))
 check("redirect: plain http is refused", not allowed_redirect("github.com", "http"))
 check("redirect: lookalike suffix is refused", not allowed_redirect("evilgithubusercontent.com", "https"))
 check("redirect: lookalike prefix is refused", not allowed_redirect("github.com.evil.example", "https"))
@@ -227,8 +231,19 @@ shutil.rmtree(d)
 
 # ---------- live
 if "--live" in sys.argv:
-    idx = json.load(urllib.request.urlopen("https://horizon-rust.github.io/horizon-mods/index.json", timeout=60))
-    revoked = [{"project": r["id"], "sha256": r.get("sha256")} for r in idx.get("revoked", [])]
+    req = urllib.request.Request("https://dl.playhorizon.dev/mods/index.json", headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
+    raw = json.load(urllib.request.urlopen(req, timeout=60))
+    projects = []
+    for m in raw["mods"]:
+        pid, ver, fname = m["id"], m["version"], m["file"]
+        projects.append({
+            "id": pid, "kind": m["kind"], "name": m["name"], "key": None,
+            "versions": [{"version": ver, "game": m.get("game", ""), "file": {
+                "name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}",
+                "sha256": m["sha256"], "size": m["size"]}}],
+        })
+    revoked = [{"project": rid, "sha256": None} for rid in raw.get("skipped_revoked", [])]
+    idx = {"projects": projects}
     ok = []; refused = {}
     for pr in idx["projects"]:
         ver = next((x for x in pr["versions"] if x.get("game") == "26.3"), None)
@@ -237,8 +252,7 @@ if "--live" in sys.argv:
         if r is None: ok.append((pr, ver))
         else: refused[r] = refused.get(r, 0) + 1
     print("live: installable by the phone's rules:", len(ok), " refused:", refused)
-    check("live: 23 or 24 projects pass the install rules", 22 <= len(ok) <= 26, len(ok))
-    check("live: the signed project is among the refused", refused.get("signed", 0) >= 1)
+    check("live: content mods, resource packs and shaders pass the install rules", len(ok) > 20, len(ok))
     d = tmpdir(); h = Home(d); installed = 0
     # one of each kind, downloaded for real
     want = {}

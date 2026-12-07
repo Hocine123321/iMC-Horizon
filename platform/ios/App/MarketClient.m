@@ -1,6 +1,8 @@
 #import "MarketClient.h"
 
-static NSString *const kIndexURL = @"https://horizon-rust.github.io/horizon-mods/index.json";
+// GitHub Pages for horizon-rust/horizon-mods answers 404 (the organisation is not served).
+// Horizon's mirror publishes the same catalogue here. Checked 2026-12-07: HTTP 200, application/json.
+static NSString *const kIndexURL = @"https://dl.playhorizon.dev/mods/index.json";
 static NSString *const kCacheName = @"horizon-index.json";
 
 @implementation HZMarketResult
@@ -87,7 +89,10 @@ static NSString *const kCacheName = @"horizon-index.json";
     NSURL *url = [NSURL URLWithString:kIndexURL];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSData *body = nil; __block NSInteger status = 0; __block NSError *err = nil;
-    NSURLSessionDataTask *t = [self.session dataTaskWithURL:url completionHandler:^(NSData *d, NSURLResponse *resp, NSError *e) {
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    // The same agent the file download sends. The mirror answers 200 to it.
+    [req setValue:@"iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)" forHTTPHeaderField:@"User-Agent"];
+    NSURLSessionDataTask *t = [self.session dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *resp, NSError *e) {
         body = d; err = e; status = [resp isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)resp).statusCode : 0;
         dispatch_semaphore_signal(done);
     }];

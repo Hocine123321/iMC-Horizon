@@ -64,8 +64,8 @@ typedef NS_ENUM(NSInteger, HZMarketSupport) {
 + (BOOL)isValidProjectId:(NSString *)s;                  // [a-z0-9_]{1,64}
 + (BOOL)isPlainFileName:(NSString *)s;                   // no folder, no leading dot, [A-Za-z0-9._+-], <= 128
 + (BOOL)isLowerHex64:(NSString *)s;
-+ (BOOL)isRegistryFileURL:(NSString *)url;               // https://github.com/horizon-rust/horizon-mods/releases/download/<tag>/<name>
-+ (BOOL)isRegistryImageURL:(NSString *)url;              // https://horizon-rust.github.io/horizon-mods/...
++ (BOOL)isRegistryFileURL:(NSString *)url;               // registry release: GitHub, or https://dl.playhorizon.dev/mods/releases/<tag>/<name>
++ (BOOL)isRegistryImageURL:(NSString *)url;              // registry image: GitHub Pages, or https://dl.playhorizon.dev/mods/pages/...png|jpg
 + (nullable NSString *)extensionForKind:(NSString *)kind;   // "hmod", "hshader", "zip"... nil = any
 + (HZMarketSupport)supportForKind:(NSString *)kind;
 + (unsigned long long)maxFileBytes;                      // 64 MiB, the registry's cap
