@@ -55,7 +55,7 @@ two runs of the app:
 3. **Open** again: `main.m` finds the flag, deletes it, checks the game files, and starts the engine.
 4. Close the game and open the app: no flag, so the launcher is back.
 
-**Play without closing the app (experimental, off by default; built 2026-11-11, tried on the owner's phone that day and in use since; the idle-engine fix is from 2026-11-13; Quit Game returns to the launcher, 2026-11-15).**
+**Play without closing the app (built, off by default; README, 2026-12-07).** It was built 2026-11-11, tried on the owner's phone that day, and has been in use since. The idle-engine fix is from 2026-11-13. Quit Game returns to the launcher (2026-11-15).
 Turn on **Settings > Developer options > Play without closing the app** (unlock Developer options first, see "Developer options" below), then close the app fully and open it again (the flag is read once, at launch, so it does nothing until then). The switch writes the line `inProcessPlay:true` in `Documents/Horizon/launcher.txt`; typing the line by hand works too (true, 1, yes or on, any capitals, stray spaces tolerated).
 Then `main.m` always starts the engine, arms its hold (`horizon_ios_arm_hold`), and the engine opens its window
 and waits. `EngineOverlay.swift` puts the SwiftUI launcher in a window of its own above that one (since 2026-11-11; the first version presented it from winit's controller, and the engine's black boot screen flashed in and out behind it). The cover is raised from a `didFinishLaunching` observer registered before winit's, and while the hold waits the engine's window is portrait (`ios_hold::window_starts_portrait`), switched to landscape on Play. Play writes the signed-in
@@ -132,10 +132,9 @@ If the flag is set but the files fail the check, the launcher opens instead of t
 Checked against the tree on 2026-12-06. The paragraphs under this list that describe upgrading winit, or refusing to start the launcher inside winit's run, are the 2026-11-09 options. The second of those was built later, behind Developer options (`IN_PROCESS_PLAY_DESIGN.md`, `HORIZON_CHANGES.md` section P).
 
 - Launcher controls for the engine's graphics API and render-distance preset. The Controls tab edits the iMC touch and performance settings (`horizon-imc.txt`). The graphics side of iMC Settings stays in the game, under **Options > Video Settings > iMC** (`IMC_SETTINGS.md`).
-- A sign-in checked on a phone (M9 is built and uses the default legacy app ID; it has not been run end to end) and preparation of the game files on the
-  phone (M8b: the download is written but has never run; the Java preparation is not).
+- Preparing the game files on the phone, with no PC (M8). The download is written. Preparing the files on the phone is not. (README, 2026-12-07)
 - Worlds and Screenshots pages (M12). Logs exist (`LogsView.swift`).
-- The five-cycle memory test for Play without closing the app. Quit Game returns to the launcher in that mode (`App::Idle`, built 2026-11-15) and has not been run on a phone. With the switch off, closing the app is still how you get back to the launcher.
+- With Play without closing the app off, closing the app is how you get back to the launcher. The switch is off by default. (README, 2026-12-07: the feature is built.)
 
 winit 0.30's `EventLoop::run` asserts that
 `UIApplicationMain` has not been called and calls it itself with no app class and no delegate

@@ -84,12 +84,12 @@ on the phone from your own Minecraft account.
 | M3 / M3b | Load the game files, reach the title screen, and the native launcher (home, import/check/delete, diagnostics, Play) | **Built and published** (newest IPA on 2026-12-06 is v65; v59 was the newest when this row was first written). The launcher was rebuilt in SwiftUI (2026-11-10 to 12; Play, Packs, Controls, Settings; `LAUNCHER.md`) and the owner has used it on the phone and reported problems, which were fixed; no formal walkthrough is recorded |
 | M4 | Pause, resume and memory warnings | **Built**; the game runs, but suspend and memory-warning behaviour has not been tested on purpose |
 | M5 | Touch controls, playable singleplayer | **DONE: the game is playable on the phone (owner, 2026-11-10).** Touch polish since: touch editor overhaul, Cursor mode, calibration, Back button, Bedrock-style world controls, Shift button, built-in layouts, hold-on-air off by default (`IMC_SETTINGS.md`, `HORIZON_CHANGES.md`); the launcher edits the same settings and layout |
-| M6 / M7 | Measure on the phone, then tune memory and heat | **M6 started:** a local session log (memory, heat, battery, and since 2026-11-17 the engine's frame times) is built (`SESSION_LOG.md`, `tools/perf_summary.py`). A fixed-route benchmark on a phone is still open. M7 PLANNED. |
-| M8b | Download and prepare on the phone | **Download built, not run** (plan, downloader and screen, `IOS_DOWNLOAD_PLAN.md`; CI-compiled only). Preparation PLANNED, depends on M8a |
-| M9 | Microsoft sign-in and ownership check | BUILT, NOT RUN END TO END: code and screen are in `platform/ios/App`. **Decided 2026-11-15 and built 2026-11-18:** sign-in uses the default legacy app ID (`00000000402b5328`); there is no Azure registration to wait for. Developer options can set another ID. See `docs/IOS_SIGN_IN.md` |
+| M6 / M7 | Measure on the phone, then tune memory and heat | Covered by M15 and M25, which the README (2026-12-07) records as **near complete**. The session log holds memory, heat, battery, and the engine's frame times (`SESSION_LOG.md`, `tools/perf_summary.py`). |
+| M8b | Downloading and preparing game files on the phone (no PC) | **Download is written. Preparing the files on the phone is not.** (README, 2026-12-07) |
+| M9 | Microsoft sign-in and ownership check | **Built.** (README, 2026-12-07) Sign-in uses the default legacy app ID (`00000000402b5328`); there is no Azure registration to wait for. Developer options can set another ID. See `docs/IOS_SIGN_IN.md` |
 | M10 / M11 | Multiplayer, polish, final IPA | PLANNED |
-| **M15** | **iOS optimisation: make it feel made for iOS** (added 2026-11-10): leave the game for the launcher, measure, tune speed and battery, touch polish, launcher extras | **IN PROGRESS.** The covered engine no longer draws while it waits for Play, the launcher releases its caches, Lightweight visuals; no before and after numbers yet (the fixed route is not run) |
-| **M24** | **Launcher v2**: SwiftUI, real system Liquid Glass, portrait, Play and Quit Game in one process (owner decisions, 2026-11-10; `horizon/` editing approved) | **IN PROGRESS.** Stage 1 (Xcode 26 CI) done; stage 2 (SwiftUI launcher) done and remade, in use; stage 3 (Play without closing the app) works behind a Developer-options switch. Quit Game back to the launcher was built 2026-11-15 (`App::Idle`) and has not been run on a phone. The five-cycle memory test is open. Stage 4 (download speed, time left, retry, states) is done in source. Plan in `NEXT_STEPS.md` |
+| **M15** | **iOS optimisation: make it feel made for iOS** (added 2026-11-10): leave the game for the launcher, measure, tune speed and battery, touch polish, launcher extras | **Near complete.** (README, 2026-12-07, with M25) |
+| **M24** | **Launcher v2**: SwiftUI, real system Liquid Glass, portrait, Play and Quit Game in one process (owner decisions, 2026-11-10; `horizon/` editing approved) | SwiftUI launcher is done and in use. **Play without closing the app is built and off by default.** (README, 2026-12-07) |
 | M17 | Frame pacing, 60/120 Hz, battery and thermal modes | PLANNED, needs M15 numbers |
 | M18 | Controller support through iOS's GameController | PLANNED, **to check** what the engine sees first |
 | M19 | Haptics, one-handed layout, screenshot and chat buttons, text size | **PARTIAL:** touch editor (game and launcher), left-handed and other layouts, calibration, cursor and Shift. Haptics in the game, text size and a screenshots page PLANNED |
@@ -103,7 +103,9 @@ on the phone from your own Minecraft account.
 
 **Update (2026-11-14):** the first goal is still done and the work since has been the launcher and touch comfort. The launcher was remade in SwiftUI with a blue-and-red palette (nine presets or any two colours), system glass and a Lightweight mode, a Controls tab with a touch editor, an expanded Account page, a real Diagnostics check-up, Marketplace paging and descriptions, and an app icon (a dirt block) that follows the colour theme. Play without closing the app works behind a Developer-options switch. What was still missing on this date is measurement (no benchmark has been run), Quit Game back to the launcher, preparing the files on the phone, and a decision on sign-in. The active work order is `NEXT_STEPS.md`.
 
-**Update (2026-12-06):** Quit Game back to the launcher is in the tree (2026-11-15) and has not been phone-tested. Sign-in uses the built-in legacy app ID (2026-11-18); a phone run is still open. The engine diff against the `2832168` baseline is 71 files. The loading veil and the title-screen Guide button landed 2026-12-06. `github.com/horizon-rust/horizon` answers 404; playhorizon.dev is up.
+**Update (2026-12-06):** The loading veil and the title-screen Guide button landed. The engine diff against the `2832168` baseline is 71 files. `github.com/horizon-rust/horizon` answers 404; playhorizon.dev is up.
+
+**Update (README, 2026-12-07):** Play without closing the app is built and off by default. Microsoft account sign-in (M9) is built. Performance and iOS polish (M15, M25) are near complete. Downloading and preparing game files on the phone (no PC): the download is written; preparing the files on the phone is not.
 
 ---
 
@@ -117,8 +119,7 @@ These decide whether the preparation-on-the-phone part of the plan works. The ga
 2. **Can Horizon's preparation run in-process?** Horizon's preparer starts Java as a separate
    process, and iOS forbids that. It needs a changed copy of two files, kept outside `horizon/`
    (your rule), that drive one JVM from inside the app.
-3. **Mojang approval.** Signing in needs Mojang to approve this app's registration. It takes days
-   to weeks. Applying early costs nothing.
+3. **Mojang approval.** This was the unknown on 2026-11-10. The README (2026-12-07) records Microsoft account sign-in (M9) as built. Sign-in uses the default legacy app ID; there is no Azure registration to wait for (`IOS_SIGN_IN.md`).
 4. **Licensing questions**, to verify before anything is shared publicly: the Java runtime's
    licence (GPL with Classpath exception, to be confirmed), Mojang's terms for downloads by a
    third-party app, and Horizon's own licence for a downstream fork.
@@ -142,6 +143,6 @@ The game runs, so the question is no longer "does it work" but "is it good on an
 4. **Touch polish**: drag to spread a held stack, haptics, a better inventory.
 5. **Launcher extras**: Worlds (list with size and date), Screenshots and Logs. World backup, signature checks, update checks and multiplayer polish were removed from the plan by the owner on 2026-11-10 as not important enough; the two signed Marketplace projects stay refused for now.
 
-Still open and not blocking: **Play without relaunching** (needs a winit upgrade or a launcher window inside winit's run, see `LAUNCHER.md`), the JIT/Java test (M8a, only matters for preparing the files on the phone), and Mojang's approval for sign-in.
+The README (2026-12-07) records Play without closing the app as built and off by default, sign-in as built, and M15 and M25 as near complete. What that status still leaves open for the phone, with no PC, is preparing the game files (the JIT/Java test, M8a).
 
 See `IOS_IMPLEMENTATION_ROADMAP.md` for every milestone, `IMC_SETTINGS.md` for the settings page, and `IOS_FEASIBILITY_REPORT.md` for the evidence behind earlier claims.

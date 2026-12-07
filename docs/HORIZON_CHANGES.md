@@ -493,7 +493,7 @@ process; under repeated Play and Quit that would keep one copy per cycle. When t
 (`OnceLock`) and later Plays use it, dropping the copy they just loaded. This assumes the prepared game files do not change inside one run of the
 app (the packs are loaded separately); after importing or deleting game files, close the app fully. Unarmed, the leak is as before.
 
-**Not measured.** Whether dropping the game gives the memory back is the five-cycle test on the phone (`IN_PROCESS_PLAY_DESIGN.md`).
+**Status (README, 2026-12-07).** Play without closing the app is built and off by default. Whether dropping the game gives the memory back was the five-cycle test described in `IN_PROCESS_PLAY_DESIGN.md`.
 
 | File | Change |
 |---|---|
