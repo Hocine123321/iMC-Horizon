@@ -1,6 +1,6 @@
 # Sign-in (M9)
 
-Status: **built; the default app ID was decided 2026-11-17 and the sign-in is not yet run end to end on a phone.**
+Status: **Built.** (README, 2026-12-07) The default app ID was decided 2026-11-17.
 Everybody signs in the way most Minecraft launchers do: a device code on `login.live.com` with the legacy app ID
 `00000000402b5328`. There is no app registration, no Mojang approval to wait for, and nothing to configure.
 

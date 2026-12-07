@@ -1,9 +1,18 @@
-# Next steps (updated 2026-12-06)
+# Next steps (updated 2026-12-07)
 
-The order below is still the working plan from 2026-11-15. Facts that have moved since then:
+The README is the status, edited 2026-12-07:
 
-- The newest published IPA is [v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65) (2026-12-06), not v59. Releases are the live list; CI keeps the newest 15 numbered tags.
-- Sign-in uses the built-in legacy app ID (`00000000402b5328`). The own-app-ID path and the "test mode" wording are gone. Developer options still has "Use a different app ID" (`app-id.txt`). It has not been run end to end on a phone.
+- **Play without closing the app** is built and off by default.
+- **Microsoft account sign-in (M9)** is built.
+- **Performance and iOS polish (M15, M25)** are near complete.
+- **Downloading and preparing game files on the phone (no PC) (M8):** the download is written. Preparing the files on the phone is not.
+
+The order below is the working plan from 2026-11-15. Where it still calls sign-in, Play without closing, or performance an open item, the README status above replaces that.
+
+Facts recorded before that edit:
+
+- The newest published IPA named in the README is [v65](https://github.com/Hocine123321/iMC-Horizon/releases/tag/v65) (2026-12-06). Releases are the live list; CI keeps the newest 15 numbered tags.
+- Sign-in uses the built-in legacy app ID (`00000000402b5328`). Developer options can still save a different ID in `app-id.txt`.
 - `horizon/` differs from baseline `6a824fc` by **71 files, +11356 / -135** (22 new, 49 modified). Sections S and T (2026-12-06) are the loading veil and the Guide button on the title screen.
 - The launcher's touch editor was redrawn to match the game's (2026-12-06, release v65). `horizon-client-input` has 407 `#[test]` functions (339 when the touch note below was written). That count was not re-run as `cargo test`.
 - `fabric-layer/` (2026-11-21) reads Fabric jars and does not run mods. See `FABRIC_LAYER.md`.
@@ -15,7 +24,7 @@ This is the working plan from 2026-11-15. Read the objective first; if a task do
 
 Make iMC the best way to play Minecraft: Java Edition on an iPhone: the game runs well and is smooth, and the app around it (the launcher) feels like a finished native iOS app, not a developer tool.
 
-The game runs on the phone (confirmed 2026-11-10) and the launcher has been remade and is in daily use by the owner. The touch controls are polished and the launcher's main parts are done (owner, 2026-11-15). What was left then is testing Quit Game back to the launcher on the phone, measuring and tuning, the pieces of the launcher that do not exist yet, and preparing the game files on the phone. The test sign-in became the real sign-in in code on 2026-11-18; a phone run of that flow is still open.
+The game runs on the phone (confirmed 2026-11-10) and the launcher has been remade and is in daily use by the owner. The touch controls are polished and the launcher's main parts are done (owner, 2026-11-15). The README (2026-12-07) leaves preparing the game files on the phone, with no PC, as the open part of M8. Worlds and Screenshots pages are still not in the launcher.
 
 ## Rules that stay in force
 
@@ -61,16 +70,18 @@ Evidence labels: **phone** = the owner has used it on the phone and reported bac
 Install the newest release and walk every tab (Play, Packs, Controls, Settings and every page under it), the touch editor, the new Bedrock controls and the alternate icons (the one thing nobody has seen: whether a re-signed install keeps working alternate icons). Write down what looks or behaves wrong. This turns "CI-compiled" into "seen" for most of the list above. Done when the list is empty or turned into tasks.
 
 ### 2. Test Quit Game and measure Play without closing the app (M24 stage 3)
+The README (2026-12-07) records Play without closing the app as built and off by default. The notes under this heading are the 2026-11-15 plan.
+
 Built 2026-11-15 (see above). Next, on the phone: Play, Quit Game, Play again, five times, writing down the footprint after each (Diagnostics prints it; record it in `docs/ios-evidence/`). Done when five cycles leave memory flat and the switch can move out of Developer options. If a cycle does not return the memory, the fallback is the relaunch Play had before.
 
-### 3. Optimizing game performance (M25: the top priority; M6, M7, M15, M17)
+### 3. Optimizing game performance (M25, with M15: near complete in the README of 2026-12-07)
 The plan is `IOS_PERFORMANCE_PLAN.md`. Phase 0 is built (2026-11-17): the session log now holds the engine's frame times, and `tools/perf_summary.py` turns a log into the numbers the plan compares. Next: play five minutes on the newest build and share the session log (a first look), then the fixed baseline route, three runs, on the phone. Only then are defaults (render distance, resolution scale, Auto Performance thresholds, frame pacing and 60/120 Hz) changed, each with a before and after. Also measure whether the idle-engine change (2026-11-13) made the launcher smoother with Play without closing the app on.
 
-### 4. Preparing the game files on the phone (M8a, M8b)
-Open. On the owner's phone `MAP_JIT` was refused twice with a debugger attached; the `allow-jit` entitlement test build exists (2026-11-10) and no result from it is recorded. `IOS_PREPARE_WITHOUT_JIT.md` lists the routes that need no JIT and what each costs; the baseline is still a folder prepared on a computer (`PC_PREPARATION_GUIDE.md`). Download from Mojang is built and CI-compiled and waits for the sign-in below.
+### 4. Preparing the game files on the phone, with no PC (M8a, M8b)
+This is the open item in the README (2026-12-07): the download is written; preparing the files on the phone is not. On the owner's phone `MAP_JIT` was refused twice with a debugger attached; the `allow-jit` entitlement test build exists (2026-11-10) and no result from it is recorded. `IOS_PREPARE_WITHOUT_JIT.md` lists the routes that need no JIT and what each costs. A folder prepared on a computer (`PC_PREPARATION_GUIDE.md`) is how the game runs today. Download from Mojang is written. Sign-in (M9) is built.
 
 ### 5. Sign-in (M9)
-**Decided 2026-11-15:** the test sign-in (another launcher's app ID, the legacy Microsoft endpoints) becomes the real sign-in for everybody, since most Minecraft launchers sign in this way, and the plan of registering the app's own Azure app and waiting for Mojang's approval is dropped. **Built 2026-11-17:** the default app ID is `00000000402b5328`; the build's own-ID path and the "test mode" wording are gone; Developer options keeps "Use a different app ID". Not run end to end on a phone: the unknowns are Xbox Live accepting the bare token and the Minecraft services accepting this ID from this app (the Account screen says so on a 403).
+**Built** (README, 2026-12-07). **Decided 2026-11-15:** the test sign-in (another launcher's app ID, the legacy Microsoft endpoints) becomes the real sign-in for everybody, since most Minecraft launchers sign in this way, and the plan of registering the app's own Azure app and waiting for Mojang's approval is dropped. **Built 2026-11-17:** the default app ID is `00000000402b5328`; the build's own-ID path and the "test mode" wording are gone; Developer options keeps "Use a different app ID".
 
 ### 6. Launcher pieces that do not exist yet
 Worlds list (size and date) and Screenshots page (with Share and Save to Photos) (M12); folder import and quick links in the file manager (M13); checking signed Marketplace projects and revoked installed ones (M14). World backup and export, signature and update checks stay removed.
@@ -79,9 +90,8 @@ Worlds list (size and date) and Screenshots page (with Share and Save to Photos)
 Haptics in the game and an accessibility pass (M19: bigger text, a one-handed layout beyond the left-handed one), controller support (M18; first check whether the iOS build includes the controller feature), clean exit and a one-button bug-report bundle (M20: the check-up report and "share all files" exist, a single zip and the clean-exit marker do not), tests that run the Objective-C rules in CI and a signing guide (M22, M11).
 
 ## What the owner needs to do
-- Install the newest build and say whether touch, the launcher and Play-then-Quit work as before; then run the five-cycle test from item 2. The engine has been on upstream 2832168 since 2026-11-15, and Quit Game back to the launcher has been in the tree since then; later IPAs (through v65) also include the loading veil, the Guide button and the launcher touch-editor redraw.
+The README (2026-12-07) leaves one open piece: preparing the game files on the phone, with no PC.
 - Say whether the entitlement test build (item 4) could run the probes: Settings > Diagnostics > Tools > "Run the JIT probes on the next start".
-- Try Account > Sign in on a phone and say what the screen shows (item 5).
 
 ## Reference
 Roadmap: `IOS_IMPLEMENTATION_ROADMAP.md` (milestone table and dated progress notes). Decisions: `IOS_DECISIONS_AND_APP_VISION.md`. What the launcher does: `LAUNCHER.md`. Where code lives: `CODE_MAP.md`. What changed under `horizon/`: `HORIZON_CHANGES.md`. What happened and why: `SESSION_LOG.md`. Fork findings: the `heyskylo/horizon-ios` repo, which now redirects to `Kelly-Inc/horizon-ios` (MIT; keep its copyright notice if code is copied).

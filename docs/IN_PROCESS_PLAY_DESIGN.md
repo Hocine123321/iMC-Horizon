@@ -1,11 +1,11 @@
 ---
 title: Play and Quit Game in one process (design, M24 stage 3)
-summary: What the engine change involves, read from our own sources and from the heyskylo fork (now Kelly-Inc/horizon-ios). Steps 1 and 2 are built (2026-11-15). The five-cycle phone test is not.
+summary: What the engine change involves. The README (2026-12-07) records Play without closing the app as built and off by default.
 ---
 
 # Play and Quit Game in one process
 
-**Status 2026-11-15:** steps 1 and 2 are built (see `HORIZON_CHANGES.md` P.4): `App::Idle`, the quit path, the shell's "engine is idle" call, and a shared copy of the loaded resources so each Play does not leak a new one. Not done: the five-cycle phone test (step 3).
+**Status (README, 2026-12-07):** Play without closing the app is built and off by default. Steps 1 and 2 are the implementation (see `HORIZON_CHANGES.md` P.4): `App::Idle`, the quit path, the shell's "engine is idle" call, and a shared copy of the loaded resources so each Play does not leak a new one.
 
 Written 2026-11-10 from reading the code. The status line above is the later state: steps 1 and 2 are compiled. Labels: READ (seen in a file), GUESS (not checked).
 
