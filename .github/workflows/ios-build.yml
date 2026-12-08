@@ -61,12 +61,15 @@ jobs:
         run: cargo build --locked --release --target ${{ matrix.target }} -p horizon-ios-bridge
       - name: The archive, its exported entry point, and its size
         run: |
+          # Apple's nm (macOS runners): -g = external only, -U = defined only.
+          # Do not use GNU-only --defined-only: Apple's nm rejects it, stderr is
+          # discarded below, and the check then falsely reports the symbol missing.
           A=target/${{ matrix.target }}/release/libhorizon_ios_bridge.a
           ls -la "$A"
-          echo "--- every symbol mentioning horizon_ios (nm, all symbols, with the object it is in):"
-          nm -A "$A" 2>/dev/null | grep -i "horizon_ios" | head -20 || true
+          echo "--- horizon_ios_* symbols (external, defined):"
+          nm -gU "$A" 2>/dev/null | grep -E "horizon_ios_" | head -40 || true
           echo "--- the entry point, exactly (defined external text symbol):"
-          if nm -A -g --defined-only "$A" 2>/dev/null | grep -E "[ ]T[ ]_horizon_ios_main$"; then
+          if nm -gU "$A" 2>/dev/null | grep -E "[ ]T[ ]_horizon_ios_main$"; then
             echo "FOUND _horizon_ios_main"
           else
             echo "NOT FOUND as a defined external symbol"; exit 1
