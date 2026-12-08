@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: ["horizon/crates/**", "horizon/platform/**", "horizon/Cargo.*", ".github/workflows/ios-build.yml"]
   pull_request:
-    paths: ["horizon/crates/**", "horizon/platform/**", "horizon/Cargo.*"]
+    paths: ["horizon/crates/**", "horizon/platform/**", "horizon/Cargo.*", ".github/workflows/ios-build.yml"]
   workflow_dispatch:
 
 concurrency:
