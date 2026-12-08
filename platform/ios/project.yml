@@ -92,8 +92,6 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: Foundation.framework
       - sdk: AudioToolbox.framework
-      - sdk: GameController.framework
-      - sdk: CoreHaptics.framework
       - sdk: CoreAudio.framework
       - sdk: CoreFoundation.framework
       - sdk: Security.framework
