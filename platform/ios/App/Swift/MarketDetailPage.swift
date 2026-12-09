@@ -209,6 +209,9 @@ final class MarketDetailController: ObservableObject {
 
 // MARK: - The page
 
+/// The page follows an App Store product page: a centred hero (large icon, source, big title, the author in the theme
+/// colour, a row of facts), one wide pill for the action, a Preview row that scrolls sideways, the long text, then a
+/// Details card of icon boxes with one fact each.
 struct MarketDetailPage: View {
     @StateObject private var c: MarketDetailController
     @ObservedObject private var prefs = Prefs.shared
@@ -216,14 +219,7 @@ struct MarketDetailPage: View {
     @Environment(\.brand2) private var brand2
     @State private var confirmInstall = false
     @State private var confirmRemove = false
-    @State private var part: Part = .overview
     @State private var showChecks = false
-
-    /// The page's sections. A section with nothing in it is not offered; with only Overview there is no picker.
-    private enum Part: String, CaseIterable, Identifiable {
-        case overview = "Overview", description = "Description", media = "Media"
-        var id: String { rawValue }
-    }
 
     init(row: MarketRow, index: HZMarketIndex?) {
         _c = StateObject(wrappedValue: MarketDetailController(row: row, index: index))
@@ -231,28 +227,20 @@ struct MarketDetailPage: View {
 
     var body: some View {
         Page("") {
-            header
-            actionCard
+            hero
+            actionBlock
             if c.project?.kind == "mod" && c.installedVersion != nil {
                 GlassGroup {
                     ToggleRow(symbol: "power", tone: .brand, title: "Turned on", detail: "Mods change the game. Restart the game after changing this.",
                               isOn: Binding(get: { c.modEnabled }, set: { c.setModEnabled($0) }))
                 }
             }
-            if parts.count > 1 {
-                Picker("Section", selection: Binding(get: { current }, set: { part = $0 })) {
-                    ForEach(parts) { Text($0 == .media ? "Media (\(c.images.count + c.videos.count))" : $0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-            switch current {
-            case .overview:
-                if let p = c.project { horizonOverview(p) } else if let mp = c.mproject { modrinthOverview(mp) }
-            case .description:
-                descriptionPart
-            case .media:
-                MediaSection(images: c.images, videos: c.videos)
-            }
+            warnings
+            if !summary.isEmpty { textCard(nil, summary, big: true) }
+            if !c.images.isEmpty || !c.videos.isEmpty { MediaSection(images: c.images, videos: c.videos) }
+            if hasDescription { descriptionPart }
+            detailsCard
+            checksCard(checksText)
         }
         .onAppear { c.onAppear(); c.readInstalled() }
         .onDisappear { c.onDisappear() }
@@ -268,57 +256,98 @@ struct MarketDetailPage: View {
         } message: { Text("The file is deleted from the Horizon folder.") }
     }
 
+    private var summary: String { c.project?.summary ?? c.mproject?.summary ?? "" }
+    private var downloads: Int { Int(clamping: c.project?.downloads ?? c.mproject?.downloads ?? 0) }
+
     private var hasDescription: Bool {
         if let p = c.project { return !p.details.isEmpty || !(c.version?.changelog ?? "").isEmpty }
         return c.loadingDescription || !(c.longDescription ?? "").isEmpty || c.descriptionProblem != nil
     }
 
-    private var parts: [Part] {
-        var list: [Part] = [.overview]
-        if hasDescription { list.append(.description) }
-        if !c.images.isEmpty || !c.videos.isEmpty { list.append(.media) }
-        return list
-    }
-
-    /// The chosen section, or Overview if that one has gone away (a description that failed to load, say).
-    private var current: Part { parts.contains(part) ? part : .overview }
-
-    // MARK: header and action
-
-    private var header: some View {
-        HStack(spacing: 16) {
-            ProjectIcon(kind: c.row.kind, url: c.row.iconURL, size: 84)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(c.title).font(.system(.title2, design: .rounded).weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                Text(c.byline).font(.subheadline).foregroundStyle(.secondary)
-                Text("\(MarketKind.name(c.row.kind))  ·  \(c.row.source)").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            Spacer(minLength: 0)
+    /// 1234 -> "1.2K", 2_500_000 -> "2.5M": the short form a store page uses.
+    static func short(_ n: Int) -> String {
+        func one(_ x: Double, _ unit: String) -> String {
+            let t = (x * 10).rounded(.down) / 10
+            return (t == t.rounded() ? String(Int(t)) : String(format: "%.1f", t)) + unit
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 28, tint: brand.opacity(0.14))
+        if n >= 1_000_000 { return one(Double(n) / 1_000_000, "M") }
+        if n >= 1_000 { return one(Double(n) / 1_000, "K") }
+        return String(n)
     }
 
-    private var actionCard: some View {
-        VStack(spacing: 12) {
+    // MARK: hero
+
+    private var hero: some View {
+        VStack(spacing: 10) {
+            ProjectIcon(kind: c.row.kind, url: c.row.iconURL, size: 120)
+                .shadow(color: brand.opacity(0.35), radius: 18, y: 8)
+                .padding(.bottom, 8)
+            Text(c.row.source).font(.headline.weight(.bold)).foregroundStyle(brand)
+            Text(c.title).font(.system(size: 32, weight: .heavy, design: .rounded))
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(c.byline).font(.title3.weight(.semibold)).foregroundStyle(brand).multilineTextAlignment(.center)
+            metaRow.padding(.top, 6)
+        }
+        .padding(.vertical, 24).padding(.horizontal, 16).frame(maxWidth: .infinity)
+        .background(
+            LinearGradient(colors: [brand.opacity(0.32), brand.opacity(0.0)], startPoint: .top, endPoint: .bottom)
+                .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        )
+    }
+
+    /// Downloads, the kind and the first category, with dots between: the store page's rating, age and genre line.
+    private var metaRow: some View {
+        var items: [(String, String)] = []
+        if downloads > 0 { items.append(("arrow.down.circle.fill", Self.short(downloads))) }
+        items.append((MarketKind.symbol(c.row.kind), MarketKind.name(c.row.kind)))
+        if let first = c.project?.categories.first, !first.isEmpty { items.append(("tag.fill", first.capitalized)) }
+        return HStack(spacing: 10) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                if index > 0 { Circle().fill(brand).frame(width: 5, height: 5) }
+                Label(item.1, systemImage: item.0).font(.subheadline.weight(.bold)).labelStyle(.titleAndIcon).lineLimit(1)
+            }
+        }
+    }
+
+    // MARK: action
+
+    private var actionBlock: some View {
+        VStack(spacing: 14) {
             Button {
                 Haptics.tap()
                 if prefs.confirmInstalls { confirmInstall = true } else { c.install() }
             } label: {
-                Label(c.buttonTitle, systemImage: c.installedVersion != nil && !c.canInstall ? "checkmark.circle.fill" : (c.refusal == nil ? "arrow.down.circle.fill" : "nosign"))
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                Text(c.buttonTitle).font(.title3.weight(.bold)).frame(maxWidth: .infinity, minHeight: 56)
             }
-            .primaryAction().tint(brand).controlSize(.large).disabled(!c.canInstall)
+            .primaryAction().tint(brand).controlSize(.large).buttonBorderShape(.capsule).disabled(!c.canInstall)
             if c.busy { MixBar(fraction: c.progress, height: 10) }
             if c.installedVersion != nil {
                 Button(role: .destructive) { confirmRemove = true } label: {
                     Label("Remove", systemImage: "trash").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 42)
                 }
-                .secondaryAction().tint(brand2).disabled(c.busy)
+                .secondaryAction().tint(brand2).buttonBorderShape(.capsule).disabled(c.busy)
             }
             Text(statusLine).font(.footnote).foregroundStyle(statusColour).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
+            if let page = modrinthPage {
+                Link(destination: page) {
+                    Label("View on Modrinth", systemImage: "arrow.up.right").labelStyle(TrailingIcon()).font(.headline).foregroundStyle(brand)
+                }
+            }
         }
+        .padding(.horizontal, 8)
+    }
+
+    /// The label then its icon, as in "View in App Store ↗".
+    private struct TrailingIcon: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 6) { configuration.title; configuration.icon.font(.subheadline.weight(.bold)) }
+        }
+    }
+
+    private var modrinthPage: URL? {
+        guard let p = c.mproject, p.slug.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return nil }
+        return URL(string: "https://modrinth.com/resourcepack/\(p.slug)")
     }
 
     private var statusLine: String {
@@ -335,73 +364,114 @@ struct MarketDetailPage: View {
         return .secondary
     }
 
-    // MARK: Horizon
+    // MARK: warnings
 
-    private func horizonOverview(_ p: HZMarketProject) -> some View {
-        let v = c.version
-        let revoked: HZMarketRevoked? = {
-            guard let index = c.index else { return nil }
-            if v != nil { return nil }
-            return index.revocation(for: p.projectId, sha256: nil) ?? index.revocation(for: p.projectId, sha256: p.versions.first?.file.sha256)
-        }()
-        return VStack(spacing: 16) {
-            if !p.summary.isEmpty { textCard(nil, p.summary, big: true) }
+    @ViewBuilder private var warnings: some View {
+        if let p = c.project {
             if p.support.rawValue == 1 {
                 notice("This is a native mod. It changes the game's Rust source before the game is compiled, so it needs a desktop build and cannot be added on a phone.", warn: true)
             }
-            if let r = revoked {
+            if c.version == nil, let index = c.index,
+               let r = index.revocation(for: p.projectId, sha256: nil) ?? index.revocation(for: p.projectId, sha256: p.versions.first?.file.sha256) {
                 notice("Taken down by the registry" + (r.date.isEmpty ? "" : " on " + r.date) + ": " + r.reason, warn: false)
             }
-            GlassGroup {
-                fact("Type", MarketKind.name(p.kind))
-                Sep(inset: 16); fact("Licence", p.license)
-                if !p.categories.isEmpty { Sep(inset: 16); fact("Categories", p.categories.joined(separator: ", ")) }
-                if let v { Sep(inset: 16); fact("Version", "\(v.version) for Minecraft \(v.game), \(ByteText.string(Int64(clamping: v.file.size)))") }
-                Sep(inset: 16); fact("Popularity", "\(p.downloads) downloads, \(p.stars) stars")
-                Sep(inset: 16); fact("Signed", (p.key ?? "").isEmpty ? "No. The registry's fingerprint of the file is checked." : "Yes. This app cannot check signatures yet, so it will not install it.")
-                Sep(inset: 16); fact("Source", p.source)
-            }
-            checksCard("The file must come from the registry's release address, match the size and SHA-256 the registry lists, not be taken down, and be a ZIP. The game checks the content itself when it reads it. The app does not review what is inside.")
         }
     }
 
-    // MARK: Modrinth
+    // MARK: details
 
-    private func modrinthOverview(_ p: HZModrinthProject) -> some View {
-        VStack(spacing: 16) {
-            if !p.summary.isEmpty { textCard(nil, p.summary, big: true) }
-            GlassGroup {
-                fact("Type", "Resource pack")
-                Sep(inset: 16); fact("Source", "Modrinth")
-                if !p.license.isEmpty { Sep(inset: 16); fact("Licence", p.license) }
-                if p.downloads > 0 { Sep(inset: 16); fact("Popularity", "\(p.downloads) downloads") }
-                if let v = c.mversion {
-                    Sep(inset: 16); fact("Version", "\(v.number) for Minecraft 26.3, \(ByteText.string(Int64(clamping: v.file.size)))")
-                    Sep(inset: 16); fact("File", v.file.name)
-                } else if c.looking {
-                    Sep(inset: 16); fact("Version", "Looking up the newest version...")
-                } else if let problem = c.versionProblem {
-                    Sep(inset: 16); fact("Version", problem)
+    /// One fact of the Details card: an icon box (a symbol, or short text such as "26.3") and the words beside it.
+    private struct Detail: Identifiable {
+        let id = UUID()
+        var symbol: String? = nil
+        var badge: String? = nil
+        let text: String
+    }
+
+    private var details: [Detail] {
+        var out: [Detail] = []
+        if let p = c.project {
+            out.append(Detail(symbol: MarketKind.symbol(p.kind), text: MarketKind.name(p.kind)))
+            if !p.license.isEmpty { out.append(Detail(symbol: "doc.text.fill", text: p.license)) }
+            if !p.categories.isEmpty { out.append(Detail(symbol: "tag.fill", text: p.categories.map { $0.capitalized }.joined(separator: ", "))) }
+            if let v = c.version {
+                out.append(Detail(badge: v.game, text: "Version \(v.version), \(ByteText.string(Int64(clamping: v.file.size)))"))
+            }
+            if p.stars > 0 { out.append(Detail(symbol: "star.fill", text: "\(p.stars) stars")) }
+            let signed = !(p.key ?? "").isEmpty
+            out.append(Detail(symbol: signed ? "xmark.seal.fill" : "checkmark.seal.fill",
+                              text: signed ? "Signed. This app cannot check signatures yet, so it will not install it." : "Checked against the registry's fingerprint"))
+            out.append(Detail(symbol: "globe", text: p.source))
+        } else if let p = c.mproject {
+            out.append(Detail(symbol: "paintpalette.fill", text: "Resource pack"))
+            if !p.license.isEmpty { out.append(Detail(symbol: "doc.text.fill", text: p.license)) }
+            if let v = c.mversion {
+                out.append(Detail(badge: "26.3", text: "Version \(v.number.isEmpty ? v.versionId : v.number), \(ByteText.string(Int64(clamping: v.file.size)))"))
+                out.append(Detail(symbol: "doc.zipper", text: v.file.name))
+            } else if c.looking {
+                out.append(Detail(symbol: "clock.fill", text: "Looking up the newest version..."))
+            } else if let problem = c.versionProblem {
+                out.append(Detail(symbol: "exclamationmark.triangle.fill", text: problem))
+            }
+            out.append(Detail(symbol: "globe", text: "Modrinth"))
+        }
+        return out
+    }
+
+    private var detailsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Details").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                if downloads > 0 {
+                    HStack(alignment: .firstTextBaseline, spacing: 18) {
+                        Text(Self.short(downloads)).font(.system(size: 40, weight: .heavy, design: .rounded)).frame(minWidth: 70, alignment: .leading)
+                        Text("\(downloads) downloads").font(.headline).foregroundStyle(brand)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 16)
                 }
-                if let page = URL(string: "https://modrinth.com/resourcepack/\(p.slug)"), p.slug.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil {
-                    Sep(inset: 16)
-                    Link(destination: page) {
-                        RowLabel(symbol: "safari.fill", title: "Open on Modrinth", detail: "modrinth.com/\u{2026}/\(p.slug)")
-                    }.buttonStyle(.press)
+                ForEach(Array(details.enumerated()), id: \.element.id) { index, d in
+                    if index > 0 || downloads > 0 { Sep(inset: 20) }
+                    detailRow(d)
                 }
             }
-            checksCard("The file must come from Modrinth's file server, match the size and SHA-512 Modrinth lists, be a ZIP whose paths are all plain, and have pack.mcmeta at its root. Modrinth packs are not reviewed by Horizon.")
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 32)
         }
     }
 
-    /// The Description section: the long text (open in full here, the section is the place to read it) and the changelog.
+    private func detailRow(_ d: Detail) -> some View {
+        HStack(spacing: 18) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.85), lineWidth: 2.5)
+                if let symbol = d.symbol {
+                    Image(systemName: symbol).font(.title3.weight(.bold))
+                } else if let badge = d.badge {
+                    Text(badge).font(.system(size: badge.count > 3 ? 13 : 18, weight: .heavy, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+                }
+            }
+            .frame(width: 48, height: 48)
+            Text(d.text).font(.headline).foregroundStyle(brand).frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 14)
+    }
+
+    private var checksText: String {
+        c.project != nil
+            ? "The file must come from the registry's release address, match the size and SHA-256 the registry lists, not be taken down, and be a ZIP. The game checks the content itself when it reads it. The app does not review what is inside."
+            : "The file must come from Modrinth's file server, match the size and SHA-512 Modrinth lists, be a ZIP whose paths are all plain, and have pack.mcmeta at its root. Modrinth packs are not reviewed by Horizon."
+    }
+
+    /// The Description section: the long text and the changelog, folded until opened.
     @ViewBuilder private var descriptionPart: some View {
         if let p = c.project {
-            if !p.details.isEmpty { DescriptionCard(title: "Description", source: p.details, startExpanded: true) }
+            if !p.details.isEmpty { DescriptionCard(title: "Description", source: p.details) }
             if let log = c.version?.changelog, !log.isEmpty { DescriptionCard(title: "Changelog", source: log, limit: 400) }
         } else {
             if c.loadingDescription || !(c.longDescription ?? "").isEmpty {
-                DescriptionCard(title: "Description", source: c.longDescription ?? "", loading: c.loadingDescription, startExpanded: true)
+                DescriptionCard(title: "Description", source: c.longDescription ?? "", loading: c.loadingDescription)
             } else if let why = c.descriptionProblem {
                 textCard("Description", "Could not load it: \(why)")
             }
@@ -430,14 +500,6 @@ struct MarketDetailPage: View {
     }
 
     // MARK: pieces
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary).frame(width: 92, alignment: .leading)
-            Text(value).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 11)
-    }
 
     private func textCard(_ title: String?, _ body: String, big: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -116,6 +116,6 @@ reads kinds in kebab-case (`"resource-pack"`), so it would have dropped that ent
 - **A formal phone walkthrough.** The owner has used the Marketplace; the checks above were not repeated against the live index after the registry URL started returning 404 (2026-12-06).
 - **Registry terms for third-party apps are unverified.** Check them before a public release (roadmap risk).
 
-## Media tab (2026-12-09)
+## Preview row (2026-12-09)
 
-The project page has a **Media** section when the project has images or videos. Registry projects: `screenshots` (same host rule as rule 2) and YouTube/Vimeo links in `details`. Modrinth: the project's `gallery`, accepted only as `https://cdn.modrinth.com/data/<id>/images/<name>` (no query, fragment or `..`; featured first, at most 40). Videos are never embedded or fetched: a link row opens the browser (at most 6).
+The project page follows an App Store product page (hero, capsule button, Preview row, Details card; reference screenshots from the owner, Apple Arcade). It has a **Preview** row when the project has images or videos. Registry projects: `screenshots` (same host rule as rule 2) and YouTube/Vimeo links in `details`. Modrinth: the project's `gallery`, accepted only as `https://cdn.modrinth.com/data/<id>/images/<name>` (no query, fragment or `..`; featured first, at most 40). Videos are never embedded or fetched: a link row opens the browser (at most 6).

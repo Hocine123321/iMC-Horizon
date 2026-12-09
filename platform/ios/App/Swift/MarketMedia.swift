@@ -44,26 +44,30 @@ enum MediaScan {
     }
 }
 
-/// The Media section: a two-column grid of pictures (tap one to see it large and swipe through the rest), then the video links.
+/// The Preview section, as on an App Store page: a large heading, then one row of pictures that scrolls sideways (tap one
+/// to see it large and swipe through the rest), then the video links.
 struct MediaSection: View {
     let images: [MarketImage]
     let videos: [MarketVideo]
     @State private var viewing: MarketImage? = nil
+    @Environment(\.brand) private var brand
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             if !images.isEmpty {
-                SectionLabel("Pictures")
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    ForEach(images) { image in
-                        Button { Haptics.select(); viewing = image } label: { thumbnail(image) }
-                            .buttonStyle(.press)
-                            .accessibilityLabel(image.title.isEmpty ? "Picture" : image.title)
+                Text("Preview").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(images) { image in
+                            Button { Haptics.select(); viewing = image } label: { thumbnail(image) }
+                                .buttonStyle(.press)
+                                .accessibilityLabel(image.title.isEmpty ? "Picture" : image.title)
+                        }
                     }
                 }
             }
             if !videos.isEmpty {
-                SectionLabel("Videos")
+                Text("Videos").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4).padding(.top, images.isEmpty ? 0 : 6)
                 GlassGroup {
                     ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
                         if index > 0 { Sep(inset: 16) }
@@ -77,9 +81,10 @@ struct MediaSection: View {
         .fullScreenCover(item: $viewing) { start in MediaViewer(images: images, start: start.id) }
     }
 
+    /// 16:9, 300 wide: about one and a bit on a phone, so the next one peeks in and the row reads as sideways.
     private func thumbnail(_ image: MarketImage) -> some View {
         Color.clear
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .frame(width: 300, height: 300 * 9 / 16)
             .overlay {
                 AsyncImage(url: image.url) { phase in
                     if let loaded = phase.image { loaded.resizable().scaledToFill() }
@@ -88,12 +93,13 @@ struct MediaSection: View {
                 }
             }
             .background(Color.primary.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(brand.opacity(0.35), lineWidth: 1))
             .overlay(alignment: .bottomLeading) {
                 if !image.title.isEmpty {
                     Text(image.title).font(.caption.weight(.semibold)).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(.ultraThinMaterial, in: Capsule()).padding(6)
+                        .background(.ultraThinMaterial, in: Capsule()).padding(8)
                 }
             }
     }
