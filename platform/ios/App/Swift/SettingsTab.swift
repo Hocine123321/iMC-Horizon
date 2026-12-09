@@ -436,6 +436,12 @@ struct MarketplaceSettingsPage: View {
                           detail: "Shows what will happen and the download size first.",
                           isOn: $prefs.confirmInstalls)
             }
+            SectionLabel("Project page")
+            GlassGroup {
+                ToggleRow(symbol: "rectangle.split.3x1.fill", title: "Classic project page",
+                          detail: "Overview, Description and Media tabs instead of the store-style page.",
+                          isOn: $prefs.classicProjectPage)
+            }
         }
     }
 }

@@ -212,7 +212,7 @@ final class MarketDetailController: ObservableObject {
 /// The page follows an App Store product page: a centred hero (large icon, source, big title, the author in the theme
 /// colour, a row of facts), one wide pill for the action, a Preview row that scrolls sideways, the long text, then a
 /// Details card of icon boxes with one fact each.
-struct MarketDetailPage: View {
+struct MarketDetailPageStore: View {
     @StateObject private var c: MarketDetailController
     @ObservedObject private var prefs = Prefs.shared
     @Environment(\.brand) private var brand
@@ -519,5 +519,17 @@ struct MarketDetailPage: View {
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 22, tint: (warn ? Palette.warn : Palette.red).opacity(0.18))
+    }
+}
+
+/// The page a project opens: the store-style one, or the first layout when Settings asks for it (Prefs.classicProjectPage).
+struct MarketDetailPage: View {
+    let row: MarketRow
+    let index: HZMarketIndex?
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        if prefs.classicProjectPage { MarketDetailPageClassic(row: row, index: index) }
+        else { MarketDetailPageStore(row: row, index: index) }
     }
 }

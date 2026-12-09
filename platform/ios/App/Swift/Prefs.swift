@@ -91,6 +91,8 @@ final class Prefs: ObservableObject {
     @Published var showShaders: Bool { didSet { HZPrefs.setShowShaders(showShaders) } }
     @Published var showOtherKinds: Bool { didSet { HZPrefs.setShowOtherKinds(showOtherKinds) } }
     @Published var confirmInstalls: Bool { didSet { HZPrefs.setConfirmInstalls(confirmInstalls) } }
+    /// The first project page layout (tabs) instead of the store-style one.
+    @Published var classicProjectPage: Bool { didSet { LauncherFile.set("classicProjectPage", String(classicProjectPage)) } }
 
     var brand: Color { Palette.dynamic(hex: colour1) }
     var brand2: Color { Palette.dynamic(hex: colour2) }
@@ -137,6 +139,7 @@ final class Prefs: ObservableObject {
         showShaders = HZPrefs.showShaders()
         showOtherKinds = HZPrefs.showOtherKinds()
         confirmInstalls = HZPrefs.confirmInstalls()
+        classicProjectPage = LauncherFile.flag("classicProjectPage", default: false)
     }
 
     /// Puts the launcher's own settings back. The game's settings (touch, performance) and the files are not touched.
@@ -162,6 +165,7 @@ final class Prefs: ObservableObject {
         showShaders = false
         showOtherKinds = false
         confirmInstalls = true
+        classicProjectPage = false
         compactLists = false
         reduceMotion = false
     }

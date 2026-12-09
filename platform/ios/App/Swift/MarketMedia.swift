@@ -105,6 +105,61 @@ struct MediaSection: View {
     }
 }
 
+/// The classic page's Media section: a two-column grid of pictures (tap one to see it large and swipe through the rest), then the video links.
+struct MediaGrid: View {
+    let images: [MarketImage]
+    let videos: [MarketVideo]
+    @State private var viewing: MarketImage? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !images.isEmpty {
+                SectionLabel("Pictures")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(images) { image in
+                        Button { Haptics.select(); viewing = image } label: { thumbnail(image) }
+                            .buttonStyle(.press)
+                            .accessibilityLabel(image.title.isEmpty ? "Picture" : image.title)
+                    }
+                }
+            }
+            if !videos.isEmpty {
+                SectionLabel("Videos")
+                GlassGroup {
+                    ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
+                        if index > 0 { Sep(inset: 16) }
+                        Link(destination: video.url) {
+                            RowLabel(symbol: "play.rectangle.fill", title: video.label, detail: "Opens \(video.host) in your browser")
+                        }.buttonStyle(.press)
+                    }
+                }
+            }
+        }
+        .fullScreenCover(item: $viewing) { start in MediaViewer(images: images, start: start.id) }
+    }
+
+    private func thumbnail(_ image: MarketImage) -> some View {
+        Color.clear
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: image.url) { phase in
+                    if let loaded = phase.image { loaded.resizable().scaledToFill() }
+                    else if phase.error != nil { Image(systemName: "photo").foregroundStyle(.secondary) }
+                    else { ProgressView() }
+                }
+            }
+            .background(Color.primary.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                if !image.title.isEmpty {
+                    Text(image.title).font(.caption.weight(.semibold)).lineLimit(1)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.ultraThinMaterial, in: Capsule()).padding(6)
+                }
+            }
+    }
+}
+
 /// Full screen, one picture at a time, swipe for the next. The close button is top left, like the app's back buttons.
 private struct MediaViewer: View {
     let images: [MarketImage]
