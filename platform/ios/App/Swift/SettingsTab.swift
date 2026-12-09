@@ -50,6 +50,17 @@ struct SettingsTab: View {
             ScrollView {
                 GlassStack(spacing: 18) {
                     VStack(spacing: 18) {
+                        // A small button, top left, not a row: it asks (dialog) whether to add a diagnostics zip, then opens GitHub.
+                        HStack {
+                            Button { Haptics.select(); reportBug = true } label: {
+                                Label("Report a bug", systemImage: "ladybug.fill")
+                                    .font(.footnote.weight(.semibold))
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                            }
+                            .buttonStyle(.press)
+                            Spacer(minLength: 0)
+                        }
                         accountCard
                         GlassGroup {
                             link(.look, "paintpalette.fill", .brand, "Look", "Appearance, colours, haptics.")
@@ -75,12 +86,6 @@ struct SettingsTab: View {
                         }
                         GlassGroup {
                             link(.diagnostics, "stethoscope", .brand, "Diagnostics", "Run a check, read the logs.")
-                            Sep()
-                            // A button, not a page: it asks (dialog) whether to add a diagnostics zip, then opens GitHub.
-                            Button { Haptics.select(); reportBug = true } label: {
-                                RowLabel(symbol: "ladybug.fill", title: "Report a bug", detail: "Opens GitHub Issues.", chevron: false)
-                            }
-                            .buttonStyle(.press)
                             Sep()
                             link(.updates, "arrow.down.app.fill", .brand, "Updates", updateDetail)
                             Sep()

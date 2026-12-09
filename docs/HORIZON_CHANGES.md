@@ -696,12 +696,13 @@ While the card is open it takes every finger. It reads and writes no setting, an
 
 | File | Change |
 |---|---|
-| `crates/horizon-client/src/game/touch_guide.rs` | **New, 153 lines.** `Guide` (open, the finger on the button), `guide_wanted`, `guide_event`, `draw_touch_guide`, the text, two tests. |
+| `crates/horizon-client/src/game/touch_guide.rs` | **New.** `Guide` (open, the finger on the button, the last drawn rect), `guide_wanted`, `guide_event`, `draw_touch_guide`, the text, two tests. |
 | `crates/horizon-client/src/game.rs` | `mod touch_guide;` |
 | `crates/horizon-client/src/game/touch.rs` | `TouchState::guide` (field and default); `touch_event` calls `guide_event` first, after the finger's place is worked out; `draw_touch_controls` ends with `draw_touch_guide`. |
 
 **Risk:** low: iOS-visible only, drawing and touch routing, no dependency change. The card's wording names menu pages, so if a page is renamed (sections O, Q)
-the text in `touch_guide.rs` must follow. **Not done:** a version/about line (the card has no version or credits), a Guide in the pause menu.
+the text in `touch_guide.rs` must follow. **2026-12-09:** the button is drawn as a vanilla one (`widget/button`, `button_highlighted` while a finger is on it, via `ui::blit_sprite`, 60x20 GUI units, text with shadow) instead of the translucent touch-control box; the draw leaves its rect (fractions) in `Guide::rect` (a `Cell`) for the finger hit test. The card is unchanged.
+**Not done:** a version/about line (the card has no version or credits), a Guide in the pause menu.
 **Re-apply:** copy the new file, add the `mod` line, the field and its default, and the two calls.
 
 ## U. Controller support on iOS (2026-12-07)
@@ -728,6 +729,23 @@ Controls tab has a Controller section (`PadStore`, edits `home/horizon-controlle
 compiled here**: the Rust is compiled by CI, the Objective-C by the shell check, the Swift by the app build. **Not done:** the controller's
 touchpad, gyro and lightbar, and more than one controller at a time. **Re-apply:** copy the two new files and the module line, the bridge
 exports, the `hardware.rs` hooks and the two touch lines.
+
+## V. Launcher settings reach the game at Play (2026-12-09)
+
+An owner report: a setting changed in the launcher's Controls tab was sometimes ignored by the game, and had to be set again in the game. Cause (read from the
+code): with Play without closing the app the engine starts with the app and loads its settings then (`early_settings`), and then waits for Play. Whatever the
+launcher writes while the engine waits (`horizon-imc.txt`, the touch layout, `horizon-controller.txt`) was never read: the game ran on the values from the app's
+start, and its next save wrote them back over the launcher's. A Play after Quit Game was worse: `play_again` started from the copy kept at the app's start, so the
+changes made in the game that just ended were lost as well.
+
+| File | Change |
+|---|---|
+| `crates/horizon-client-render/src/settings.rs` | `Settings::reload_launcher_files`: the same reads as `load` for the controller file, `horizon-imc.txt`, the touch layout, calibration, extras and presets, and nothing else. |
+| `crates/horizon-client/src/game/loading_screen.rs` | `Loading::finish`: when the hold is armed, calls it first (next to `apply_late_session`). `play_again`: starts from `Settings::load(&Game::options_path())` instead of the copy kept at the first start. |
+
+**Risk:** low: acts only when the shell armed the hold (the first is behind `ios_hold::armed()`, the second is only reached from Idle), no dependency change.
+`play_again` gets one more `Settings` on its stack (it is `#[inline(never)]`; CI's stack budget check decides). **Not seen on a phone.**
+**Re-apply:** add the method and the two lines.
 
 ## G. Rebase checklist
 

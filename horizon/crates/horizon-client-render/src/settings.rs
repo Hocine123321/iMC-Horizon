@@ -363,6 +363,36 @@ impl Settings {
         let dir = path.parent();
         horizon_hooks::settings::engine::load(&mut |file| fs::read_to_string(dir?.join(file)).ok());
     }
+    /// iMC (iOS, Play without closing the app): reads the files the launcher writes again, at Play. The engine starts with
+    /// the app and loaded its settings then; the launcher on top changes `horizon-imc.txt`, the touch layout and the
+    /// controller file while the engine waits, and without this the game kept the values from the app's start (and its
+    /// next save wrote them back over the launcher's). Same reads as `load`, only these files; nothing else is touched.
+    pub fn reload_launcher_files(&mut self, path: &Path) {
+        let Some(dir) = path.parent() else { return };
+        self.controller = crate::gamepad::PadSettings::load(dir);
+        self.imc = fs::read_to_string(dir.join(horizon_client_input::imc_settings::FILE))
+            .ok()
+            .map(|text| horizon_client_input::imc_settings::ImcSettings::parse(&text))
+            .unwrap_or_default();
+        self.touch_layout = fs::read_to_string(dir.join(horizon_client_input::touch_layout::FILE))
+            .ok()
+            .map(|text| horizon_client_input::touch_layout::ControlLayout::parse(&text))
+            .unwrap_or_default();
+        self.touch_calibration =
+            fs::read_to_string(dir.join(horizon_client_input::touch_calibration::FILE))
+                .ok()
+                .map(|text| horizon_client_input::touch_calibration::Calibration::parse(&text))
+                .unwrap_or_default();
+        self.touch_extras = fs::read_to_string(dir.join(horizon_client_input::touch_extras::FILE))
+            .ok()
+            .map(|text| horizon_client_input::touch_extras::Extras::parse(&text))
+            .unwrap_or_default();
+        self.touch_presets =
+            fs::read_to_string(dir.join(horizon_client_input::touch_editor_tools::FILE))
+                .ok()
+                .map(|text| horizon_client_input::touch_editor_tools::Presets::parse(&text))
+                .unwrap_or_default();
+    }
     pub fn load(path: &Path) -> Self {
         let mut horizon = path
             .parent()

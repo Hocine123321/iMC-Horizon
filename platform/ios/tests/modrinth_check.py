@@ -29,6 +29,18 @@ def cdn_url(u):
     parts = u[len(CDN):].split("/")
     if len(parts) != 5 or parts[0] != "data" or parts[2] != "versions" or any(not p for p in parts): return False
     return is_pid(parts[1]) and len(parts[3]) >= 6
+def gallery_url(u):
+    if not u.startswith(CDN) or re.search(r"\s", u) or "?" in u or "#" in u or ".." in u: return False
+    parts = u[len(CDN):].split("/")
+    if len(parts) != 4 or parts[0] != "data" or parts[2] != "images" or any(not p for p in parts): return False
+    return is_pid(parts[1])
+def parse_gallery(obj):
+    out = []
+    for it in obj.get("gallery") or []:
+        if not isinstance(it, dict) or not isinstance(it.get("url"), str) or not gallery_url(it["url"]): continue
+        out.append(it)
+        if len(out) >= 40: break
+    return [i for i in out if i.get("featured") is True] + [i for i in out if i.get("featured") is not True]
 def encode(s): return urllib.parse.quote(s, safe="-_.~")
 def search_url(text, game, offset, limit):
     facets = '[["project_type:resourcepack"],["versions:%s"]]' % game
@@ -154,6 +166,16 @@ check("only a bad file: refused, with the reason", v is None and r == "host")
 two = [{"filename": "Other.zip", "url": good["url"], "size": 10, "primary": False, "hashes": {"sha512": "a" * 128}}, {"filename": "Main.zip", "url": good["url"], "size": 10, "primary": True, "hashes": {"sha512": "a" * 128}}]
 v, r = pick_version([ver("2026-03-01", files=two)], "26.3")
 check("the primary file is chosen, not the first", r and r["name"] == "Main.zip")
+
+# --- gallery (the Media tab, 2026-12-08)
+check("gallery: a CDN image address passes", gallery_url(CDN + "data/AANobbMI/images/6a8b0d9c.png"))
+check("gallery: a version file address is not an image", not gallery_url(CDN + "data/AANobbMI/versions/abcdefgh/pack.zip"))
+check("gallery: another host is refused", not gallery_url("https://evil.example/data/AANobbMI/images/a.png"))
+check("gallery: a query, a fragment and .. are refused", not any(gallery_url(CDN + "data/AANobbMI/images/a.png" + x) for x in ("?x=1", "#a")) and not gallery_url(CDN + "data/AANobbMI/images/../a.png"))
+g = parse_gallery({"gallery": [{"url": CDN + "data/AANobbMI/images/one.png"}, {"url": "http://x/y.png"}, {"url": CDN + "data/AANobbMI/images/two.png", "featured": True}, 5, {"title": "no url"}]})
+check("gallery: bad items dropped, the featured one first", [i["url"][-7:] for i in g] == ["two.png", "one.png"], g)
+check("gallery: no gallery gives an empty list", parse_gallery({}) == [] and parse_gallery({"gallery": None}) == [])
+check("gallery: capped at 40", len(parse_gallery({"gallery": [{"url": CDN + "data/AANobbMI/images/%d.png" % i} for i in range(60)]})) == 40)
 
 # --- the ZIP reader
 z = mkzip({"pack.mcmeta": "{}", "assets/a.png": "x"})

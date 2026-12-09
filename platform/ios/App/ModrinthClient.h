@@ -23,6 +23,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) HZModrinthFile *file;
 @end
 
+// One picture from a project's gallery (Modrinth's gallery holds images only).
+@interface HZModrinthImage : NSObject
+@property (nonatomic, copy) NSString *url, *title, *caption;
+@property (nonatomic) BOOL featured;
+@end
+
 @interface HZModrinthProject : NSObject
 @property (nonatomic, copy) NSString *projectId, *slug, *title, *summary, *author, *license;
 @property (nonatomic, copy, nullable) NSString *iconURL;
@@ -34,6 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)apiBase;                          // https://api.modrinth.com/v2
 + (BOOL)isProjectId:(NSString *)s;              // Modrinth ids are 8 letters/digits
 + (BOOL)isCDNFileURL:(NSString *)url;           // https://cdn.modrinth.com/data/<id>/versions/<id>/<name>
++ (BOOL)isGalleryImageURL:(NSString *)url;      // https://cdn.modrinth.com/data/<id>/images/<name>, nothing else is shown as a picture
 + (BOOL)isSafeFileName:(NSString *)name;        // the desktop's safe_name
 + (BOOL)isHex:(NSString *)s length:(NSUInteger)n;
 // Percent-encoding for a query value (anything but A-Z a-z 0-9 - _ . ~).
@@ -57,6 +64,12 @@ NS_ASSUME_NONNULL_BEGIN
 // the one-line summary. Capped at 60,000 characters.
 - (void)bodyOfProject:(HZModrinthProject *)project completion:(void (^)(NSString *_Nullable body, NSString *_Nullable error))done
     NS_SWIFT_NAME(body(of:completion:));
+// The long description and the gallery pictures, from the one project request. The gallery keeps Modrinth's order (the featured
+// picture first), at most 40, and only pictures that pass isGalleryImageURL. Empty when there are none.
+- (void)detailsOfProject:(HZModrinthProject *)project completion:(void (^)(NSString *_Nullable body, NSArray<HZModrinthImage *> *gallery, NSString *_Nullable error))done
+    NS_SWIFT_NAME(details(of:completion:));
+// Pure: the gallery out of a project answer.
++ (NSArray<HZModrinthImage *> *)parseGallery:(NSData *)json;
 - (void)newestVersionOf:(HZModrinthProject *)project completion:(void (^)(HZModrinthVersion *_Nullable version, NSString *_Nullable error))done NS_SWIFT_NAME(newestVersion(of:completion:));
 @end
 

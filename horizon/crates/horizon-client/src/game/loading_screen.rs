@@ -342,6 +342,10 @@ impl Loading {
         let mut options = self.options.take().ok_or("loading already finished")?;
         // iMC (iOS): the account the launcher wrote at Play (a no-op unless the hold was armed).
         options.apply_late_session();
+        // iMC (iOS): the launcher's settings files, as they are now (a no-op unless the hold was armed).
+        if horizon_client_input::ios_hold::armed() {
+            self.settings.reload_launcher_files(&Game::options_path());
+        }
         options.resources = loaded.root.clone();
         // StartupMenu owns world selection until it can hand it to Game.
         options.world = None;
@@ -611,7 +615,10 @@ fn play_again(app: &mut App, event_loop: &ActiveEventLoop) {
         return;
     };
     log::info!("Horizon: Play after Idle, loading again");
-    match loading_app(r.options, r.settings, r.vanilla_root, None, r.started) {
+    // iMC (iOS): the settings as the files hold them now. `r.settings` is the app's start; the game session that just ended
+    // saved its own changes, and the launcher may have changed more, so a Play after Quit Game started from stale values.
+    let settings = Settings::load(&Game::options_path());
+    match loading_app(r.options, settings, r.vanilla_root, None, r.started) {
         Ok(mut fresh) => {
             if let App::Loading(loading) = &mut fresh {
                 loading.resumed(event_loop);

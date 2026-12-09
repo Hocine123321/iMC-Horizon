@@ -74,30 +74,67 @@ enum MarkdownLite {
         }
     }
 
+    /// A fence line: three or more backticks or tildes at the start of a line, and which, and how many.
+    private static func fence(_ line: String) -> (char: Character, count: Int)? {
+        guard let c = line.first, c == "`" || c == "~" else { return nil }
+        let n = line.prefix(while: { $0 == c }).count
+        return n >= 3 ? (c, n) : nil
+    }
+
     private static func build(_ text: String) -> [Block] {
         var blocks: [Block] = []
         var paragraph: [String] = []
-        var code: [String]? = nil
         func flush() {
             if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: " "))); paragraph = [] }
         }
-        for raw in text.components(separatedBy: "\n") {
+        let lines = text.components(separatedBy: "\n")
+        var i = 0
+        while i < lines.count {
+            let raw = lines[i]
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("```") {
-                if let c = code { blocks.append(.code(c.joined(separator: "\n"))); code = nil } else { flush(); code = [] }
+            i += 1
+            if let f = fence(line) {
+                let mark = String(repeating: String(f.char), count: f.count)
+                let rest = String(line.dropFirst(f.count))
+                // "```like this```" on one line is inline code, not a fence: it must not open a block that swallows the page.
+                if rest.contains(mark) { paragraph.append(line.replacingOccurrences(of: mark, with: "`")); continue }
+                // A fence opens a code block only if a matching fence closes it. An unclosed one (authors do forget) is just text,
+                // so the rest of the description is not drawn as code.
+                var close: Int? = nil
+                var j = i
+                while j < lines.count {
+                    let t = lines[j].trimmingCharacters(in: .whitespaces)
+                    if let g = fence(t), g.char == f.char, g.count >= f.count, t.dropFirst(g.count).trimmingCharacters(in: .whitespaces).isEmpty { close = j; break }
+                    j += 1
+                }
+                if let close {
+                    flush()
+                    let body = lines[i..<close].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !body.isEmpty { blocks.append(.code(body)) }
+                    i = close + 1
+                } else if !rest.trimmingCharacters(in: .whitespaces).isEmpty {
+                    paragraph.append(rest.trimmingCharacters(in: .whitespaces))
+                }
                 continue
             }
-            if code != nil { code?.append(raw); continue }
             if line.isEmpty { flush(); continue }
+            if firstMatch(line, "^#{1,6}\\s*$") != nil { flush(); continue }            // a heading with nothing in it (its image was removed)
             if let m = firstMatch(line, "^(#{1,6})\\s+(.*)$") { flush(); blocks.append(.heading(m[1].count, m[2])); continue }
             if firstMatch(line, "^(-{3,}|\\*{3,}|_{3,})$") != nil { flush(); blocks.append(.rule); continue }
+            if line.hasPrefix("|") {
+                // A table: no grid is drawn; each row is one line of its cells, and the |---|---| line under the header is dropped.
+                flush()
+                if firstMatch(line, "^[|:\\-\\s]+$") != nil { continue }
+                let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if !cells.isEmpty { blocks.append(.paragraph(cells.joined(separator: "  \u{00B7}  "))) }
+                continue
+            }
             if let m = firstMatch(raw, "^(\\s*)[-*+]\\s+(.*)$") { flush(); blocks.append(.bullet(m[1].count / 2, m[2])); continue }
             if let m = firstMatch(raw, "^\\s*(\\d+)[.)]\\s+(.*)$") { flush(); blocks.append(.numbered(m[1], m[2])); continue }
             if let m = firstMatch(line, "^>\\s?(.*)$") { flush(); blocks.append(.quote(m[1])); continue }
             paragraph.append(line)
         }
         flush()
-        if let c = code, !c.isEmpty { blocks.append(.code(c.joined(separator: "\n"))) }
         return blocks
     }
 
@@ -169,8 +206,13 @@ struct DescriptionCard: View {
     let source: String
     var loading = false
     var limit = 650
-    @State private var expanded = false
+    @State private var expanded: Bool
     @Environment(\.brand) private var brand
+
+    init(title: String, source: String, loading: Bool = false, limit: Int = 650, startExpanded: Bool = false) {
+        self.title = title; self.source = source; self.loading = loading; self.limit = limit
+        _expanded = State(initialValue: startExpanded)
+    }
 
     var body: some View {
         let blocks = MarkdownLite.parse(source)

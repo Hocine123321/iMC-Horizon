@@ -1,17 +1,24 @@
 //! iMC (iOS): the Guide button on the title screen, and the card it opens.
 //!
 //! The phone settings live in three places a new player has no way to guess (the iMC page of Video Settings, the
-//! Touch Controls page, the Cursor button), so the title screen's bottom left carries a "Guide" button. A tap opens
+//! Touch Controls page, the Cursor button), so the title screen's bottom left carries a "Guide" button, drawn with
+//! the game's own button sprites (not the translucent touch-control style) so it reads as part of the menu. A tap opens
 //! one card that says where each thing is and where to start; a tap anywhere closes it. While the card is open it
 //! takes every finger, so nothing behind it hears of the taps. Plain text, no settings read or written.
 use super::Game;
 use super::Screen;
+use std::cell::Cell;
 use horizon_client::hud::HudBatch;
 use horizon_client_input::touch::FingerId;
 use winit::event::TouchPhase;
 
-/// The button as `[x, y, w, h]`, fractions of the screen: bottom left, above the version line.
-const BUTTON: [f32; 4] = [0.03, 0.80, 0.14, 0.10];
+/// The button's size in GUI units: a vanilla button is 20 tall; 60 wide holds "Guide".
+const BUTTON_SIZE: (f32, f32) = (60.0, 20.0);
+
+/// The button as `[x, y, w, h]` in GUI units on a screen of `gui`: bottom left, above the version line.
+fn button_rect(gui: (f32, f32)) -> [f32; 4] {
+    [4.0, gui.1 - 10.0 - 4.0 - BUTTON_SIZE.1, BUTTON_SIZE.0, BUTTON_SIZE.1]
+}
 /// The card's heading and lines, short enough for a phone's narrowest GUI width.
 const HEADING: &str = "Getting started on iPhone";
 const LINES: [&str; 10] = [
@@ -33,6 +40,9 @@ const FOOTER: &str = "Tap anywhere to close";
 pub(super) struct Guide {
     open: bool,
     finger: Option<FingerId>,
+    /// Where the button was last drawn, as fractions of the screen: fingers arrive in pixels and the button is
+    /// drawn in GUI units, so the draw leaves the shared fractions here for the hit test. Zero until drawn.
+    rect: Cell<[f32; 4]>,
 }
 
 /// `[x, y, w, h]` fractions on a screen of `size`, in pixels.
@@ -77,7 +87,7 @@ impl Game<'_> {
             }
             return true;
         }
-        let on = inside(scaled(BUTTON, size), at);
+        let on = inside(scaled(self.touch.guide.rect.get(), size), at);
         match phase {
             TouchPhase::Started if on && self.touch.guide.finger.is_none() => {
                 self.touch.guide.finger = Some(id);
@@ -104,9 +114,15 @@ impl Game<'_> {
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         if !self.touch.guide.open {
-            let [x, y, bw, bh] = scaled(BUTTON, (w, h));
-            let down = self.touch.guide.finger.is_some();
-            batch.fill(atlas, x, y, bw, bh, if down { 0xA0FF_FFFF } else { 0x7000_0000 });
+            let [x, y, bw, bh] = button_rect((w, h));
+            self.touch.guide.rect.set([x / w, y / h, bw / w, bh / h]);
+            // A finger on it is the hover state; the vanilla sprite does the rest.
+            let sprite = if self.touch.guide.finger.is_some() {
+                "gui/sprites/widget/button_highlighted"
+            } else {
+                "gui/sprites/widget/button"
+            };
+            horizon_client::ui::blit_sprite(batch, atlas, sprite, x, y, bw, bh, u32::MAX);
             let tw = HudBatch::text_width(atlas, "Guide");
             batch.text(atlas, "Guide", x + (bw - tw) / 2.0, y + (bh - 8.0) / 2.0, 0xFFFF_FFFF, true);
             return;
@@ -136,10 +152,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_button_is_at_the_bottom_left_and_clear_of_the_screen_edges() {
-        let [x, y, w, h] = scaled(BUTTON, (800.0, 400.0));
-        assert!(x > 0.0 && y > 200.0, "left side, lower half");
-        assert!(x + w < 400.0 && y + h < 400.0);
+    fn the_button_is_a_vanilla_sized_one_at_the_bottom_left_and_clear_of_the_screen_edges() {
+        let [x, y, w, h] = button_rect((320.0, 180.0));
+        assert_eq!((w, h), (60.0, 20.0), "a vanilla button is 20 tall");
+        assert!(x > 0.0 && y > 90.0, "left side, lower half");
+        assert!(x + w < 160.0 && y + h < 180.0 - 10.0, "clear of the version line");
         assert!(inside([x, y, w, h], (x + 1.0, y + 1.0)));
         assert!(!inside([x, y, w, h], (x + w + 1.0, y)));
     }

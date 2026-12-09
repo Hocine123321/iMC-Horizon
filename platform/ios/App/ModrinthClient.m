@@ -10,6 +10,8 @@ static NSString *const kCDN = @"https://cdn.modrinth.com/";
 @end
 @implementation HZModrinthProject
 @end
+@implementation HZModrinthImage
+@end
 
 static NSString *Text(id d, NSString *k) {
     id v = [d isKindOfClass:[NSDictionary class]] ? d[k] : nil;
@@ -64,6 +66,39 @@ static NSArray *List(id d, NSString *k) {
     if (parts.count != 5 || ![parts[0] isEqual:@"data"] || ![parts[2] isEqual:@"versions"]) return NO;
     for (NSString *p in parts) if (!p.length) return NO;
     return [self isProjectId:parts[1]] && [parts[3] length] >= 6;
+}
+
++ (BOOL)isGalleryImageURL:(NSString *)url {
+    if (![url hasPrefix:kCDN] || [url rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound) return NO;
+    if ([url containsString:@"?"] || [url containsString:@"#"] || [url containsString:@".."]) return NO;
+    NSArray *parts = [[url substringFromIndex:kCDN.length] componentsSeparatedByString:@"/"];
+    if (parts.count != 4 || ![parts[0] isEqual:@"data"] || ![parts[2] isEqual:@"images"]) return NO;
+    for (NSString *p in parts) if (!p.length) return NO;
+    return [self isProjectId:parts[1]];
+}
+
++ (NSArray<HZModrinthImage *> *)parseGallery:(NSData *)json {
+    id root = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+    NSArray *items = List(root, @"gallery");
+    NSMutableArray<HZModrinthImage *> *out = [NSMutableArray array];
+    for (id item in items) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSString *url = Text(item, @"url");
+        if (!url || ![self isGalleryImageURL:url]) continue;
+        HZModrinthImage *img = [HZModrinthImage new];
+        img.url = url;
+        img.title = Text(item, @"title") ?: @"";
+        img.caption = Text(item, @"description") ?: @"";
+        id f = item[@"featured"];
+        img.featured = [f isKindOfClass:[NSNumber class]] && [f boolValue];
+        [out addObject:img];
+        if (out.count >= 40) break;
+    }
+    // Modrinth lists them in the author's order; the featured one goes first, the rest keep their order.
+    NSMutableArray *sorted = [NSMutableArray array];
+    for (HZModrinthImage *i in out) if (i.featured) [sorted addObject:i];
+    for (HZModrinthImage *i in out) if (!i.featured) [sorted addObject:i];
+    return sorted;
 }
 
 + (NSString *)encode:(NSString *)s {
@@ -211,6 +246,18 @@ static NSArray *List(id d, NSString *k) {
         NSString *body = [root isKindOfClass:[NSDictionary class]] && [root[@"body"] isKindOfClass:[NSString class]] ? root[@"body"] : nil;
         if (!body) { done(nil, @"Modrinth sent no description for this project."); return; }
         done(body.length > 60000 ? [body substringToIndex:60000] : body, nil);
+    }];
+}
+
+- (void)detailsOfProject:(HZModrinthProject *)project completion:(void (^)(NSString *_Nullable, NSArray<HZModrinthImage *> *, NSString *_Nullable))done {
+    if (![HZModrinthClient isProjectId:project.projectId]) { done(nil, @[], @"That is not a Modrinth project id."); return; }
+    [self get:[NSString stringWithFormat:@"%@/project/%@", kAPI, project.projectId] completion:^(NSData *d, NSString *err) {
+        if (!d) { done(nil, @[], err); return; }
+        id root = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+        NSString *body = [root isKindOfClass:[NSDictionary class]] && [root[@"body"] isKindOfClass:[NSString class]] ? root[@"body"] : nil;
+        NSArray<HZModrinthImage *> *gallery = [HZModrinthClient parseGallery:d];
+        if (!body) { done(nil, gallery, @"Modrinth sent no description for this project."); return; }
+        done(body.length > 60000 ? [body substringToIndex:60000] : body, gallery, nil);
     }];
 }
 

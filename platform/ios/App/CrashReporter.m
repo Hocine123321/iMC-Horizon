@@ -13,6 +13,11 @@
 
 static int gFd = -1;                         // crash.txt, opened at install time
 static char gRunningPath[1024];              // the marker file
+// The marker is written and removed only on this queue, and gMarkerOn says whether it may exist. The 5-second timer used to
+// write the marker again after the app went to the background and removed it: leave the app (or swipe it away) within five
+// seconds of a tick and the marker was back, and the next launch took a normal exit for a kill by the system.
+static dispatch_queue_t gMarkerQ;
+static BOOL gMarkerOn = YES;                 // only read or written on gMarkerQ
 static char gBreadcrumb[160];                // last step reached (written by any thread)
 static char gTroublePath[1024];              // start-trouble.txt: starts that did not reach "game started" (see NoteStartTrouble)
 static CFAbsoluteTime gFirstCrumb = 0;       // when the engine took its first step this run
@@ -132,7 +137,9 @@ static NSString *LastBreadcrumb(NSString *report) {
 }
 
 void HorizonCrashReporterCleanExit(void) {
-    if (gRunningPath[0]) unlink(gRunningPath);
+    if (!gRunningPath[0]) return;
+    dispatch_block_t go = ^{ gMarkerOn = NO; unlink(gRunningPath); };   // off for good: the timer must not bring it back before exit
+    if (gMarkerQ) dispatch_sync(gMarkerQ, go); else go();
 }
 
 void HorizonInstallCrashReporter(NSString *root) {
@@ -214,11 +221,13 @@ void HorizonInstallCrashReporter(NSString *root) {
         static dispatch_source_t timer;
         dispatch_queue_t q = dispatch_queue_create("dev.imc.crashmarker", DISPATCH_QUEUE_SERIAL);
         dispatch_set_target_queue(q, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        gMarkerQ = q;
         timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
         dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
                                   5 * NSEC_PER_SEC, NSEC_PER_SEC);
         dispatch_source_set_event_handler(timer, ^{
             RefreshMemory();
+            if (!gMarkerOn) return;      // in the background, or leaving on purpose: no marker
             NSString *s = [NSString stringWithFormat:@"last seen: %s\nbreadcrumb: %s\n", gMemory, gBreadcrumb];
             [s writeToFile:marker atomically:NO encoding:NSUTF8StringEncoding error:nil];
         });
@@ -237,8 +246,13 @@ void HorizonInstallCrashReporter(NSString *root) {
                 gStallNoted = YES;
                 NoteStartTrouble(root, [NSString stringWithUTF8String:gBreadcrumb], @"stalled");
             }
-            [fm removeItemAtPath:marker error:nil]; [fm removeItemAtPath:countFile error:nil];
+            // Synchronous on the marker queue: the app may be suspended right after this, and a tick that was already
+            // running must finish before the marker is removed, or it would write it back.
+            dispatch_sync(gMarkerQ, ^{ gMarkerOn = NO; [fm removeItemAtPath:marker error:nil]; });
+            [fm removeItemAtPath:countFile error:nil];
         }];
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
-        usingBlock:^(NSNotification *n) { [@"" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:nil]; }];
+        usingBlock:^(NSNotification *n) {
+            dispatch_async(gMarkerQ, ^{ gMarkerOn = YES; [@"" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:nil]; });
+        }];
 }

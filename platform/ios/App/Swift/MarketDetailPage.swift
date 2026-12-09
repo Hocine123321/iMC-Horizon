@@ -25,6 +25,8 @@ final class MarketDetailController: ObservableObject {
     @Published var longDescription: String? = nil
     @Published var loadingDescription = false
     @Published var descriptionProblem: String? = nil
+    @Published var images: [MarketImage] = []
+    @Published var videos: [MarketVideo] = []
 
     private var fetcher: HZMarketFetcher?
     private var model: HZLauncherModel { HZLauncherModel.shared()! }
@@ -37,6 +39,10 @@ final class MarketDetailController: ObservableObject {
         case .horizon(let p):
             project = p
             if let index { version = index.installableVersion(of: p, game: game) }
+            images = p.screenshots.enumerated().compactMap { i, address in
+                HZMarketIndex.isRegistryImageURL(address) ? URL(string: address).map { MarketImage(id: i, url: $0, title: "", caption: "") } : nil
+            }
+            videos = MediaScan.videos(in: p.details)
         case .modrinth(let p):
             mproject = p
             looking = true
@@ -48,12 +54,16 @@ final class MarketDetailController: ObservableObject {
         guard let mp = mproject else { return }
         if longDescription == nil && !loadingDescription {
             loadingDescription = true
-            HZModrinthClient().body(of: mp) { [weak self] body, err in
+            HZModrinthClient().details(of: mp) { [weak self] body, gallery, err in
                 Task { @MainActor in
                     guard let self else { return }
                     self.loadingDescription = false
                     self.longDescription = body
                     self.descriptionProblem = body == nil ? err : nil
+                    self.images = gallery.enumerated().compactMap { i, g in
+                        URL(string: g.url).map { MarketImage(id: i, url: $0, title: g.title, caption: g.caption) }
+                    }
+                    self.videos = MediaScan.videos(in: body ?? "")
                 }
             }
         }
@@ -206,6 +216,14 @@ struct MarketDetailPage: View {
     @Environment(\.brand2) private var brand2
     @State private var confirmInstall = false
     @State private var confirmRemove = false
+    @State private var part: Part = .overview
+    @State private var showChecks = false
+
+    /// The page's sections. A section with nothing in it is not offered; with only Overview there is no picker.
+    private enum Part: String, CaseIterable, Identifiable {
+        case overview = "Overview", description = "Description", media = "Media"
+        var id: String { rawValue }
+    }
 
     init(row: MarketRow, index: HZMarketIndex?) {
         _c = StateObject(wrappedValue: MarketDetailController(row: row, index: index))
@@ -221,7 +239,20 @@ struct MarketDetailPage: View {
                               isOn: Binding(get: { c.modEnabled }, set: { c.setModEnabled($0) }))
                 }
             }
-            if let p = c.project { horizonDetails(p) } else if let mp = c.mproject { modrinthDetails(mp) }
+            if parts.count > 1 {
+                Picker("Section", selection: Binding(get: { current }, set: { part = $0 })) {
+                    ForEach(parts) { Text($0 == .media ? "Media (\(c.images.count + c.videos.count))" : $0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            switch current {
+            case .overview:
+                if let p = c.project { horizonOverview(p) } else if let mp = c.mproject { modrinthOverview(mp) }
+            case .description:
+                descriptionPart
+            case .media:
+                MediaSection(images: c.images, videos: c.videos)
+            }
         }
         .onAppear { c.onAppear(); c.readInstalled() }
         .onDisappear { c.onDisappear() }
@@ -236,6 +267,21 @@ struct MarketDetailPage: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text("The file is deleted from the Horizon folder.") }
     }
+
+    private var hasDescription: Bool {
+        if let p = c.project { return !p.details.isEmpty || !(c.version?.changelog ?? "").isEmpty }
+        return c.loadingDescription || !(c.longDescription ?? "").isEmpty || c.descriptionProblem != nil
+    }
+
+    private var parts: [Part] {
+        var list: [Part] = [.overview]
+        if hasDescription { list.append(.description) }
+        if !c.images.isEmpty || !c.videos.isEmpty { list.append(.media) }
+        return list
+    }
+
+    /// The chosen section, or Overview if that one has gone away (a description that failed to load, say).
+    private var current: Part { parts.contains(part) ? part : .overview }
 
     // MARK: header and action
 
@@ -291,7 +337,7 @@ struct MarketDetailPage: View {
 
     // MARK: Horizon
 
-    private func horizonDetails(_ p: HZMarketProject) -> some View {
+    private func horizonOverview(_ p: HZMarketProject) -> some View {
         let v = c.version
         let revoked: HZMarketRevoked? = {
             guard let index = c.index else { return nil }
@@ -306,8 +352,6 @@ struct MarketDetailPage: View {
             if let r = revoked {
                 notice("Taken down by the registry" + (r.date.isEmpty ? "" : " on " + r.date) + ": " + r.reason, warn: false)
             }
-            if !p.screenshots.isEmpty { gallery(p.screenshots) }
-            SectionLabel("Details")
             GlassGroup {
                 fact("Type", MarketKind.name(p.kind))
                 Sep(inset: 16); fact("Licence", p.license)
@@ -317,18 +361,15 @@ struct MarketDetailPage: View {
                 Sep(inset: 16); fact("Signed", (p.key ?? "").isEmpty ? "No. The registry's fingerprint of the file is checked." : "Yes. This app cannot check signatures yet, so it will not install it.")
                 Sep(inset: 16); fact("Source", p.source)
             }
-            textCard("What the app checks", "The file must come from the registry's release address, match the size and SHA-256 the registry lists, not be taken down, and be a ZIP. The game checks the content itself when it reads it. The app does not review what is inside.")
-            if !p.details.isEmpty { DescriptionCard(title: "Description", source: p.details) }
-            if let log = v?.changelog, !log.isEmpty { DescriptionCard(title: "Changelog", source: log, limit: 400) }
+            checksCard("The file must come from the registry's release address, match the size and SHA-256 the registry lists, not be taken down, and be a ZIP. The game checks the content itself when it reads it. The app does not review what is inside.")
         }
     }
 
     // MARK: Modrinth
 
-    private func modrinthDetails(_ p: HZModrinthProject) -> some View {
+    private func modrinthOverview(_ p: HZModrinthProject) -> some View {
         VStack(spacing: 16) {
             if !p.summary.isEmpty { textCard(nil, p.summary, big: true) }
-            SectionLabel("Details")
             GlassGroup {
                 fact("Type", "Resource pack")
                 Sep(inset: 16); fact("Source", "Modrinth")
@@ -345,14 +386,47 @@ struct MarketDetailPage: View {
                 if let page = URL(string: "https://modrinth.com/resourcepack/\(p.slug)"), p.slug.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil {
                     Sep(inset: 16)
                     Link(destination: page) {
-                        RowLabel(symbol: "safari.fill", title: "Open on Modrinth", detail: "modrinth.com/resourcepack/\(p.slug)")
+                        RowLabel(symbol: "safari.fill", title: "Open on Modrinth", detail: "modrinth.com/\u{2026}/\(p.slug)")
                     }.buttonStyle(.press)
                 }
             }
-            if c.loadingDescription || !(c.longDescription ?? "").isEmpty { DescriptionCard(title: "Description", source: c.longDescription ?? "", loading: c.loadingDescription) }
-            else if let why = c.descriptionProblem { textCard("Description", "Could not load it: \(why)") }
-            textCard("What the app checks", "The file must come from Modrinth's file server, match the size and SHA-512 Modrinth lists, be a ZIP whose paths are all plain, and have pack.mcmeta at its root. Modrinth packs are not reviewed by Horizon.")
+            checksCard("The file must come from Modrinth's file server, match the size and SHA-512 Modrinth lists, be a ZIP whose paths are all plain, and have pack.mcmeta at its root. Modrinth packs are not reviewed by Horizon.")
         }
+    }
+
+    /// The Description section: the long text (open in full here, the section is the place to read it) and the changelog.
+    @ViewBuilder private var descriptionPart: some View {
+        if let p = c.project {
+            if !p.details.isEmpty { DescriptionCard(title: "Description", source: p.details, startExpanded: true) }
+            if let log = c.version?.changelog, !log.isEmpty { DescriptionCard(title: "Changelog", source: log, limit: 400) }
+        } else {
+            if c.loadingDescription || !(c.longDescription ?? "").isEmpty {
+                DescriptionCard(title: "Description", source: c.longDescription ?? "", loading: c.loadingDescription, startExpanded: true)
+            } else if let why = c.descriptionProblem {
+                textCard("Description", "Could not load it: \(why)")
+            }
+        }
+    }
+
+    /// What the app verifies before it installs: kept short on the page, one tap to read.
+    private func checksCard(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { Haptics.select(); withAnimation(Motion.quick) { showChecks.toggle() } } label: {
+                HStack {
+                    Text("What the app checks").font(.headline)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showChecks ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showChecks {
+                Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 24)
     }
 
     // MARK: pieces
@@ -383,21 +457,5 @@ struct MarketDetailPage: View {
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 22, tint: (warn ? Palette.warn : Palette.red).opacity(0.18))
-    }
-
-    private func gallery(_ urls: [String]) -> some View {
-        let shots = urls.filter { HZMarketIndex.isRegistryImageURL($0) }.compactMap { URL(string: $0) }
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                ForEach(shots, id: \.self) { url in
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image { image.resizable().scaledToFill() }
-                        else { Rectangle().fill(Color.primary.opacity(0.08)).overlay(ProgressView()) }
-                    }
-                    .frame(width: 260, height: 146)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-            }
-        }
     }
 }
