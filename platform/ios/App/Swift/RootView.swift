@@ -23,6 +23,7 @@ struct RootView: View {
                         case .account: AccountPage()
                         case .diagnostics: DiagnosticsPage(start: .logs)
                         case .updates: UpdatePage()
+                        case .prepare: PrepareGuidePage()
                         }
                     }
             }

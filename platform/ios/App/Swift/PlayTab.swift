@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlayRoute: Hashable { case download, files, account, diagnostics, updates }
+enum PlayRoute: Hashable { case download, files, account, diagnostics, updates, prepare }
 
 /// The first tab: the state of the game, one big Play button, the way to the files, and what the phone has left.
 struct PlayTab: View {
@@ -91,6 +91,12 @@ struct PlayTab: View {
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .primaryAction().tint(brand).controlSize(.large)
+                // The steps for making the folder on a computer: read from GitHub, so they are never out of date.
+                Button { Haptics.tap(); open(.prepare) } label: {
+                    Label("How to prepare the files", systemImage: "questionmark.circle")
+                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .secondaryAction()
             }
         }
         .padding(22)

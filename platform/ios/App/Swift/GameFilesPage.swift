@@ -85,6 +85,11 @@ struct GameFilesPage: View {
         Page("Game files") {
             statusCard
             if c.busy { importCard }
+            NavigationLink(destination: PrepareGuidePage()) {
+                Label("How to prepare the files", systemImage: "questionmark.circle")
+                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .secondaryAction()
             VStack(spacing: 12) {
                 Button { Haptics.tap(); picking = true } label: {
                     Label("Import a folder", systemImage: "square.and.arrow.down").font(.headline).frame(maxWidth: .infinity, minHeight: 52)
