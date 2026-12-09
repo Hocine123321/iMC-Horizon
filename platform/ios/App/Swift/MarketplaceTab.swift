@@ -163,7 +163,7 @@ final class MarketController: ObservableObject {
     static let modrinthPageSize = 30
     private(set) var index: HZMarketIndex? = nil
 
-    let game = "26.3"
+    let game = GameVersion.minecraft
     private var modrinthHits: [HZModrinthProject] = []
     private var modrinthQuery: String? = nil
     private var modrinthPageLoaded = 0

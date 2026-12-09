@@ -21,7 +21,7 @@ final class DownloadCenter: ObservableObject {
     @Published var speed: String? = nil
     @Published var timeLeft: String? = nil
 
-    let version = "26.3"
+    let version = GameVersion.minecraft
     private var downloader: HZDownloader?
     private var rate = HZDownloadRate()
     private var model: HZLauncherModel { HZLauncherModel.shared()! }
@@ -108,6 +108,7 @@ final class DownloadCenter: ObservableObject {
 }
 
 struct DownloadPage: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var percentSize: CGFloat = 34
     @ObservedObject private var d = DownloadCenter.shared
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
@@ -172,7 +173,7 @@ struct DownloadPage: View {
     private var progressCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(Int((d.fraction * 100).rounded())) %").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(Int((d.fraction * 100).rounded())) %").font(.system(size: percentSize, weight: .bold, design: .rounded)).monospacedDigit()
                 Spacer()
                 if let speed = d.speed { Text(speed).font(.subheadline.weight(.semibold)).monospacedDigit() }
             }

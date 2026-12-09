@@ -61,7 +61,8 @@ struct MediaSection: View {
                         ForEach(images) { image in
                             Button { Haptics.select(); viewing = image } label: { thumbnail(image) }
                                 .buttonStyle(.press)
-                                .accessibilityLabel(image.title.isEmpty ? "Picture" : image.title)
+                                .accessibilityLabel(image.title.isEmpty ? "Picture \(image.id + 1) of \(images.count)" : image.title)
+                                .accessibilityHint("Opens it full screen")
                         }
                     }
                 }

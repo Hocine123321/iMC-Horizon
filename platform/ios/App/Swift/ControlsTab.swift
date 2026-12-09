@@ -34,6 +34,8 @@ struct ControlsTab: View {
     @StateObject private var pad = PadStore()
     @State private var controllerName: String? = nil
     @StateObject private var preview = TouchEditorModel()
+    @StateObject private var folds = ControlsFolds()
+    @State private var jumpTarget: String? = nil
     @State private var editing = false
     @State private var confirmReset = false
     @State private var confirmLayoutReset = false
@@ -52,96 +54,103 @@ struct ControlsTab: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 GlassStack(spacing: 18) {
                     VStack(spacing: 16) {
                         layoutCard
-                        SectionLabel("Buttons")
-                        GlassGroup {
-                            ToggleRow(symbol: "hand.tap.fill", title: "On-screen buttons", detail: "Show the buttons on the screen while you play.", isOn: store.binding("touchControls"))
-                            Sep()
-                            ChoiceRow(symbol: "rectangle.dashed", tone: .brand, title: "Screen margin", detail: "Keeps the buttons away from the notch, the corners and the home bar.",
-                                      names: margin, selection: store.stepBinding("safeMargin"))
+                        FoldSection(folds, "buttons", "Buttons") {
+                            GlassGroup {
+                                ToggleRow(symbol: "hand.tap.fill", title: "On-screen buttons", detail: "Show the buttons on the screen while you play.", isOn: store.binding("touchControls"))
+                                Sep()
+                                ChoiceRow(symbol: "rectangle.dashed", tone: .brand, title: "Screen margin", detail: "Keeps the buttons away from the notch, the corners and the home bar.",
+                                          names: margin, selection: store.stepBinding("safeMargin"))
+                            }
                         }
-                        SectionLabel("Looking and moving")
-                        GlassGroup {
-                            ChoiceRow(symbol: "eye.fill", title: "Look speed", detail: "How far the view turns when you drag across the world.", names: look, selection: store.stepBinding("lookSpeed"))
-                            Sep()
-                            ChoiceRow(symbol: "circle.dotted", tone: .brand, title: "Stick size", detail: "How far you slide the steering finger to walk at full speed.", names: size, selection: store.stepBinding("stickSize"))
-                            Sep()
-                            ChoiceRow(symbol: "arrow.left.and.right.square", title: "Steering area", detail: "How much of the left side of the screen steers.", names: zone, selection: store.stepBinding("moveZone"))
-                            Sep()
-                            ToggleRow(symbol: "figure.run", tone: .brand, title: "Auto sprint", detail: "Push the stick forward to its edge and you sprint, without holding Run.", isOn: store.binding("autoSprint"))
-                            Sep()
-                            ToggleRow(symbol: "arrow.up.to.line", title: "Double tap to jump", detail: "Tap the world twice quickly to jump.", isOn: store.binding("doubleTapJump"))
-                            Sep()
-                            ChoiceRow(symbol: "timer", tone: .brand, title: "Hold to mine", detail: "How long you hold a finger still before it starts mining.", names: hold, selection: store.stepBinding("holdTime"))
+                        FoldSection(folds, "looking", "Looking and moving") {
+                            GlassGroup {
+                                ChoiceRow(symbol: "eye.fill", title: "Look speed", detail: "How far the view turns when you drag across the world.", names: look, selection: store.stepBinding("lookSpeed"))
+                                Sep()
+                                ChoiceRow(symbol: "circle.dotted", tone: .brand, title: "Stick size", detail: "How far you slide the steering finger to walk at full speed.", names: size, selection: store.stepBinding("stickSize"))
+                                Sep()
+                                ChoiceRow(symbol: "arrow.left.and.right.square", title: "Steering area", detail: "How much of the left side of the screen steers.", names: zone, selection: store.stepBinding("moveZone"))
+                                Sep()
+                                ToggleRow(symbol: "figure.run", tone: .brand, title: "Auto sprint", detail: "Push the stick forward to its edge and you sprint, without holding Run.", isOn: store.binding("autoSprint"))
+                                Sep()
+                                ToggleRow(symbol: "arrow.up.to.line", title: "Double tap to jump", detail: "Tap the world twice quickly to jump.", isOn: store.binding("doubleTapJump"))
+                                Sep()
+                                ChoiceRow(symbol: "timer", tone: .brand, title: "Hold to mine", detail: "How long you hold a finger still before it starts mining.", names: hold, selection: store.stepBinding("holdTime"))
+                            }
                         }
-                        SectionLabel("Menus and inventory")
-                        GlassGroup {
-                            ChoiceRow(symbol: "hand.point.up.left.fill", title: "Menu touch", detail: "How far a finger can drift on a menu and still count as a tap.", names: menu, selection: store.stepBinding("menuTouch"))
-                            Sep()
-                            ToggleRow(symbol: "cursorarrow", tone: .brand, title: "Cursor in inventory", detail: "Shows the cursor whenever an inventory is open.", isOn: store.binding("cursorInventory"))
-                            Sep()
-                            ChoiceRow(symbol: "speedometer", title: "Cursor speed", detail: "How far the cursor moves for each bit your finger travels.", names: look, selection: store.stepBinding("cursorSpeed"))
-                            Sep()
-                            ToggleRow(symbol: "eye.slash.fill", tone: .brand, title: "Grey out unused settings", detail: "Greys out game settings that do nothing on an iPhone.", isOn: store.binding("greyUnused"))
+                        FoldSection(folds, "menus", "Menus and inventory") {
+                            GlassGroup {
+                                ChoiceRow(symbol: "hand.point.up.left.fill", title: "Menu touch", detail: "How far a finger can drift on a menu and still count as a tap.", names: menu, selection: store.stepBinding("menuTouch"))
+                                Sep()
+                                ToggleRow(symbol: "cursorarrow", tone: .brand, title: "Cursor in inventory", detail: "Shows the cursor whenever an inventory is open.", isOn: store.binding("cursorInventory"))
+                                Sep()
+                                ChoiceRow(symbol: "speedometer", title: "Cursor speed", detail: "How far the cursor moves for each bit your finger travels.", names: look, selection: store.stepBinding("cursorSpeed"))
+                                Sep()
+                                ToggleRow(symbol: "eye.slash.fill", tone: .brand, title: "Grey out unused settings", detail: "Greys out game settings that do nothing on an iPhone.", isOn: store.binding("greyUnused"))
+                            }
                         }
-                        SectionLabel("Controller")
-                        GlassGroup {
-                            HStack(spacing: 14) {
-                                IconTile(symbol: "gamecontroller.fill", tone: controllerName == nil ? .neutral : .ok)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(controllerName ?? "No controller connected").font(.body.weight(.semibold))
-                                    Text(controllerName == nil
-                                         ? "Pair an Xbox, PlayStation or Switch controller in Settings > Bluetooth, then open the game."
-                                         : "Ready. The on-screen buttons step aside while it plays, and come back when you touch the screen.")
-                                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        FoldSection(folds, "controller", "Controller") {
+                            GlassGroup {
+                                HStack(spacing: 14) {
+                                    IconTile(symbol: "gamecontroller.fill", tone: controllerName == nil ? .neutral : .ok)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(controllerName ?? "No controller connected").font(.body.weight(.semibold))
+                                        Text(controllerName == nil
+                                             ? "Pair an Xbox, PlayStation or Switch controller in Settings > Bluetooth, then open the game."
+                                             : "Ready. The on-screen buttons step aside while it plays, and come back when you touch the screen.")
+                                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
-                                Spacer(minLength: 0)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                                Sep()
+                                ToggleRow(symbol: "gamecontroller", title: "Use controllers", detail: "Turn off to ignore controllers completely.", isOn: pad.flag("enabled", default: true))
+                                Sep()
+                                ToggleRow(symbol: "waveform", title: "Vibration", detail: "The controller rumbles when you are hit, break a block and so on.", isOn: pad.flag("vibration", default: true))
+                                Sep()
+                                ChoiceRow(symbol: "eye.fill", title: "Controller look speed", detail: "How fast the right stick turns the view.", names: look, selection: pad.step("lookSensitivity", PadStore.lookSteps, default: 2))
+                                Sep()
+                                ToggleRow(symbol: "arrow.up.and.down", title: "Invert look (up and down)", detail: "Pushing the right stick up looks down.", isOn: pad.flag("invertY", default: false))
+                                Sep()
+                                ToggleRow(symbol: "figure.walk", title: "Sneak button toggles", detail: "Press once to sneak and again to stop, instead of holding it.", isOn: pad.flag("toggleSneak", default: true))
+                                Sep()
+                                ChoiceRow(symbol: "square.grid.2x2.fill", title: "Button pictures", detail: "Whose buttons the prompts show.", names: ["Automatic", "Xbox", "PlayStation", "Nintendo"], selection: pad.choice("glyphs", PadStore.glyphs, default: 0))
                             }
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            Sep()
-                            ToggleRow(symbol: "gamecontroller", title: "Use controllers", detail: "Turn off to ignore controllers completely.", isOn: pad.flag("enabled", default: true))
-                            Sep()
-                            ToggleRow(symbol: "waveform", title: "Vibration", detail: "The controller rumbles when you are hit, break a block and so on.", isOn: pad.flag("vibration", default: true))
-                            Sep()
-                            ChoiceRow(symbol: "eye.fill", title: "Look speed", detail: "How fast the right stick turns the view.", names: look, selection: pad.step("lookSensitivity", PadStore.lookSteps, default: 2))
-                            Sep()
-                            ToggleRow(symbol: "arrow.up.and.down", title: "Invert look (up and down)", detail: "Pushing the right stick up looks down.", isOn: pad.flag("invertY", default: false))
-                            Sep()
-                            ToggleRow(symbol: "figure.walk", title: "Sneak button toggles", detail: "Press once to sneak and again to stop, instead of holding it.", isOn: pad.flag("toggleSneak", default: true))
-                            Sep()
-                            ChoiceRow(symbol: "square.grid.2x2.fill", title: "Button pictures", detail: "Whose buttons the prompts show.", names: ["Automatic", "Xbox", "PlayStation", "Nintendo"], selection: pad.choice("glyphs", PadStore.glyphs, default: 0))
+                            Text("More controller settings (button layout, deadzones, the radial menu) are in the game: Options > Controls > Controller Settings.")
+                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
                         }
-                        Text("More controller settings (button layout, deadzones, the radial menu) are in the game: Options > Controls > Controller Settings.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
-                        SectionLabel("Performance")
-                        GlassGroup {
-                            ToggleRow(symbol: "bolt.heart.fill", title: "Auto Performance", detail: "Frees memory when iOS runs low: far terrain first, then render distance.",
-                                      isOn: store.binding("autoPerformance"))
-                            if store.bool("autoPerformance") {
-                                Sep()
-                                ChoiceRow(symbol: "clock.badge.exclamationmark", tone: .brand, title: "Reacts", detail: "Early: while there is still room. Relaxed: only close to the limit.", names: reacts, selection: store.stepBinding("autoSensitivity"))
-                                Sep()
-                                ChoiceRow(symbol: "square.stack.3d.down.right", title: "Lowest distance", detail: "It never lowers the render distance below this.", names: distances, selection: store.stepBinding("autoMinDistance"))
-                                Sep()
-                                ToggleRow(symbol: "mountain.2.fill", tone: .brand, title: "Cut far terrain", detail: "Shortens or turns off far terrain first: it costs the least picture.", isOn: store.binding("autoFarTerrain"))
-                                Sep()
-                                ToggleRow(symbol: "binoculars.fill", title: "Lower render distance", detail: "Two chunks at a time, down to the lowest distance. The biggest saving.", isOn: store.binding("autoRenderDistance"))
-                                Sep()
-                                ToggleRow(symbol: "aspectratio.fill", tone: .brand, title: "Lower resolution", detail: "A last resort. It softens every pixel.", isOn: store.binding("autoResolution"))
+                        FoldSection(folds, "performance", "Performance") {
+                            GlassGroup {
+                                ToggleRow(symbol: "bolt.heart.fill", title: "Auto Performance", detail: "Frees memory when iOS runs low: far terrain first, then render distance.",
+                                          isOn: store.binding("autoPerformance"))
+                                if store.bool("autoPerformance") {
+                                    Sep()
+                                    ChoiceRow(symbol: "clock.badge.exclamationmark", tone: .brand, title: "Reacts", detail: "Early: while there is still room. Relaxed: only close to the limit.", names: reacts, selection: store.stepBinding("autoSensitivity"))
+                                    Sep()
+                                    ChoiceRow(symbol: "square.stack.3d.down.right", title: "Lowest distance", detail: "It never lowers the render distance below this.", names: distances, selection: store.stepBinding("autoMinDistance"))
+                                    Sep()
+                                    ToggleRow(symbol: "mountain.2.fill", tone: .brand, title: "Cut far terrain", detail: "Shortens or turns off far terrain first: it costs the least picture.", isOn: store.binding("autoFarTerrain"))
+                                    Sep()
+                                    ToggleRow(symbol: "binoculars.fill", title: "Lower render distance", detail: "Two chunks at a time, down to the lowest distance. The biggest saving.", isOn: store.binding("autoRenderDistance"))
+                                    Sep()
+                                    ToggleRow(symbol: "aspectratio.fill", tone: .brand, title: "Lower resolution", detail: "A last resort. It softens every pixel.", isOn: store.binding("autoResolution"))
+                                }
                             }
                         }
-                        SectionLabel("Calibration")
-                        GlassGroup {
-                            ChoiceRow(symbol: "arrow.left.and.right", title: "Touch shift X", detail: "Shifts touches sideways, in pixels. Negative if your finger lands right of the target.", names: shift, selection: store.stepBinding("shiftX"))
-                            Sep()
-                            ChoiceRow(symbol: "arrow.up.and.down", tone: .brand, title: "Touch shift Y", detail: "Shifts touches up or down, in pixels. Negative if your finger lands below the target.", names: shift, selection: store.stepBinding("shiftY"))
-                            Sep()
-                            ChoiceRow(symbol: "arrow.left.and.right.square", title: "Button shift X", detail: "Moves where the buttons answer, not how they are drawn.", names: shift, selection: store.stepBinding("buttonShiftX"))
-                            Sep()
-                            ChoiceRow(symbol: "arrow.up.and.down.square", tone: .brand, title: "Button shift Y", detail: "Moves where the buttons answer, up or down.", names: shift, selection: store.stepBinding("buttonShiftY"))
+                        FoldSection(folds, "calibration", "Calibration") {
+                            GlassGroup {
+                                ChoiceRow(symbol: "arrow.left.and.right", title: "Touch shift X", detail: "Shifts touches sideways, in pixels. Negative if your finger lands right of the target.", names: shift, selection: store.stepBinding("shiftX"))
+                                Sep()
+                                ChoiceRow(symbol: "arrow.up.and.down", tone: .brand, title: "Touch shift Y", detail: "Shifts touches up or down, in pixels. Negative if your finger lands below the target.", names: shift, selection: store.stepBinding("shiftY"))
+                                Sep()
+                                ChoiceRow(symbol: "arrow.left.and.right.square", title: "Button shift X", detail: "Moves where the buttons answer, not how they are drawn.", names: shift, selection: store.stepBinding("buttonShiftX"))
+                                Sep()
+                                ChoiceRow(symbol: "arrow.up.and.down.square", tone: .brand, title: "Button shift Y", detail: "Moves where the buttons answer, up or down.", names: shift, selection: store.stepBinding("buttonShiftY"))
+                            }
                         }
                         Button(role: .destructive) { confirmReset = true } label: {
                             Text("Reset game settings").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
@@ -155,8 +164,26 @@ struct ControlsTab: View {
             }
             .scrollIndicators(.hidden)
             .screenBackground()
+            // The Jump to menu opens the section it names, then scrolls to it once it has its full height.
+            .onChange(of: jumpTarget) { id in
+                guard let id else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    withAnimation(Motion.smooth) { proxy.scrollTo("fold-" + id, anchor: .top) }
+                    jumpTarget = nil
+                }
+            }
+            }
             .navigationTitle("Controls")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        ForEach(ControlsFolds.sections, id: \.0) { id, title in
+                            Button(title) { folds.expand(id); jumpTarget = id }
+                        }
+                    } label: { Label("Jump to", systemImage: "list.bullet") }
+                }
+            }
         }
         .fullScreenCover(isPresented: $editing, onDismiss: { preview.objectWillChange.send(); reloadPreview() }) { TouchEditorScreen() }
         .onAppear { store.load(); pad.load(); controllerName = HZCurrentControllerName(); reloadPreview() }

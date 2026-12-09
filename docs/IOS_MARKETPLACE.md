@@ -119,3 +119,9 @@ reads kinds in kebab-case (`"resource-pack"`), so it would have dropped that ent
 ## Preview row (2026-12-09)
 
 The project page follows an App Store product page (hero, capsule button, Preview row, Details card; reference screenshots from the owner, Apple Arcade). It has a **Preview** row when the project has images or videos. Registry projects: `screenshots` (same host rule as rule 2) and YouTube/Vimeo links in `details`. Modrinth: the project's `gallery`, accepted only as `https://cdn.modrinth.com/data/<id>/images/<name>` (no query, fragment or `..`; featured first, at most 40). Videos are never embedded or fetched: a link row opens the browser (at most 6).
+
+## Updates, sort and filters (2026-12-10)
+
+- A row says **Update** when the installed version differs from the newest installable one (`VersionOrder.isUpdate`: equal is no update; two plain dotted numbers compare numerically and only a bigger newest counts; anything else, a plain mismatch, counts). Registry packs use the loaded index; Modrinth packs are asked one at a time (`newestVersion`) when the Installed tab opens, at most every ten minutes, and a failed lookup marks nothing. **Update all** runs the same install path as the project page, one pack at a time, after the usual confirmation.
+- Modrinth search takes a sort (`relevance`, `downloads`, `follows`, `newest`, `updated`; anything else is the default) and one category facet (`[a-z0-9+-]`, at most 32 characters; anything else is dropped). The registry's tabs sort by downloads or name and filter by the categories present on the tab. The sort is kept as `market.sort` in `launcher.txt`; the category is not kept.
+- `marketplace/modrinth-meta.json` keeps each installed Modrinth pack's title, icon (CDN host only), summary, author and licence, filled when a pack is installed or seen in a search, so the Installed tab shows them with no network. The install record itself is shared with the desktop launcher and is not changed.

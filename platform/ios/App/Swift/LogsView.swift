@@ -78,6 +78,7 @@ struct LogsView: View {
                     .secondaryAction().disabled(text.isEmpty)
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash").font(.subheadline.weight(.semibold)).frame(width: 36, height: 36) }
                     .secondaryAction().circleShape().tint(brand2).disabled(path == nil)
+                    .accessibilityLabel("Delete this log")
                     .accessibilityLabel("Delete this file")
             }
         }

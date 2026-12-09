@@ -27,7 +27,7 @@ struct AboutPage: View {
                     .onTapGesture { tapMark() }
                 Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
                 Text("Version \(tag)").font(.headline).foregroundStyle(brand)
-                Text("Launcher \(version) (\(build))  ·  Minecraft 26.3")
+                Text("Launcher \(version) (\(build))  ·  Minecraft \(GameVersion.minecraft)")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Text("Commit \(commit)").font(.caption.monospaced()).foregroundStyle(.secondary)
                     .textSelection(.enabled)

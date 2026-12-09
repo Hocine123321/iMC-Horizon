@@ -1,5 +1,11 @@
 import Foundation
 
+/// The Minecraft version this launcher serves. Every screen that names it reads this, so a version bump is one line here
+/// (plus the places outside Swift: ModrinthClient.m's search, the CI workflow, the docs).
+enum GameVersion {
+    static let minecraft = "26.3"
+}
+
 /// Switches for features that are written but not usable yet. One place, so turning one back on is a one-line change.
 enum Features {
     /// Downloading Minecraft's files from Mojang. The download is written (DownloadPlan, Downloader, DownloadPage), but the

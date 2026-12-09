@@ -7,7 +7,7 @@ import UIKit
 final class MarketDetailController: ObservableObject {
     let row: MarketRow
     let index: HZMarketIndex?
-    let game = "26.3"
+    let game = GameVersion.minecraft
 
     private(set) var project: HZMarketProject?
     private(set) var version: HZMarketVersion?
@@ -224,6 +224,11 @@ struct MarketDetailPageStore: View {
     @State private var confirmInstall = false
     @State private var confirmRemove = false
     @State private var showChecks = false
+    // These grow with the player's text size, so large text does not clip the title, the figure or the icon boxes.
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .largeTitle) private var bigFigure: CGFloat = 40
+    @ScaledMetric(relativeTo: .title3) private var iconBox: CGFloat = 48
+    @ScaledMetric(relativeTo: .title3) private var heroIcon: CGFloat = 120
 
     init(row: MarketRow, index: HZMarketIndex?) {
         _c = StateObject(wrappedValue: MarketDetailController(row: row, index: index))
@@ -283,11 +288,11 @@ struct MarketDetailPageStore: View {
 
     private var hero: some View {
         VStack(spacing: 10) {
-            ProjectIcon(kind: c.row.kind, url: c.row.iconURL, size: 120)
+            ProjectIcon(kind: c.row.kind, url: c.row.iconURL, size: min(heroIcon, 180))
                 .shadow(color: brand.opacity(0.35), radius: 18, y: 8)
                 .padding(.bottom, 8)
             Text(c.row.source).font(.headline.weight(.bold)).foregroundStyle(brand)
-            Text(c.title).font(.system(size: 32, weight: .heavy, design: .rounded))
+            Text(c.title).font(.system(size: titleSize, weight: .heavy, design: .rounded))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Text(c.byline).font(.title3.weight(.semibold)).foregroundStyle(brand).multilineTextAlignment(.center)
             metaRow.padding(.top, 6)
@@ -307,10 +312,11 @@ struct MarketDetailPageStore: View {
         if let first = c.project?.categories.first, !first.isEmpty { items.append(("tag.fill", first.capitalized)) }
         return HStack(spacing: 10) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                if index > 0 { Circle().fill(brand).frame(width: 5, height: 5) }
+                if index > 0 { Circle().fill(brand).frame(width: 5, height: 5).accessibilityHidden(true) }
                 Label(item.1, systemImage: item.0).font(.subheadline.weight(.bold)).labelStyle(.titleAndIcon).lineLimit(1)
             }
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: action
@@ -410,7 +416,7 @@ struct MarketDetailPageStore: View {
             out.append(Detail(symbol: "paintpalette.fill", text: "Resource pack"))
             if !p.license.isEmpty { out.append(Detail(symbol: "doc.text.fill", text: p.license)) }
             if let v = c.mversion {
-                out.append(Detail(badge: "26.3", text: "Version \(v.number.isEmpty ? v.versionId : v.number), \(ByteText.string(Int64(clamping: v.file.size)))"))
+                out.append(Detail(badge: GameVersion.minecraft, text: "Version \(v.number.isEmpty ? v.versionId : v.number), \(ByteText.string(Int64(clamping: v.file.size)))"))
                 out.append(Detail(symbol: "doc.zipper", text: v.file.name))
             } else if c.looking {
                 out.append(Detail(symbol: "clock.fill", text: "Looking up the newest version..."))
@@ -428,11 +434,12 @@ struct MarketDetailPageStore: View {
             VStack(spacing: 0) {
                 if downloads > 0 {
                     HStack(alignment: .firstTextBaseline, spacing: 18) {
-                        Text(Self.short(downloads)).font(.system(size: 40, weight: .heavy, design: .rounded)).frame(minWidth: 70, alignment: .leading)
+                        Text(Self.short(downloads)).font(.system(size: bigFigure, weight: .heavy, design: .rounded)).frame(minWidth: 70, alignment: .leading)
                         Text("\(downloads) downloads").font(.headline).foregroundStyle(brand)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 16)
+                    .accessibilityElement(children: .combine)
                 }
                 ForEach(Array(details.enumerated()), id: \.element.id) { index, d in
                     if index > 0 || downloads > 0 { Sep(inset: 20) }
@@ -455,11 +462,12 @@ struct MarketDetailPageStore: View {
                     Text(badge).font(.system(size: badge.count > 3 ? 13 : 18, weight: .heavy, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
                 }
             }
-            .frame(width: 48, height: 48)
+            .frame(width: iconBox, height: iconBox).accessibilityHidden(true)
             Text(d.text).font(.headline).foregroundStyle(brand).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 20).padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
     }
 
     private var checksText: String {

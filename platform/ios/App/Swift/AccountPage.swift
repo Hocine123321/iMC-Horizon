@@ -149,6 +149,7 @@ final class AccountController: ObservableObject {
 }
 
 struct AccountPage: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 44
     @StateObject private var c = AccountController()
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
@@ -282,7 +283,7 @@ struct AccountPage: View {
             Text("Enter this code").font(.headline).foregroundStyle(.secondary)
             Button { c.copyCode() } label: {
                 Text(c.userCode)
-                    .font(.system(size: 44, weight: .heavy, design: .monospaced)).tracking(4)
+                    .font(.system(size: codeSize, weight: .heavy, design: .monospaced)).tracking(4)
                     .minimumScaleFactor(0.5).lineLimit(1)
             }
             .buttonStyle(.press)

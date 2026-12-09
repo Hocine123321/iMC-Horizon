@@ -10,6 +10,8 @@ struct PlayTab: View {
     var open: (PlayRoute) -> Void
 
     @ObservedObject private var verify = FilesVerification.shared
+    @ObservedObject private var updates = UpdateChecker.shared
+    @State private var noticeShift = 0
     @State private var confirmPlay = false
     // The Update banner shows by itself when a newer release exists (UpdateChecker.swift).
 
@@ -19,9 +21,7 @@ struct PlayTab: View {
                 VStack(spacing: 16) {
                     header
                     heroCard
-                    UpdateBanner { open(.updates) }
-                    if state.isReady, filesCardShown { filesCard.transition(.opacity.combined(with: .scale(scale: 0.97))) }
-                    if state.hasCrash { crashCard }
+                    noticeSlot
                     HStack(spacing: 14) {
                         tile("Download", "arrow.down.circle.fill", Features.gameDownload ? "Get the game files from Mojang." : "Not available yet.", .brand, enabled: Features.gameDownload) { open(.download) }
                         tile("Game files", "folder.fill", "Import or check a prepared folder.", .brand) { open(.files) }
@@ -49,13 +49,48 @@ struct PlayTab: View {
         }
     }
 
+    // MARK: one notice at a time
+
+    private enum Notice { case files, crash, update }
+
+    /// What wants attention, most urgent first: the game files, then a crash report, then a newer release.
+    private var notices: [Notice] {
+        var list: [Notice] = []
+        if state.isReady, filesCardShown { list.append(.files) }
+        if state.hasCrash { list.append(.crash) }
+        if updates.hasUpdate { list.append(.update) }
+        return list
+    }
+
+    /// Only the most urgent notice is drawn; a chip under it says how many more wait and shows the next on a tap.
+    @ViewBuilder private var noticeSlot: some View {
+        let list = notices
+        if !list.isEmpty {
+            VStack(spacing: 8) {
+                switch list[noticeShift % list.count] {
+                case .files: filesCard.transition(.opacity.combined(with: .scale(scale: 0.97)))
+                case .crash: crashCard
+                case .update: UpdateBanner { open(.updates) }
+                }
+                if list.count > 1 {
+                    Button { Haptics.select(); withAnimation(Motion.quick) { noticeShift += 1 } } label: {
+                        Text("\(list.count - 1) more notice\(list.count == 2 ? "" : "s")")
+                            .font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 6)
+                            .glassCapsule(interactive: true)
+                    }
+                    .buttonStyle(.press)
+                }
+            }
+        }
+    }
+
     // MARK: pieces
 
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             BrandMark().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 3) {
-                Text("MINECRAFT 26.3  ·  JAVA")
+                Text("MINECRAFT \(GameVersion.minecraft)  ·  JAVA")
                     .font(.caption.weight(.semibold)).tracking(1.4).foregroundStyle(.secondary)
                 Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
             }

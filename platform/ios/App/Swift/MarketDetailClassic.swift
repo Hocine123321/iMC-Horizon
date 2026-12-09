@@ -173,7 +173,7 @@ struct MarketDetailPageClassic: View {
                 if !p.license.isEmpty { Sep(inset: 16); fact("Licence", p.license) }
                 if p.downloads > 0 { Sep(inset: 16); fact("Popularity", "\(p.downloads) downloads") }
                 if let v = c.mversion {
-                    Sep(inset: 16); fact("Version", "\(v.number) for Minecraft 26.3, \(ByteText.string(Int64(clamping: v.file.size)))")
+                    Sep(inset: 16); fact("Version", "\(v.number) for Minecraft \(GameVersion.minecraft), \(ByteText.string(Int64(clamping: v.file.size)))")
                     Sep(inset: 16); fact("File", v.file.name)
                 } else if c.looking {
                     Sep(inset: 16); fact("Version", "Looking up the newest version...")
