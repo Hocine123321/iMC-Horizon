@@ -276,5 +276,28 @@ if "--live" in sys.argv:
     check("live: and nothing was left installed", not os.path.exists(os.path.join(d, "horizon-mods", pr["id"] + ".hmod")))
     shutil.rmtree(d)
 
+# ---- Swift/MarketMeta.swift VersionOrder.isUpdate: when an installed pack is offered a newer version ----
+def _numbers(v):
+    v = v[1:] if v[:1] in ("v", "V") else v
+    parts = v.split(".")
+    return [int(p) for p in parts] if all(re.fullmatch(r"[0-9]+", p) for p in parts) else None
+def is_update(installed, newest):
+    a, b = installed.strip(), newest.strip()
+    if not a or not b or a == b: return False
+    x, y = _numbers(a), _numbers(b)
+    if x is not None and y is not None:
+        for i in range(max(len(x), len(y))):
+            p = x[i] if i < len(x) else 0; q = y[i] if i < len(y) else 0
+            if p != q: return q > p
+        return False
+    return True
+check("update: same version is not an update", not is_update("1.2", "1.2"))
+check("update: a bigger newest is", is_update("1.2", "1.10") and is_update("v1.2", "1.2.1") and is_update("3", "4"))
+check("update: an older newest (rolled-back index) is not", not is_update("2.0", "1.9") and not is_update("v2", "1"))
+check("update: 1.0 and 1.0.0 are the same", not is_update("1.0", "1.0.0") and not is_update("1.0.0", "1.0"))
+check("update: a non-numeric version is offered on a plain mismatch", is_update("2024.05-fix", "2024.06-fix") and is_update("1.2", "1.2-beta"))
+check("update: an empty side is never an update", not is_update("", "1.0") and not is_update("1.0", ""))
+
+
 print("\n%s" % ("all checks passed" if fails == 0 else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

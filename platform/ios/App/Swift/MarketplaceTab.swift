@@ -4,7 +4,7 @@ import UIKit
 // MARK: - Rows
 
 struct MarketRow: Identifiable, Hashable {
-    enum State { case get, installed, unavailable }
+    enum State { case get, installed, update, unavailable }
     enum Payload { case horizon(HZMarketProject), modrinth(HZModrinthProject) }
 
     let id: String
@@ -75,6 +75,72 @@ final class MarketController: ObservableObject {
         }
     }
 
+    /// How the list is ordered. "Default" is Modrinth's own (relevance for a search, downloads for none); the registry's
+    /// tabs only have Most downloaded and Name. Kept in launcher.txt as `market.sort`.
+    enum Sort: String, CaseIterable, Identifiable {
+        case automatic, downloads, newest, updated, follows, name
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .automatic: return "Default"
+            case .downloads: return "Most downloaded"
+            case .newest: return "Newest"
+            case .updated: return "Recently updated"
+            case .follows: return "Most followed"
+            case .name: return "Name (A-Z)"
+            }
+        }
+    }
+    static let modrinthSorts: [Sort] = [.automatic, .downloads, .newest, .updated, .follows]
+    static let localSorts: [Sort] = [.downloads, .name]
+    /// The categories Modrinth lists for resource packs, for its filter menu.
+    static let modrinthCategories = ["vanilla-like", "realistic", "simplistic", "themed", "decoration", "combat", "cursed", "modded", "tweaks", "utility",
+                                     "blocks", "entities", "environment", "equipment", "fonts", "gui", "items", "audio", "locale", "models", "core-shaders",
+                                     "8x-", "16x", "32x", "48x", "64x", "128x", "256x", "512x+"]
+
+    @Published private(set) var sort: Sort = Sort(rawValue: LauncherFile.get("market.sort") ?? "") ?? .automatic
+    @Published private(set) var category: String? = nil
+    @Published private(set) var localCategories: [String] = []
+
+    /// The order in effect on this tab (a sort the tab does not have counts as its first one).
+    var effectiveSort: Sort {
+        let options = tab == .modrinth ? Self.modrinthSorts : Self.localSorts
+        return options.contains(sort) ? sort : options[0]
+    }
+    var sortOptions: [Sort] { tab == .modrinth ? Self.modrinthSorts : Self.localSorts }
+    var categoryOptions: [String] { tab == .modrinth ? Self.modrinthCategories : localCategories }
+
+    func setSort(_ s: Sort) {
+        guard s != sort else { return }
+        sort = s
+        LauncherFile.set("market.sort", s.rawValue)
+        page = 0
+        if tab == .modrinth { searchModrinth(force: true) } else { refilter() }
+    }
+
+    func setCategory(_ c: String?) {
+        guard c != category else { return }
+        category = c
+        page = 0
+        if tab == .modrinth { searchModrinth(force: true) } else { refilter() }
+    }
+
+    static func categoryTitle(_ c: String) -> String {
+        switch c {
+        case "8x-": return "8x or smaller"
+        case "512x+": return "512x or larger"
+        case "core-shaders": return "Core shaders"
+        case "gui": return "GUI"
+        default: return c.replacingOccurrences(of: "-", with: " ").capitalized
+        }
+    }
+    private var modrinthSortName: String? {
+        let s = effectiveSort
+        return s == .automatic || s == .name ? nil : s.rawValue
+    }
+    private var searchKey: String { "\(modrinthSortName ?? "")|\(category ?? "")" }
+    private var modrinthKeyLoaded = ""
+
     /// Modrinth is the front of the page (it only has resource packs, the kind that works best with Horizon); with its switch off,
     /// the registry's resource packs are.
     @Published var tab: Tab = Prefs.shared.useModrinth ? .modrinth : .packs
@@ -89,6 +155,10 @@ final class MarketController: ObservableObject {
     /// The page being shown, from 0. Modrinth's pages are 30 results fetched from its server; the other tabs are cut here.
     @Published private(set) var page = 0
     @Published private(set) var localCount = 0
+    /// Newest version number of each installed Modrinth pack, looked up when the Installed tab opens (not kept between runs).
+    @Published private(set) var modrinthNewest: [String: String] = [:]
+    private var modrinthCheckedAt: Date? = nil
+    @Published private(set) var updatingAll: String? = nil   // "Updating 2 of 5..." while Update all runs
     static let localPageSize = 25
     static let modrinthPageSize = 30
     private(set) var index: HZMarketIndex? = nil
@@ -124,15 +194,67 @@ final class MarketController: ObservableObject {
         tabs = t
         if !t.contains(tab) { tab = t[0] }
         if tab == .modrinth && modrinthHits.isEmpty { searchModrinth(force: false) }
+        if tab == .installed { checkModrinthUpdates() }
         refilter()
     }
 
     func select(_ t: Tab) {
         guard t != tab else { return }
+        if (t == .modrinth) != (tab == .modrinth) { category = nil }   // the two sources name their categories differently
         tab = t
         page = 0
         if t == .modrinth && modrinthHits.isEmpty { searchModrinth(force: false) }
+        if t == .installed { checkModrinthUpdates() }
         refilter()
+    }
+
+    // MARK: updates
+
+    /// How many rows on this tab have a newer version.
+    var updateCount: Int { rows.filter { $0.state == .update }.count }
+
+    /// Asks Modrinth for the newest version of each installed Modrinth pack, one after another, at most every ten
+    /// minutes. A pack whose lookup fails is simply not marked.
+    func checkModrinthUpdates() {
+        guard Prefs.shared.useModrinth else { return }
+        if let at = modrinthCheckedAt, Date().timeIntervalSince(at) < 600 { return }
+        let ids = installer().installed().filter { $0.source == "modrinth" }.map { $0.projectId }
+        guard !ids.isEmpty else { return }
+        modrinthCheckedAt = Date()
+        Task { [weak self] in
+            for id in ids {
+                guard let self else { return }
+                let stub = HZModrinthProject(); stub.projectId = id; stub.slug = id; stub.title = id; stub.summary = ""; stub.author = ""; stub.license = ""
+                let number: String? = await withCheckedContinuation { cont in
+                    self.modrinth.newestVersion(of: stub) { v, _ in
+                        cont.resume(returning: v.map { $0.number.isEmpty ? $0.versionId : $0.number })
+                    }
+                }
+                if let number { self.modrinthNewest[id] = number; self.refilter() }
+            }
+        }
+    }
+
+    /// Installs every pack on this tab that has an update, one after another, with the same checks as the project page.
+    func updateAll() {
+        guard updatingAll == nil else { return }
+        let todo = rows.filter { $0.state == .update }
+        guard !todo.isEmpty else { return }
+        Task { [weak self] in
+            for (n, row) in todo.enumerated() {
+                guard let self else { return }
+                self.updatingAll = "Updating \(n + 1) of \(todo.count)..."
+                let job = MarketDetailController(row: row, index: self.index)
+                job.onAppear()
+                while job.looking { try? await Task.sleep(nanoseconds: 200_000_000) }
+                guard job.canInstall else { continue }
+                job.install()
+                while job.busy { try? await Task.sleep(nanoseconds: 300_000_000) }
+                self.refilter()
+            }
+            self?.updatingAll = nil
+            self?.refilter()
+        }
     }
 
     // MARK: pages
@@ -187,16 +309,20 @@ final class MarketController: ObservableObject {
         guard Prefs.shared.useModrinth else { return }
         let q = trimmedQuery, wantedPage = page
         if loadingModrinth { modrinthPending = true; return }
-        if !force && q == (modrinthQuery ?? "") && wantedPage == modrinthPageLoaded && !modrinthHits.isEmpty { return }
-        loadingModrinth = true; modrinthError = nil; modrinthQuery = q; modrinthPageLoaded = wantedPage; modrinthPending = false
+        let key = searchKey
+        if !force && q == (modrinthQuery ?? "") && wantedPage == modrinthPageLoaded && key == modrinthKeyLoaded && !modrinthHits.isEmpty { return }
+        loadingModrinth = true; modrinthError = nil; modrinthQuery = q; modrinthPageLoaded = wantedPage; modrinthKeyLoaded = key; modrinthPending = false
         refilter()
-        modrinth.searchText(q, offset: UInt(wantedPage * Self.modrinthPageSize)) { [weak self] projects, total, error in
+        modrinth.searchText(q, offset: UInt(wantedPage * Self.modrinthPageSize), sort: modrinthSortName, category: category) { [weak self] projects, total, error in
             Task { @MainActor in
                 guard let self else { return }
                 self.loadingModrinth = false
-                let stale = q != self.trimmedQuery || wantedPage != self.page
+                let stale = q != self.trimmedQuery || wantedPage != self.page || key != self.searchKey
                 if !stale {
                     self.modrinthHits = projects ?? []
+                    // A pack installed before this was kept: its icon and text are here now.
+                    let inst = self.installer()
+                    ModrinthMeta.remember(self.modrinthHits.filter { inst.installedEntry(modrinth: $0.projectId) != nil })
                     self.modrinthTotal = Int(total)
                     self.modrinthError = error
                 }
@@ -241,6 +367,7 @@ final class MarketController: ObservableObject {
         if let have {
             state = .installed
             text = have.version.isEmpty ? "Installed" : "v" + have.version
+            if refusal == nil, let v, VersionOrder.isUpdate(installed: have.version, newest: v.version) { state = .update; text = "Update" }
         } else if refusal == nil {
             state = .get; text = "Get"
         } else {
@@ -254,7 +381,10 @@ final class MarketController: ObservableObject {
         let have = inst.installedEntry(modrinth: p.projectId)
         var state = MarketRow.State.get
         var text = "Get"
-        if let have { state = .installed; text = have.version.isEmpty ? "Installed" : "v" + have.version }
+        if let have {
+            state = .installed; text = have.version.isEmpty ? "Installed" : "v" + have.version
+            if let newest = modrinthNewest[p.projectId], VersionOrder.isUpdate(installed: have.version, newest: newest) { state = .update; text = "Update" }
+        }
         return MarketRow(id: "m:" + p.projectId, title: p.title, kind: "resourcepack", source: "Modrinth", summary: p.summary,
                          state: state, stateText: text, iconURL: iconURL(modrinth: p.iconURL), payload: .modrinth(p))
     }
@@ -267,6 +397,7 @@ final class MarketController: ObservableObject {
             out = modrinthHits.map { row($0, inst) }
         } else {
             var list: [HZMarketProject] = []
+            var seen = Set<String>()
             for p in index?.projects ?? [] {
                 switch tab {
                 case .installed: if inst.installedEntry(project: p.projectId) == nil { continue }
@@ -276,6 +407,8 @@ final class MarketController: ObservableObject {
                 case .all: if !HZPrefs.isKindVisible(p.kind) { continue }
                 case .modrinth: continue
                 }
+                seen.formUnion(p.categories)
+                if let cat = category, !p.categories.contains(cat) { continue }
                 if !q.isEmpty {
                     let hay = ([p.name, p.summary, p.projectId, p.categories.joined(separator: " "), p.authors.joined(separator: " ")]
                         .joined(separator: " ")).lowercased()
@@ -283,20 +416,30 @@ final class MarketController: ObservableObject {
                 }
                 list.append(p)
             }
+            let byName = effectiveSort == .name
             list.sort { a, b in
-                if a.downloads != b.downloads { return a.downloads > b.downloads }
+                if !byName && a.downloads != b.downloads { return a.downloads > b.downloads }
                 return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
+            let cats = seen.sorted()
+            if cats != localCategories { localCategories = cats }
+            if let cat = category, !cats.contains(cat) { category = nil }   // this tab has none of it: show everything
             out = list.map { row($0, inst) }
             // The Installed tab also lists Modrinth packs the app put on the phone.
             if tab == .installed {
+                let kept = ModrinthMeta.all()   // icon, summary and author kept when the pack was installed or seen
                 for e in inst.installed() where e.source == "modrinth" {
                     if !q.isEmpty && !e.title.lowercased().contains(q) { continue }
+                    let meta = kept[e.projectId] ?? ModrinthMeta.Entry()
                     let mp = HZModrinthProject()
                     mp.projectId = e.projectId; mp.title = e.title; mp.slug = e.projectId
-                    mp.summary = ""; mp.author = ""; mp.license = ""
-                    out.append(MarketRow(id: "m:" + e.projectId, title: e.title, kind: "resourcepack", source: "Modrinth", summary: "",
-                                         state: .installed, stateText: e.version.isEmpty ? "Installed" : "v" + e.version, iconURL: nil, payload: .modrinth(mp)))
+                    mp.summary = meta.summary; mp.author = meta.author; mp.license = meta.license
+                    mp.iconURL = meta.icon.isEmpty ? nil : meta.icon
+                    let newer = modrinthNewest[e.projectId].map { VersionOrder.isUpdate(installed: e.version, newest: $0) } ?? false
+                    out.append(MarketRow(id: "m:" + e.projectId, title: e.title, kind: "resourcepack", source: "Modrinth", summary: meta.summary,
+                                         state: newer ? .update : .installed,
+                                         stateText: newer ? "Update" : (e.version.isEmpty ? "Installed" : "v" + e.version),
+                                         iconURL: ModrinthMeta.iconURL(meta), payload: .modrinth(mp)))
                 }
             }
         }
@@ -338,6 +481,7 @@ struct MarketplaceTab: View {
     @StateObject private var c = MarketController()
     @ObservedObject private var prefs = Prefs.shared
     @Environment(\.brand) private var brand
+    @State private var confirmUpdateAll = false
 
     private var signature: String { "\(prefs.useModrinth)\(prefs.showMods)\(prefs.showShaders)\(prefs.showOtherKinds)" }
 
@@ -348,6 +492,8 @@ struct MarketplaceTab: View {
                 GlassStack(spacing: 14) {
                     LazyVStack(spacing: 12) {
                         chips.id("top")
+                        if c.tab == .installed && (c.updateCount > 0 || c.updatingAll != nil) { updateBar }
+                        filterBar
                         if c.pageCount > 1 { PagerBar(page: c.page, pages: c.pageCount, goTo: { c.goTo($0) }) }
                         ForEach(c.rows) { row in
                             NavigationLink(value: row) { MarketRowView(row: row, compact: prefs.compactLists) }
@@ -380,9 +526,54 @@ struct MarketplaceTab: View {
             }
             .navigationDestination(for: MarketRow.self) { MarketDetailPage(row: $0, index: c.index) }
         }
+        .alert("Update \(c.updateCount) pack\(c.updateCount == 1 ? "" : "s")?", isPresented: $confirmUpdateAll) {
+            Button("Update") { c.updateAll() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Each pack is downloaded and checked the same way as when you install it from its page. The old version is replaced.") }
         .onChange(of: c.query) { _ in c.queryChanged() }
         .onChange(of: signature) { _ in c.rebuildTabs() }
         .onAppear { c.refilter() }
+    }
+
+    /// Sort and category, two menus under the chips.
+    private var filterBar: some View {
+        HStack(spacing: 10) {
+            Menu {
+                Picker("Sort", selection: Binding(get: { c.effectiveSort }, set: { c.setSort($0) })) {
+                    ForEach(c.sortOptions) { Text($0.title).tag($0) }
+                }
+            } label: { menuLabel("arrow.up.arrow.down", c.effectiveSort.title, on: false) }
+            if !c.categoryOptions.isEmpty {
+                Menu {
+                    Button("Any category") { c.setCategory(nil) }
+                    ForEach(c.categoryOptions, id: \.self) { cat in Button(MarketController.categoryTitle(cat)) { c.setCategory(cat) } }
+                } label: { menuLabel("tag", c.category.map { MarketController.categoryTitle($0) } ?? "Category", on: c.category != nil) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    private func menuLabel(_ symbol: String, _ text: String, on: Bool) -> some View {
+        Label(text, systemImage: symbol).font(.footnote.weight(.semibold)).lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .glassCapsule(tint: on ? brand.opacity(0.45) : nil, interactive: true)
+    }
+
+    /// "3 updates" and one button for all of them, over the Installed list.
+    private var updateBar: some View {
+        HStack(spacing: 12) {
+            Text(c.updatingAll ?? "\(c.updateCount) update\(c.updateCount == 1 ? "" : "s") available").font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            if c.updatingAll != nil { ProgressView() } else {
+                Button { Haptics.tap(); confirmUpdateAll = true } label: {
+                    Text("Update all").font(.subheadline.weight(.bold)).padding(.horizontal, 14).padding(.vertical, 7)
+                }
+                .primaryAction().tint(brand)
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 22, tint: brand.opacity(0.14))
     }
 
     private var chips: some View {
@@ -510,6 +701,10 @@ struct MarketRowView: View {
             Text(row.stateText).font(.footnote.weight(.semibold)).foregroundStyle(brand)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(Capsule().fill(brand.opacity(0.18)))
+        case .update:
+            Text(row.stateText).font(.footnote.weight(.bold)).foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Capsule().fill(brand))
         case .unavailable:
             Text(row.stateText).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.vertical, 7)

@@ -52,6 +52,7 @@ final class MarketDetailController: ObservableObject {
 
     func onAppear() {
         guard let mp = mproject else { return }
+        if installedVersion != nil { ModrinthMeta.remember([mp]) }   // an empty stub changes nothing
         if longDescription == nil && !loadingDescription {
             loadingDescription = true
             HZModrinthClient().details(of: mp) { [weak self] body, gallery, err in
@@ -175,7 +176,10 @@ final class MarketDetailController: ObservableObject {
                     DispatchQueue.main.async {
                         self.fetcher = nil; self.busy = false
                         self.readInstalled()
-                        if let problem { self.fail(problem) } else { self.status = nil; Haptics.success() }
+                        if let problem { self.fail(problem) } else {
+                            self.status = nil; Haptics.success()
+                            if let mp = self.mproject { ModrinthMeta.remember([mp]) }
+                        }
                     }
                 }
             }
@@ -191,7 +195,7 @@ final class MarketDetailController: ObservableObject {
         let inst = installer()
         var problem: String?
         if let p = project { problem = inst.removeProject(p.projectId) }
-        else if let mp = mproject { problem = inst.removeModrinth(mp.projectId) }
+        else if let mp = mproject { problem = inst.removeModrinth(mp.projectId); if problem == nil { ModrinthMeta.forget(mp.projectId) } }
         readInstalled()
         if let problem { fail(problem) } else { status = nil }
     }

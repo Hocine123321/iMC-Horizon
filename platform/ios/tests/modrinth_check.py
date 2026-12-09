@@ -42,9 +42,13 @@ def parse_gallery(obj):
         if len(out) >= 40: break
     return [i for i in out if i.get("featured") is True] + [i for i in out if i.get("featured") is not True]
 def encode(s): return urllib.parse.quote(s, safe="-_.~")
-def search_url(text, game, offset, limit):
-    facets = '[["project_type:resourcepack"],["versions:%s"]]' % game
-    u = "%s/search?facets=%s&index=%s&offset=%d&limit=%d" % (API, encode(facets), "relevance" if text else "downloads", offset, max(1, min(limit, 50)))
+SORTS = ("relevance", "downloads", "follows", "newest", "updated")
+def category_name(s): return isinstance(s, str) and 0 < len(s) <= 32 and re.fullmatch(r"[a-z0-9+-]+", s) is not None
+def search_url(text, game, offset, limit, sort=None, category=None):
+    extra = ',["categories:%s"]' % category if category_name(category) else ""
+    facets = '[["project_type:resourcepack"],["versions:%s"]%s]' % (game, extra)
+    index = sort if sort in SORTS else ("relevance" if text else "downloads")
+    u = "%s/search?facets=%s&index=%s&offset=%d&limit=%d" % (API, encode(facets), index, offset, max(1, min(limit, 50)))
     return u + ("&query=" + encode(text) if text else "")
 def refusal(f):
     if not cdn_url(f["url"]): return "host"
@@ -142,6 +146,10 @@ check("project id: 8 letters or digits", is_pid("50dA9Sha") and not is_pid("shor
 check("search url asks for resource packs of 26.3 only", "project_type%3Aresourcepack" in search_url("", "26.3", 0, 30) and "versions%3A26.3" in search_url("", "26.3", 0, 30))
 check("search url: no text sorts by downloads", "index=downloads" in search_url("", "26.3", 0, 30) and "query=" not in search_url("", "26.3", 0, 30))
 check("search url: text sorts by relevance and is encoded", "index=relevance" in search_url("fresh & new", "26.3", 0, 30) and "query=fresh%20%26%20new" in search_url("fresh & new", "26.3", 0, 30))
+check("search url: a chosen sort wins over the default", "index=newest" in search_url("", "26.3", 0, 30, "newest") and "index=downloads" in search_url("fresh", "26.3", 0, 30, "downloads"))
+check("search url: an unknown sort is the default", "index=downloads" in search_url("", "26.3", 0, 30, "random") and "index=relevance" in search_url("x", "26.3", 0, 30, "'; drop"))
+check("search url: a category is one more facet", encode('["categories:realistic"]') in search_url("", "26.3", 0, 30, None, "realistic") and "categories" not in search_url("", "26.3", 0, 30))
+check("search url: a category that is not plain is dropped", "categories" not in search_url("", "26.3", 0, 30, None, 'x"],["y') and "categories" not in search_url("", "26.3", 0, 30, None, "Realistic") and category_name("128x") and category_name("512x+"))
 check("search url: limit is clamped to 50", "limit=50" in search_url("", "26.3", 0, 500) and "limit=1&" in search_url("", "26.3", 0, 0) + "&")
 check("search: only resource packs with a valid id", len(parse_search({"hits": [{"project_type": "resourcepack", "project_id": "50dA9Sha"}, {"project_type": "mod", "project_id": "50dA9Sha"}, {"project_type": "resourcepack", "project_id": "bad"}, "x"]})) == 1)
 

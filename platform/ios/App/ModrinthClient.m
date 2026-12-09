@@ -106,10 +106,28 @@ static NSArray *List(id d, NSString *k) {
     return [s stringByAddingPercentEncodingWithAllowedCharacters:ok] ?: @"";
 }
 
++ (BOOL)isSortName:(NSString *)s {
+    return [@[@"relevance", @"downloads", @"follows", @"newest", @"updated"] containsObject:s ?: @""];
+}
+
++ (BOOL)isCategoryName:(NSString *)s {
+    if (s.length == 0 || s.length > 32) return NO;
+    for (NSUInteger i = 0; i < s.length; i++) {
+        unichar c = [s characterAtIndex:i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '+')) return NO;
+    }
+    return YES;
+}
+
 + (NSString *)searchURLForText:(NSString *)text game:(NSString *)game offset:(NSUInteger)offset limit:(NSUInteger)limit {
-    // facets is an AND of ORs: the kind, and the Minecraft version.
-    NSString *facets = [NSString stringWithFormat:@"[[\"project_type:resourcepack\"],[\"versions:%@\"]]", game];
-    NSString *index = text.length ? @"relevance" : @"downloads";
+    return [self searchURLForText:text game:game offset:offset limit:limit sort:nil category:nil];
+}
+
++ (NSString *)searchURLForText:(NSString *)text game:(NSString *)game offset:(NSUInteger)offset limit:(NSUInteger)limit sort:(NSString *)sort category:(NSString *)category {
+    // facets is an AND of ORs: the kind, the Minecraft version, and (when asked for) one category.
+    NSString *extra = [self isCategoryName:category] ? [NSString stringWithFormat:@",[\"categories:%@\"]", category] : @"";
+    NSString *facets = [NSString stringWithFormat:@"[[\"project_type:resourcepack\"],[\"versions:%@\"]%@]", game, extra];
+    NSString *index = [self isSortName:sort] ? sort : (text.length ? @"relevance" : @"downloads");
     NSMutableString *u = [NSMutableString stringWithFormat:@"%@/search?facets=%@&index=%@&offset=%lu&limit=%lu", kAPI, [self encode:facets], index, (unsigned long)offset, (unsigned long)MAX(1, MIN(limit, 50))];
     if (text.length) [u appendFormat:@"&query=%@", [self encode:text]];
     return u;
@@ -230,7 +248,11 @@ static NSArray *List(id d, NSString *k) {
 }
 
 - (void)searchText:(NSString *)text offset:(NSUInteger)offset completion:(void (^)(NSArray<HZModrinthProject *> *_Nullable, NSUInteger, NSString *_Nullable))done {
-    [self get:[HZModrinthClient searchURLForText:text game:@"26.3" offset:offset limit:30] completion:^(NSData *d, NSString *err) {
+    [self searchText:text offset:offset sort:nil category:nil completion:done];
+}
+
+- (void)searchText:(NSString *)text offset:(NSUInteger)offset sort:(NSString *)sort category:(NSString *)category completion:(void (^)(NSArray<HZModrinthProject *> *_Nullable, NSUInteger, NSString *_Nullable))done {
+    [self get:[HZModrinthClient searchURLForText:text game:@"26.3" offset:offset limit:30 sort:sort category:category] completion:^(NSData *d, NSString *err) {
         if (!d) { done(nil, 0, err); return; }
         NSString *perr = nil; NSUInteger total = 0;
         NSArray *p = [HZModrinthClient parseSearch:d total:&total error:&perr];

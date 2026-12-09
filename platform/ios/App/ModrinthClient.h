@@ -48,6 +48,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The search address for resource packs for `game`, most downloaded first (or by `text`).
 + (NSString *)searchURLForText:(NSString *)text game:(NSString *)game offset:(NSUInteger)offset limit:(NSUInteger)limit;
+// The same with a sort ("relevance", "downloads", "follows", "newest", "updated"; anything else, or nil, is the default above:
+// relevance for a text, downloads for none) and one category facet (lowercase letters, digits and "-" only; anything else is dropped).
++ (NSString *)searchURLForText:(NSString *)text game:(NSString *)game offset:(NSUInteger)offset limit:(NSUInteger)limit sort:(nullable NSString *)sort category:(nullable NSString *)category;
++ (BOOL)isSortName:(NSString *)s;
++ (BOOL)isCategoryName:(NSString *)s;
 + (NSString *)versionsURLForProject:(NSString *)projectId;
 
 // Parses a search answer. Hits that fail a rule are dropped, never fatal. Returns nil with `error` when
@@ -60,6 +65,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // ---- Network (main queue callbacks) ----
 - (void)searchText:(NSString *)text offset:(NSUInteger)offset completion:(void (^)(NSArray<HZModrinthProject *> *_Nullable projects, NSUInteger total, NSString *_Nullable error))done;
+- (void)searchText:(NSString *)text offset:(NSUInteger)offset sort:(nullable NSString *)sort category:(nullable NSString *)category completion:(void (^)(NSArray<HZModrinthProject *> *_Nullable projects, NSUInteger total, NSString *_Nullable error))done
+    NS_SWIFT_NAME(searchText(_:offset:sort:category:completion:));
 // The project's long description (Markdown, as the author wrote it), for the project page. The search reply only carries
 // the one-line summary. Capped at 60,000 characters.
 - (void)bodyOfProject:(HZModrinthProject *)project completion:(void (^)(NSString *_Nullable body, NSString *_Nullable error))done
