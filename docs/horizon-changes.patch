@@ -8762,7 +8762,7 @@ index 864dad11..5f9e2bf9 100644
          Page::SplitProfiles => "horizon.pages.split_profiles.tooltip",
          Page::ShaderPacks => "horizon.pages.shader_packs.tooltip",
 diff --git a/horizon/crates/horizon-client-render/src/settings.rs b/horizon/crates/horizon-client-render/src/settings.rs
-index bdd72922..852764c4 100644
+index bdd72922..3c047d54 100644
 --- a/horizon/crates/horizon-client-render/src/settings.rs
 +++ b/horizon/crates/horizon-client-render/src/settings.rs
 @@ -210,6 +210,16 @@ pub struct Settings {
@@ -8794,7 +8794,44 @@ index bdd72922..852764c4 100644
              mods: Default::default(),
              shader_packs: Vec::new(),
              shader_options: None,
-@@ -373,6 +388,41 @@ impl Settings {
+@@ -348,6 +363,36 @@ impl Settings {
+         let dir = path.parent();
+         horizon_hooks::settings::engine::load(&mut |file| fs::read_to_string(dir?.join(file)).ok());
+     }
++    /// iMC (iOS, Play without closing the app): reads the files the launcher writes again, at Play. The engine starts with
++    /// the app and loaded its settings then; the launcher on top changes `horizon-imc.txt`, the touch layout and the
++    /// controller file while the engine waits, and without this the game kept the values from the app's start (and its
++    /// next save wrote them back over the launcher's). Same reads as `load`, only these files; nothing else is touched.
++    pub fn reload_launcher_files(&mut self, path: &Path) {
++        let Some(dir) = path.parent() else { return };
++        self.controller = crate::gamepad::PadSettings::load(dir);
++        self.imc = fs::read_to_string(dir.join(horizon_client_input::imc_settings::FILE))
++            .ok()
++            .map(|text| horizon_client_input::imc_settings::ImcSettings::parse(&text))
++            .unwrap_or_default();
++        self.touch_layout = fs::read_to_string(dir.join(horizon_client_input::touch_layout::FILE))
++            .ok()
++            .map(|text| horizon_client_input::touch_layout::ControlLayout::parse(&text))
++            .unwrap_or_default();
++        self.touch_calibration =
++            fs::read_to_string(dir.join(horizon_client_input::touch_calibration::FILE))
++                .ok()
++                .map(|text| horizon_client_input::touch_calibration::Calibration::parse(&text))
++                .unwrap_or_default();
++        self.touch_extras = fs::read_to_string(dir.join(horizon_client_input::touch_extras::FILE))
++            .ok()
++            .map(|text| horizon_client_input::touch_extras::Extras::parse(&text))
++            .unwrap_or_default();
++        self.touch_presets =
++            fs::read_to_string(dir.join(horizon_client_input::touch_editor_tools::FILE))
++                .ok()
++                .map(|text| horizon_client_input::touch_editor_tools::Presets::parse(&text))
++                .unwrap_or_default();
++    }
+     pub fn load(path: &Path) -> Self {
+         let mut horizon = path
+             .parent()
+@@ -373,6 +418,41 @@ impl Settings {
              .and_then(|dir| fs::read_to_string(dir.join(crate::extras::FILE)).ok())
              .unwrap_or_default();
          let mut extras = crate::extras::Extras::parse(&extras_text);
@@ -8836,7 +8873,7 @@ index bdd72922..852764c4 100644
          // The settings stores of the crates above the engine: their lines of this file, or of
          // their own (docs/layers.md, "Platform registries").
          horizon_hooks::settings::engine::load(&mut |file| match path.parent() {
-@@ -393,6 +443,11 @@ impl Settings {
+@@ -393,6 +473,11 @@ impl Settings {
                      horizon,
                      controller,
                      extras,
@@ -8848,7 +8885,7 @@ index bdd72922..852764c4 100644
                      mods,
                      ..Self::parse(&text)
                  }
-@@ -401,6 +456,11 @@ impl Settings {
+@@ -401,6 +486,11 @@ impl Settings {
                  horizon,
                  controller,
                  extras,
@@ -8860,7 +8897,7 @@ index bdd72922..852764c4 100644
                  mods,
                  ..Self::default()
              },
-@@ -521,6 +581,11 @@ impl Settings {
+@@ -521,6 +611,11 @@ impl Settings {
              fullbright_held: false,
              controller: Default::default(),
              extras: Default::default(),
@@ -8872,7 +8909,7 @@ index bdd72922..852764c4 100644
              mods: Default::default(),
              shader_packs: Vec::new(),
              shader_options: None,
-@@ -686,6 +751,11 @@ impl Settings {
+@@ -686,6 +781,11 @@ impl Settings {
              horizon: self.horizon.clone(),
              controller: self.controller.clone(),
              extras: self.extras.clone(),
@@ -8884,7 +8921,7 @@ index bdd72922..852764c4 100644
              mods: self.mods.clone(),
              video_modes: self.video_modes.clone(),
              ..Self::from_file(file)
-@@ -709,6 +779,27 @@ impl Settings {
+@@ -709,6 +809,27 @@ impl Settings {
              let mut extras = self.extras.clone();
              extras.emote_key = self.keys.get("key.emote").to_owned();
              extras.save(dir);
@@ -9864,7 +9901,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/loading_screen.rs b/horizon/crates/horizon-client/src/game/loading_screen.rs
-index 9bea8eaa..f4689fc2 100644
+index 9bea8eaa..156b2943 100644
 --- a/horizon/crates/horizon-client/src/game/loading_screen.rs
 +++ b/horizon/crates/horizon-client/src/game/loading_screen.rs
 @@ -105,9 +105,14 @@ impl Loading {
@@ -9959,7 +9996,7 @@ index 9bea8eaa..f4689fc2 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -296,9 +331,17 @@ impl Loading {
+@@ -296,9 +331,21 @@ impl Loading {
              );
          }
      }
@@ -9975,10 +10012,14 @@ index 9bea8eaa..f4689fc2 100644
          let mut options = self.options.take().ok_or("loading already finished")?;
 +        // iMC (iOS): the account the launcher wrote at Play (a no-op unless the hold was armed).
 +        options.apply_late_session();
++        // iMC (iOS): the launcher's settings files, as they are now (a no-op unless the hold was armed).
++        if horizon_client_input::ios_hold::armed() {
++            self.settings.reload_launcher_files(&Game::options_path());
++        }
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -310,6 +353,7 @@ impl Loading {
+@@ -310,6 +357,7 @@ impl Loading {
              renderer.release_surface();
          }
          let renderer_at = Instant::now();
@@ -9986,7 +10027,7 @@ index 9bea8eaa..f4689fc2 100644
          let renderer = startup::time("renderer.world", || {
              build_renderer(
                  window.clone(),
-@@ -337,7 +381,40 @@ impl Loading {
+@@ -337,7 +385,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -10027,7 +10068,7 @@ index 9bea8eaa..f4689fc2 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&options.resources)
-@@ -347,10 +424,20 @@ impl Loading {
+@@ -347,10 +428,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -10050,7 +10091,7 @@ index 9bea8eaa..f4689fc2 100644
              res,
              loaded.pack,
              gui,
-@@ -363,12 +450,34 @@ impl Loading {
+@@ -363,12 +454,34 @@ impl Loading {
              Some(self.settings.clone()),
              loaded.game_cpu,
              loaded.entity_models,
@@ -10088,7 +10129,7 @@ index 9bea8eaa..f4689fc2 100644
          game.window = Some(window);
          game.renderer = Some(renderer);
          game.world_renderer_ready = true;
-@@ -389,27 +498,156 @@ impl Loading {
+@@ -389,27 +502,159 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -10158,7 +10199,7 @@ index 9bea8eaa..f4689fc2 100644
 +    /// `Loading` exactly as a first start does. Never entered unless the shell allowed it (`ios_hold`), so every
 +    /// other build and run only ever has the two states above (docs/IN_PROCESS_PLAY_DESIGN.md).
 +    Idle,
-+}
+ }
 +
 +/// What a new `Loading` needs, kept from the first start of an armed (in-process) run, so Quit Game can come back
 +/// here and the next Play can start over. The main thread owns it (winit's loop), hence a thread-local.
@@ -10206,7 +10247,10 @@ index 9bea8eaa..f4689fc2 100644
 +        return;
 +    };
 +    log::info!("Horizon: Play after Idle, loading again");
-+    match loading_app(r.options, r.settings, r.vanilla_root, None, r.started) {
++    // iMC (iOS): the settings as the files hold them now. `r.settings` is the app's start; the game session that just ended
++    // saved its own changes, and the launcher may have changed more, so a Play after Quit Game started from stale values.
++    let settings = Settings::load(&Game::options_path());
++    match loading_app(r.options, settings, r.vanilla_root, None, r.started) {
 +        Ok(mut fresh) => {
 +            if let App::Loading(loading) = &mut fresh {
 +                loading.resumed(event_loop);
@@ -10218,7 +10262,7 @@ index 9bea8eaa..f4689fc2 100644
 +            event_loop.exit();
 +        }
 +    }
- }
++}
 +
  impl ApplicationHandler for App {
      fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -10246,7 +10290,7 @@ index 9bea8eaa..f4689fc2 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -423,11 +661,31 @@ impl ApplicationHandler for App {
+@@ -423,11 +668,31 @@ impl ApplicationHandler for App {
              Ready(Box<split::Split<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -10279,7 +10323,7 @@ index 9bea8eaa..f4689fc2 100644
              }
              App::Loading(loading) => {
                  loading.about_to_wait(event_loop);
-@@ -435,22 +693,28 @@ impl ApplicationHandler for App {
+@@ -435,22 +700,28 @@ impl ApplicationHandler for App {
                      event_loop.exit();
                      return;
                  }
@@ -13009,24 +13053,31 @@ index 00000000..ad70365a
 +}
 diff --git a/horizon/crates/horizon-client/src/game/touch_guide.rs b/horizon/crates/horizon-client/src/game/touch_guide.rs
 new file mode 100644
-index 00000000..6aa8c824
+index 00000000..18491365
 --- /dev/null
 +++ b/horizon/crates/horizon-client/src/game/touch_guide.rs
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,170 @@
 +//! iMC (iOS): the Guide button on the title screen, and the card it opens.
 +//!
 +//! The phone settings live in three places a new player has no way to guess (the iMC page of Video Settings, the
-+//! Touch Controls page, the Cursor button), so the title screen's bottom left carries a "Guide" button. A tap opens
++//! Touch Controls page, the Cursor button), so the title screen's bottom left carries a "Guide" button, drawn with
++//! the game's own button sprites (not the translucent touch-control style) so it reads as part of the menu. A tap opens
 +//! one card that says where each thing is and where to start; a tap anywhere closes it. While the card is open it
 +//! takes every finger, so nothing behind it hears of the taps. Plain text, no settings read or written.
 +use super::Game;
 +use super::Screen;
++use std::cell::Cell;
 +use horizon_client::hud::HudBatch;
 +use horizon_client_input::touch::FingerId;
 +use winit::event::TouchPhase;
 +
-+/// The button as `[x, y, w, h]`, fractions of the screen: bottom left, above the version line.
-+const BUTTON: [f32; 4] = [0.03, 0.80, 0.14, 0.10];
++/// The button's size in GUI units: a vanilla button is 20 tall; 60 wide holds "Guide".
++const BUTTON_SIZE: (f32, f32) = (60.0, 20.0);
++
++/// The button as `[x, y, w, h]` in GUI units on a screen of `gui`: bottom left, above the version line.
++fn button_rect(gui: (f32, f32)) -> [f32; 4] {
++    [4.0, gui.1 - 10.0 - 4.0 - BUTTON_SIZE.1, BUTTON_SIZE.0, BUTTON_SIZE.1]
++}
 +/// The card's heading and lines, short enough for a phone's narrowest GUI width.
 +const HEADING: &str = "Getting started on iPhone";
 +const LINES: [&str; 10] = [
@@ -13048,6 +13099,9 @@ index 00000000..6aa8c824
 +pub(super) struct Guide {
 +    open: bool,
 +    finger: Option<FingerId>,
++    /// Where the button was last drawn, as fractions of the screen: fingers arrive in pixels and the button is
++    /// drawn in GUI units, so the draw leaves the shared fractions here for the hit test. Zero until drawn.
++    rect: Cell<[f32; 4]>,
 +}
 +
 +/// `[x, y, w, h]` fractions on a screen of `size`, in pixels.
@@ -13092,7 +13146,7 @@ index 00000000..6aa8c824
 +            }
 +            return true;
 +        }
-+        let on = inside(scaled(BUTTON, size), at);
++        let on = inside(scaled(self.touch.guide.rect.get(), size), at);
 +        match phase {
 +            TouchPhase::Started if on && self.touch.guide.finger.is_none() => {
 +                self.touch.guide.finger = Some(id);
@@ -13119,9 +13173,15 @@ index 00000000..6aa8c824
 +        let atlas = &self.gui.atlas;
 +        let (w, h) = (batch.width, batch.height);
 +        if !self.touch.guide.open {
-+            let [x, y, bw, bh] = scaled(BUTTON, (w, h));
-+            let down = self.touch.guide.finger.is_some();
-+            batch.fill(atlas, x, y, bw, bh, if down { 0xA0FF_FFFF } else { 0x7000_0000 });
++            let [x, y, bw, bh] = button_rect((w, h));
++            self.touch.guide.rect.set([x / w, y / h, bw / w, bh / h]);
++            // A finger on it is the hover state; the vanilla sprite does the rest.
++            let sprite = if self.touch.guide.finger.is_some() {
++                "gui/sprites/widget/button_highlighted"
++            } else {
++                "gui/sprites/widget/button"
++            };
++            horizon_client::ui::blit_sprite(batch, atlas, sprite, x, y, bw, bh, u32::MAX);
 +            let tw = HudBatch::text_width(atlas, "Guide");
 +            batch.text(atlas, "Guide", x + (bw - tw) / 2.0, y + (bh - 8.0) / 2.0, 0xFFFF_FFFF, true);
 +            return;
@@ -13151,10 +13211,11 @@ index 00000000..6aa8c824
 +    use super::*;
 +
 +    #[test]
-+    fn the_button_is_at_the_bottom_left_and_clear_of_the_screen_edges() {
-+        let [x, y, w, h] = scaled(BUTTON, (800.0, 400.0));
-+        assert!(x > 0.0 && y > 200.0, "left side, lower half");
-+        assert!(x + w < 400.0 && y + h < 400.0);
++    fn the_button_is_a_vanilla_sized_one_at_the_bottom_left_and_clear_of_the_screen_edges() {
++        let [x, y, w, h] = button_rect((320.0, 180.0));
++        assert_eq!((w, h), (60.0, 20.0), "a vanilla button is 20 tall");
++        assert!(x > 0.0 && y > 90.0, "left side, lower half");
++        assert!(x + w < 160.0 && y + h < 180.0 - 10.0, "clear of the version line");
 +        assert!(inside([x, y, w, h], (x + 1.0, y + 1.0)));
 +        assert!(!inside([x, y, w, h], (x + w + 1.0, y)));
 +    }
