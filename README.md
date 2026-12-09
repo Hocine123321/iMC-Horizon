@@ -51,7 +51,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 ## Install
 
 1. Open [Releases](https://github.com/Hocine123321/iMC-Horizon/releases) and download the newest `iMC-Horizon-v3.N.ipa`.
-   Each app push to `main` publishes one. Versions run v3.0, v3.1, v3.2 and so on, counted up by the workflow (the app's
+   The iOS app workflow publishes one when a push to `main` touches its paths and the stack check passes. Versions run v3.0, v3.1, v3.2 and so on, counted up by the workflow (the app's
    version is 3.N.0). Older v1 to v67 tags are from the earlier numbering. The app's **Updates** page shows when a newer one is out, with what's new.
 2. Sign and install it with a sideloading tool such as AltStore, SideStore or Sideloadly (the IPA is unsigned).
 3. Bring your own prepared Java Edition game files for now (see [`docs/PC_PREPARATION_GUIDE.md`](docs/PC_PREPARATION_GUIDE.md)),
@@ -71,7 +71,10 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Downloading and preparing game files on the phone (no pc) (M8) | Download is written but **greyed out** in the launcher: preparing the files on the phone is not possible yet. Import a folder prepared on a computer. |
 | Microsoft account sign-in (M9) | Built |
 | Performance and iOS polish (M15, M25) | near complete |
+| Controllers | Built. A paired Xbox, PlayStation or Switch controller is read with GameController (`ControllerBridge.m`) and played through the engine's pad. Settings are on the Controls tab. |
+| Game files check | Built. The prepared folder is checked against its manifest (`GameFilesVerifier.swift`). A start that never reaches "game started" is counted in `start-trouble.txt` and Play suggests verifying. |
 | Horizon mods compat | not at the moment |
+
 ## Repository layout
 
 | Path | What it is |
@@ -88,7 +91,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 Every push to `main` that touches the paths in [`.github/workflows/ios-app.yml`](.github/workflows/ios-app.yml) runs the **iOS app**
 workflow on a macOS 26 runner (Xcode 26; **do not** build with the iOS 27 SDK yet, see iPhone Duo in the Status table): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
 with XcodeGen, builds an unsigned `Horizon.app`, checks the startup stack budget, and publishes the IPA under Releases as
-*iMC Horizon v3.N* (a prerelease) with a "What's new" list of the commits since the last one. The workflow keeps the newest 15 releases. It is the source of truth for whether the app builds.
+*iMC Horizon v3.N* (a prerelease) with a "What's new" list of the commits since the last one. The workflow keeps v3.0 (the only iOS 27 SDK build) and the newest 15 other `v3.N` releases. It is the source of truth for whether the app builds.
 
 On a Mac, the script matches that Rust step (locked release build, device and simulator) and copies each library where `project.yml` looks:
 
@@ -128,7 +131,7 @@ The version stream is 3.x from here on: the workflow reads the highest published
 
 ## Credits and licence
 
-Built on [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and the Horizon contributors (Note: as of 2026-12-07 horizon github repo is removed).
+Built on [Horizon](https://playhorizon.dev) by Ludovic Marie and the Horizon contributors (Note: as of 2026-12-07 horizon github repo is removed).
 This port is released under the [MIT licence](LICENSE). `horizon/` keeps its own [MIT licence](horizon/LICENSE) and
 [third-party notices](horizon/THIRD_PARTY_NOTICES.md). Horizon's website has since described the upstream project as LGPL;
 that is not the licence of the files imported here.

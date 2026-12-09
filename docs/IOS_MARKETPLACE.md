@@ -102,9 +102,7 @@ reads kinds in kebab-case (`"resource-pack"`), so it would have dropped that ent
 
 ## Not done
 
-- **Signed projects are refused** (2 of 25 today, e.g. `flesh_to_leather`): the minisign check (Ed25519 + BLAKE2b) is not
-  written. A dependency needs your approval; the alternative is a few hundred lines of crypto. Install must keep refusing
-  until it exists, never skip it.
+- **Signatures.** `MarketInstaller` refuses a project when `key` or `signature` is set, because the minisign check is not written. The live catalogue at `dl.playhorizon.dev` has neither field. `schema1FromMirror` (`MarketIndex.m`) does not copy them even if they appear, and the install record is always written with verdict `Unsigned`. So a signed project from that catalogue installs as unsigned. The old "2 of 25, including `flesh_to_leather`" count was the GitHub Pages index; `flesh_to_leather` is on the mirror with no key.
 - **The deep content check.** The desktop runs `index::inspect` after the hash (a mod's manifest against the index, a
   shader pack's own checks, a resource pack's `pack.mcmeta`). The phone checks the ZIP container only. The game checks
   content when it reads it and shows a red reason on a mod it cannot load, so a bad file cannot run silently, but a file

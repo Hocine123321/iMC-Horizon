@@ -79,6 +79,8 @@ Rust exports (in `horizon/platform/ios-bridge/src/lib.rs`), declared for Swift i
 | `horizon_ios_hold_state() -> i32` | 0 not armed, 1 waiting, 2 released, 3 cancelled | `ios_hold::state` |
 | `horizon_ios_take_frame_window(out)` | five `u64` frame counters since the last call | `frame_probe::take` |
 | `horizon_ios_allow_quit()` | Quit Game may return to the launcher | `ios_hold::allow_quit_to_launcher` |
+| `horizon_ios_pad_connect` / `horizon_ios_pad_disconnect` / `horizon_ios_pad_update` | a GameController's buttons and sticks | `ios_pad` |
+| `horizon_ios_pad_next_rumble` | the next rumble the engine wants to play | `ios_pad` |
 
 The shell exports two functions **to** Rust: `horizon_ios_breadcrumb(const char*)` in `APP/CrashReporter.m` (the engine calls it through `gfx::BREADCRUMB` at start-up stages so a crash report says how far the game got) and `horizon_ios_engine_idle()` in `APP/EngineOverlay.m` (the engine went Idle after Quit Game; show the launcher again).
 
@@ -272,7 +274,8 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `DownloadPlan.m` (T), `DownloadStore.m`, `Downloader.m` (T), `DownloadRate.m` (T) | game download from Mojang: plan (which files), disk rules (`.part` then verify SHA-1), network, speed estimate |
 | `MarketIndex.m` (T), `MarketClient.m`, `MarketFetcher.m`, `MarketInstaller.m` (T), `ModrinthClient.m` (T) | Marketplace: the registry index, fetching, hash-checked install into `home/horizon-mods`, `resourcepacks`, `shaderpacks`; Modrinth resource packs |
 | `FileBrowser.m` (T) | the file manager's rules; **never touches a path outside `Documents/Horizon`** |
-| `CrashReporter.m` | fatal signals, ObjC exceptions, "running" marker (a kill by the system is detected at next launch), `horizon_ios_breadcrumb` |
+| `CrashReporter.m` | fatal signals, ObjC exceptions, "running" marker (a kill by the system is detected at next launch), `horizon_ios_breadcrumb`, `start-trouble.txt` (a start that never reaches "game started", counted after 20 seconds) |
+| `ControllerBridge.m/.h` | GameController reads a paired pad and calls `horizon_ios_pad_*` |
 | `SessionLog.m` | `session-log.csv`, one line / 5 s, written off the main thread |
 | `Diagnostics.m` | `diagnostics.txt` and the readings the check-up page uses (`HZDiagAvailableMemory`, `HZDiagFootprint`, `HZDiagEntitlement`) |
 | `EngineOverlay.m` | in-process play flag (`HZSetInProcessPlay`, `HZIsInProcessPlay`) |
@@ -284,11 +287,11 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | File | Screen / job |
 |---|---|
 | `RootView.swift` | the four tabs; flushes settings on resign/background |
-| `PlayTab.swift`, `LauncherState.swift` | Play tab; `play()`/`playInProcess()` |
-| `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift` | game download, prepared-files page |
+| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift` | Play tab; `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json` |
+| `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out while `Features.gameDownload` is false), prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
 | `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |
-| `SettingsTab.swift`, `Prefs.swift` | Settings pages (Look, Game, Marketplace), `LauncherFile` (read/write `launcher.txt`), `Prefs`, `AccentLook`, `Haptics` |
+| `SettingsTab.swift`, `Prefs.swift`, `UpdateChecker.swift`, `BugReport.swift` | Settings pages (Look, Game, Marketplace, Updates), `LauncherFile`, the release check, and Report a bug |
 | `AccountPage.swift`, `SkinHead.swift` | sign-in UI, player head from Mojang |
 | `DiagnosticsPage.swift`, `DiagnosticsEngine.swift`, `LogsView.swift`, `DeveloperPage.swift` | check-up, logs, hidden Developer options (tap the app mark in About 3 times) |
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
@@ -315,7 +318,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | Add a file manager rule | `APP/FileBrowser.m` + its test `tests/file_browser_check.py` |
 
 ### 7.4 Persistence summary
-Launcher: `launcher.txt` (the list is open-ended: search `LauncherFile.set(`/`HZTheme setSetting`; today it holds `openGame`, `inProcessPlay`, `appearance`, `glass`, `colour1`, `colour2`, `balance`, `accent`, `haptics`, `showHead`, `lightweight`, `lightweightAuto`, `compact`, `reduceMotion`, `keepAwake`, `confirmPlay`, `confirmInstalls`, `devMode`, `market.mods/.shaders/.other/.modrinth`, and caches `filesOK`, `resourcesKey`, `resourcesBytes`, `accountChecked`, `crashSeen`), `account.txt`, the Keychain items. `home/mod-browser.json` is the **install record** `MarketInstaller.m` writes in the desktop launcher's format (not a cache). `LauncherFile`/`HZTheme` keep **unknown lines** when writing; the engine files do not (section 5).
+Launcher: `launcher.txt` (the list is open-ended: search `LauncherFile.set(`/`HZTheme setSetting`; today it holds `openGame`, `inProcessPlay`, `checkUpdates`, `appearance`, `glass`, `colour1`, `colour2`, `balance`, `accent`, `haptics`, `showHead`, `lightweight`, `lightweightAuto`, `compact`, `reduceMotion`, `keepAwake`, `confirmPlay`, `confirmInstalls`, `devMode`, `market.mods/.shaders/.other/.modrinth`, and caches `filesOK`, `resourcesKey`, `resourcesBytes`, `accountChecked`, `crashSeen`), `account.txt`, the Keychain items. `home/mod-browser.json` is the **install record** `MarketInstaller.m` writes in the desktop launcher's format (not a cache). `LauncherFile`/`HZTheme` keep **unknown lines** when writing; the engine files do not (section 5).
 
 ### 7.5 Adding a launcher key
 `LauncherFile.set("key", value)` in Swift; reading from Objective-C goes through `HZTheme setting(for:)`. Never write `launcher.txt` by hand elsewhere: `HZTheme` holds an in-memory copy and writes within half a second.
@@ -329,7 +332,7 @@ Launcher: `launcher.txt` (the list is open-ended: search `LauncherFile.set(`/`HZ
 | Touch / settings / layout logic | `cd horizon && cargo test -p horizon-client-input` | offline, fast. Run it after any change under `IN/` |
 | Settings screens and page rows | `cd horizon && cargo test -p horizon-client-render` | checks every iMC row has a key and a tooltip, English text equals `en_us.json` |
 | Gameplay glue (`G/touch*.rs`) | CI only | the sandbox cannot build the whole client (system audio libraries) |
-| Shell rules | `for t in platform/ios/tests/*.py; do python3 $t; done` | Python mirrors of the Objective-C rules: `account_rules`, `download_plan`, `download_rate`, `downloader`, `file_browser`, `game_session`, `launcher_prefs`, `market_index`, `market_install`, `modrinth` (each is a Python copy of the Objective-C rules and prints `ok`/`FAIL` per check; when you change a rule in the `.m`, change the copy too, because CI never runs these) |
+| Shell rules | `for t in platform/ios/tests/*.py; do python3 $t; done` | Python mirrors of the Objective-C and Swift rules: `account_rules`, `download_plan`, `download_rate`, `downloader`, `file_browser`, `game_files_verify`, `game_session`, `launcher_prefs`, `market_index`, `market_install`, `modrinth` (each prints `ok`/`FAIL` per check; when you change a rule, change the copy too, because CI never runs these) |
 | Repo guards | `tools/check_public_tree.sh` (no Mojang files, no secrets; ends by calling `tools/horizon_diff.sh --check`: every `horizon/` edit documented, patches current) | runs in CI "Public tree check" |
 | Stack budget | `tools/check_stack_budget.py <Mach-O> 760` | needs the built binary; CI step "Check the startup stack budget" |
 | Engine parity harnesses (`horizon/tools/test_*_parity.py`) | need the player's own Minecraft data in `.local/` | not runnable in the sandbox; upstream's, not ours |
@@ -340,14 +343,14 @@ Launcher: `launcher.txt` (the list is open-ended: search `LauncherFile.set(`/`HZ
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| **`ios-app.yml`** ("iOS app") | push to `main` touching `horizon/crates/**`, `horizon/platform/**`, `horizon/Cargo.*`, `platform/**`, `tools/check_stack_budget.py`, the workflow; tags `v*`; manual (`simulator` option) | macOS 26 runner. Hashes `horizon/` (not docs/tools/*.md) as the Rust cache key -> restores or builds `libhorizon_ios_bridge.a` for `aarch64-apple-ios` (`cargo build --locked --release -p horizon-ios-bridge`) -> `xcodegen generate` -> **works out the version** (next `vN` = highest published `vN` + 1; `vN-dev` when not publishing) -> `xcodebuild` unsigned, passing `CURRENT_PROJECT_VERSION`, `HZ_BUILD_TAG`, `HZ_COMMIT` -> zips `Horizon-unsigned.ipa` -> **stack budget check** (760 KB) -> uploads the IPA as an artifact (named `...STACK-CHECK-FAILED-may-crash` if over budget) -> on `main` and a passing check, **publishes a prerelease `iMC Horizon vN`** and keeps the newest 15 |
+| **`ios-app.yml`** ("iOS app") | push to `main` touching `horizon/crates/**`, `horizon/platform/**`, `horizon/Cargo.*`, `platform/**`, `tools/check_stack_budget.py`, the workflow; tags `v*`; manual (`simulator` option) | `macos-26` runner, iOS 26 SDK (the workflow refuses an SDK older than 26 and must not move to the Xcode 27 image). Hashes `horizon/` (not docs/tools/*.md) as the Rust cache key -> restores or builds `libhorizon_ios_bridge.a` for `aarch64-apple-ios` (`cargo build --locked --release -p horizon-ios-bridge`) -> `xcodegen generate` -> **works out the version** (next `v3.N` = highest published `v3.N` + 1; app version `3.N.0`; build number is the workflow run; `v3.N-dev` when not publishing) -> `xcodebuild` unsigned, passing `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `HZ_BUILD_TAG`, `HZ_COMMIT` -> zips `iMC-Horizon-v3.N.ipa` -> **stack budget check** (760 KB) -> uploads the IPA as an artifact (named `...STACK-CHECK-FAILED-may-crash` if over budget) -> on `main` and a passing check, **publishes a prerelease `iMC Horizon v3.N`** whose notes are "What's new". Keeps `v3.0` and the newest 15 other `v3.N` releases. Older `v1`–`v67` tags are left alone |
 | `ios-build.yml` ("iOS build") | push or PR touching `horizon/crates/**`, `horizon/platform/**`, `horizon/Cargo.*`; manual | two jobs on `macos-15`: runs `cargo test -p horizon-threads process_memory` (real Apple `task_info`), and builds `libhorizon_ios_bridge` for device and simulator targets and checks the exported entry point and size |
 | `ios-shell-check.yml` | push to `main` touching `platform/ios/App/**`; manual | `clang -fsyntax-only` on each `APP/*.m` against the iOS SDK (about a minute, no engine). Files that import `Horizon-Swift.h` are skipped (only the full build compiles them) |
 | `public-tree.yml` | every push and PR (ubuntu) | `tools/check_public_tree.sh`, which runs upstream's public-tree guard, rejects tracked `.jar/.class/.ipa/.p12/.mobileprovision/.pem` under `platform docs tools .github` and token-looking strings, then runs `tools/horizon_diff.sh --check` |
 | `ios-probe.yml`, `java-runtime-probe.yml`, `java25-ios-build.yml` | manual only | feasibility probes (JVM on iOS); not part of the app |
 `concurrency` cancels an older run of the same ref. The workflow is the source of truth for whether the app builds. **Pushing to `main` under those paths publishes a release**, so every merge to `main` that touches the app produces an IPA.
 
-Version in the app: About page shows `HZBuildTag`, `CFBundleVersion`, `HZCommit` from Info.plist (`project.yml` `info:`).
+Version in the app: About shows `HZBuildTag` (`v3.N`), `CFBundleShortVersionString` (`3.N.0`), `CFBundleVersion` (the workflow run number) and `HZCommit` from Info.plist (`project.yml` `info:`). A local build keeps `dev`, `0.1.0`, `1` and `local`.
 
 ---
 

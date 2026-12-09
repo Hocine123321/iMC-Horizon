@@ -5,21 +5,22 @@ The README is the status, edited 2026-12-07:
 - **Play without closing the app** is built, tested and on by default (v3.0).
 - **Microsoft account sign-in (M9)** is built.
 - **Performance and iOS polish (M15, M25)** are near complete.
-- **Downloading and preparing game files on the phone (no PC) (M8):** the download is written. Preparing the files on the phone is not.
+- **Downloading and preparing game files on the phone (no PC) (M8):** the download is written and greyed out (`Features.gameDownload` is false). Preparing the files on the phone is not. Import a folder prepared on a computer.
+- **Controllers** are built (`ControllerBridge.m`, `HORIZON_CHANGES.md` section U). **Game files** are checked against the manifest (`GameFilesVerifier.swift`), and a start that never reaches "game started" is counted in `start-trouble.txt`.
 
 The order below is the working plan from 2026-11-15. Where it still calls sign-in, Play without closing, or performance an open item, the README status above replaces that.
 
 Facts recorded before that edit:
 
-- Releases are numbered v3.0, v3.1, ... from 2026-12-07 (workflow-counted; the older v1 to v67 tags are the previous numbering). v65 (2026-12-06) was the last of those named in the README. Releases are the live list; CI keeps the newest 15.
+- Releases are numbered v3.0, v3.1, ... from 2026-12-07 (workflow-counted; the older v1 to v67 tags are the previous numbering, and a v68 tag from that stream was also cut). Releases are the live list. CI keeps v3.0 and the newest 15 other `v3.N` tags.
 - Playing needs no JIT. Download is greyed out until game files can be prepared on the phone (`Features.gameDownload`).
 - **iPhone Duo is paused (owner, 2026-12-08).** v3.0 is the only release that supports Duo (built with the iOS 27 SDK; it closed instantly on the owner's iPhone 12). v3.1 and later use the iOS 26 SDK and run on a Duo in the small window. **Do not build with the iOS 27 SDK** (runner `xcode-27`) until the app adopts the UIScene life cycle: iOS 27 refuses apps built with the latest SDK that lack scenes. Adopting scenes under winit is the open item if Duo is picked up again; the plan is in `LAUNCHER.md`.
 - Tested on the owner's phone and working (2026-12-08): the update check, Report a bug with the diagnostics zip, the touch editor's orientation in Play-without-closing, Play without closing as the default, Modrinth first, the 3.x versions. Not tested: iPhone Duo (v3.0 only, paused). Swift is still not compiled in the authoring container; CI is the compile check.
 - Sign-in uses the built-in legacy app ID (`00000000402b5328`). Developer options can still save a different ID in `app-id.txt`.
-- `horizon/` differs from baseline `6a824fc` by **71 files, +11356 / -135** (22 new, 49 modified). Sections S and T (2026-12-06) are the loading veil and the Guide button on the title screen.
+- `horizon/` differs from baseline `6a824fc` by **74 files, +11762 / -136** (checked 2026-12-09). Sections S and T are the loading veil and the Guide button. Section U is controller support.
 - The launcher's touch editor was redrawn to match the game's (2026-12-06, release v65). `horizon-client-input` has 407 `#[test]` functions (339 when the touch note below was written). That count was not re-run as `cargo test`.
 - `fabric-layer/` (2026-11-21) reads Fabric jars and does not run mods. See `FABRIC_LAYER.md`.
-- `github.com/horizon-rust/horizon` and the mod-registry Pages URL answer 404 as of 2026-12-06. [playhorizon.dev](https://playhorizon.dev) is up and says GitHub is not serving downloads. The app still requests `https://horizon-rust.github.io/horizon-mods/index.json`.
+- `github.com/horizon-rust/horizon` and `horizon-rust.github.io` answer 404. [playhorizon.dev](https://playhorizon.dev) is up. The Marketplace reads `https://dl.playhorizon.dev/mods/index.json`. That catalogue has no `key` or `signature` fields, and `schema1FromMirror` does not copy them, so a signed project is installed and recorded as Unsigned.
 
 This is the working plan from 2026-11-15. Read the objective first; if a task does not serve it, it waits.
 
@@ -90,7 +91,7 @@ This is the open item in the README (2026-12-07): the download is written; prepa
 Worlds list (size and date) and Screenshots page (with Share and Save to Photos) (M12); folder import and quick links in the file manager (M13); checking signed Marketplace projects and revoked installed ones (M14). World backup and export, signature and update checks stay removed.
 
 ### 7. Later, each on its own
-Haptics in the game and an accessibility pass (M19: bigger text, a one-handed layout beyond the left-handed one), controller support (M18; first check whether the iOS build includes the controller feature), clean exit and a one-button bug-report bundle (M20: the check-up report and "share all files" exist, a single zip and the clean-exit marker do not), tests that run the Objective-C rules in CI and a signing guide (M22, M11).
+Haptics in the game and an accessibility pass (M19: bigger text, a one-handed layout beyond the left-handed one). Controller support (M18) is built: `ControllerBridge.m` reads GameController and the engine pad plays it (`HORIZON_CHANGES.md` U). Report a bug (M20) is a Settings and About button that opens GitHub Issues and can attach a redacted diagnostics zip (`BugReport.swift`). Still open there: a clean-exit marker and running the shell-rule tests in CI, plus a signing guide (M22, M11).
 
 ## What the owner needs to do
 The README (2026-12-07) leaves one open piece: preparing the game files on the phone, with no PC.

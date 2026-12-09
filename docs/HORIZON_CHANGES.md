@@ -8,10 +8,10 @@ what `horizon/` holds now, why each exists, and how to put it back.
 ## How this stays true
 
 - **The baseline is commit `6a824fc`** (the pristine import of upstream Horizon `2832168`, 2026-11), recorded in
-  `docs/HORIZON_BASELINE`. Everything below is `git diff 6a824fc HEAD -- horizon`. Checked 2026-12-06, that diff is
-  **71 files, +11356 / -135: 22 new files, 49 modified, none deleted.** Only 135 upstream lines are
-  removed or rewritten in total; everything else is added. (The first import was `fa80441`, upstream `77af961`;
-  see section R for the move. Sections S and T, 2026-12-06, are the two files added after that move.)
+  `docs/HORIZON_BASELINE`. Everything below is `git diff 6a824fc HEAD -- horizon`. Checked 2026-12-09, that diff is
+  **74 files, +11762 / -136.** The index in section F lists every one of them. Only a small number of upstream lines are
+  removed or rewritten; everything else is added. (The first import was `fa80441`, upstream `77af961`;
+  see section R for the move. Sections S and T added the loading veil and the Guide button; section U added controller support.)
 - **The patches are the exact diff** (generated, not hand-written). When this prose and a patch
   disagree, the patch is right. There are two copies of the same diff:
   - `docs/horizon-changes.patch`: paths start with `horizon/`, for applying inside *this* repo.
@@ -36,7 +36,7 @@ could not be built without it) and some of it (the iMC Settings page, Auto Perfo
 goes beyond a touch fix. They are listed here as the facts they are, not as approved. **Each entry
 carries a risk, so you can decide what to keep when you rebase.**
 
-Entries are grouped by what they are for, not by file. Every one of the 71 files appears once, in
+Entries are grouped by what they are for, not by file. Every one of the 74 files appears once, in
 the index at the end.
 
 ---
