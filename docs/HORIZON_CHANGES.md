@@ -747,6 +747,18 @@ changes made in the game that just ended were lost as well.
 `play_again` gets one more `Settings` on its stack (it is `#[inline(never)]`; CI's stack budget check decides). **Not seen on a phone.**
 **Re-apply:** add the method and the two lines.
 
+## W. Shader packs written for a newer Horizon: `[frame] fog` (2026-12-10)
+
+A player's shader packs (vanilla_horizon 2.11.1, montarc 1.7.1) were refused in game: `horizon-shaders.toml: TOML parse error at line 36: unknown field "fog", expected "blend" or "primaries"`. Both packs write `fog = "pack"` under `[frame]`, a key newer than this engine's snapshot; its `RawFrame` is `deny_unknown_fields`, so the whole pack is refused for one line.
+
+| File | Change |
+|---|---|
+| `crates/horizon-shader-api/src/manifest.rs` | `RawFrame`: on iOS an unknown `[frame]` key is ignored (`cfg_attr(not(target_os = "ios"), serde(deny_unknown_fields))`) and `fog` is read (iOS only). `with_pack_fog`: `fog = "pack"` sets the material stage's `fog = false` unless the stage says (Horizon's fog is then not applied after the pack's colour; the pack fogs its terrain itself). Both helpers are plain functions with host unit tests (`frame_fog_tests`); `Manifest::parse` calls `with_pack_fog` on iOS only. |
+
+**Behaviour:** every other target reads the manifest exactly as before. On iOS, `[frame] fog = "pack"` loads the pack with terrain fog left to the pack; `"engine"` or any other value leaves Horizon's fog on. **Limit:** this engine has no `[entity] fog` (entities are always fogged after their stage), so a pack that fogs everything itself shows engine fog on entities as well. A newer key elsewhere than `[frame]` still refuses a pack; the manifest must be updated by a rebase onto a newer Horizon.
+**Risk:** low: iOS-gated, parse only, no dependency change. **Not seen on a phone.**
+**Re-apply:** the `RawFrame` attribute and field, the two functions, and the `material` binding in `Manifest::parse`.
+
 ## G. Rebase checklist
 
 ### What a rebase costs (tested 2026-11-10, not guessed)
