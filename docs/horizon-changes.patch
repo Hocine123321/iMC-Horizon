@@ -13342,6 +13342,107 @@ index 4c359727..e8f5feab 100644
  mod tests {
      #[test]
      fn the_frame_average_is_sent_as_unknown() {
+diff --git a/horizon/crates/horizon-shader-api/src/manifest.rs b/horizon/crates/horizon-shader-api/src/manifest.rs
+index c6e67794..368ced7b 100644
+--- a/horizon/crates/horizon-shader-api/src/manifest.rs
++++ b/horizon/crates/horizon-shader-api/src/manifest.rs
+@@ -541,11 +541,39 @@ struct RawOption {
+     values: Option<Vec<String>>,
+ }
+ 
++// iOS: an unknown `[frame]` key is ignored instead of refusing the pack, so a pack written for a newer Horizon still
++// loads on this older engine (docs/HORIZON_CHANGES.md, section W). Every other target keeps the strict reading.
+ #[derive(Deserialize)]
+-#[serde(deny_unknown_fields)]
++#[cfg_attr(not(target_os = "ios"), serde(deny_unknown_fields))]
+ struct RawFrame {
+     blend: Option<String>,
+     primaries: Option<String>,
++    /// iOS: a newer Horizon's `[frame] fog` ("engine", or "pack" for a pack that fogs the frame itself).
++    #[cfg(target_os = "ios")]
++    fog: Option<String>,
++}
++
++/// Whether `[frame] fog` says the pack fogs the frame itself (`"pack"`). Anything else, `"engine"` included, leaves
++/// Horizon's fog on. Read on iOS only.
++#[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
++fn frame_fog_is_pack(value: Option<&str>) -> bool {
++    value == Some("pack")
++}
++
++/// The material stage with `[frame] fog = "pack"` applied: Horizon's fog after the pack's colour is switched off
++/// (`[material] fog = false`) unless the stage already says. This engine has no frame-wide fog switch; entities keep
++/// the engine's fog (there is no `[entity] fog` yet).
++#[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
++fn with_pack_fog(material: Option<Stage>, frame_fog: Option<&str>) -> Option<Stage> {
++    let mut material = material;
++    if frame_fog_is_pack(frame_fog) {
++        if let Some(stage) = material.as_mut() {
++            if stage.fog.is_none() {
++                stage.fog = Some(false);
++            }
++        }
++    }
++    material
+ }
+ 
+ #[derive(Default, Deserialize)]
+@@ -1059,6 +1087,10 @@ impl Manifest {
+             }
+             None => None,
+         };
++        #[cfg(target_os = "ios")]
++        let material = with_pack_fog(raw.material, raw.frame.as_ref().and_then(|f| f.fog.as_deref()));
++        #[cfg(not(target_os = "ios"))]
++        let material = raw.material;
+         Ok(Manifest {
+             id: raw.id,
+             name: raw.name,
+@@ -1069,7 +1101,7 @@ impl Manifest {
+             license: raw.license,
+             shared: raw.shared,
+             sky: raw.sky,
+-            material: raw.material,
++            material,
+             vertex: raw.vertex,
+             weather: raw.weather,
+             post: raw.post,
+@@ -1506,3 +1538,35 @@ impl OptionKind {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod frame_fog_tests {
++    use super::*;
++
++    fn stage(toml_text: &str) -> Stage {
++        toml::from_str(toml_text).expect("a stage")
++    }
++
++    #[test]
++    fn only_pack_means_the_pack_fogs() {
++        assert!(frame_fog_is_pack(Some("pack")));
++        assert!(!frame_fog_is_pack(Some("engine")));
++        assert!(!frame_fog_is_pack(Some("anything else")));
++        assert!(!frame_fog_is_pack(None));
++    }
++
++    #[test]
++    fn pack_fog_turns_the_material_fog_off_unless_the_stage_says() {
++        let plain = stage("file = \"material.wgsl\"");
++        assert_eq!(with_pack_fog(Some(plain), Some("pack")).unwrap().fog, Some(false));
++        let explicit = stage("file = \"material.wgsl\"\nfog = true");
++        assert_eq!(with_pack_fog(Some(explicit), Some("pack")).unwrap().fog, Some(true));
++    }
++
++    #[test]
++    fn without_pack_fog_nothing_changes() {
++        let plain = stage("file = \"material.wgsl\"");
++        assert_eq!(with_pack_fog(Some(plain), Some("engine")).unwrap().fog, None);
++        assert!(with_pack_fog(None, Some("pack")).is_none());
++    }
++}
 diff --git a/horizon/crates/horizon-threads/src/allocator_stats.rs b/horizon/crates/horizon-threads/src/allocator_stats.rs
 index 16a50faf..c64ba77c 100644
 --- a/horizon/crates/horizon-threads/src/allocator_stats.rs
