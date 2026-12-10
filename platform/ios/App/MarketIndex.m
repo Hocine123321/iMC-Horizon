@@ -216,7 +216,13 @@ static BOOL NoWhitespace(NSString *s) {
         NSString *sha = JText(md, @"sha256") ?: @"";
         id size = [md isKindOfClass:NSDictionary.class] ? md[@"size"] : nil;
         NSString *url = [NSString stringWithFormat:@"%@%@-%@/%@", kMirrorFileHost, pid, ver, fname];
-        [projects addObject:@{
+        // key is the project's minisign public key; signature is the file's minisign text. Both have to
+        // reach the checks below. Dropping them makes a signed mod look unsigned, so the installer
+        // records it as Unsigned instead of refusing it.
+        NSMutableDictionary *file = [@{@"name": fname, @"url": url, @"sha256": sha, @"size": size ?: @0} mutableCopy];
+        NSString *sig = JText(md, @"signature");
+        if (sig.length) file[@"signature"] = sig;
+        NSMutableDictionary *project = [@{
             @"id": pid,
             @"kind": JText(md, @"kind") ?: @"",
             @"name": JText(md, @"name") ?: @"",
@@ -232,9 +238,12 @@ static BOOL NoWhitespace(NSString *s) {
                 @"game": JText(md, @"game") ?: @"",
                 @"published": JText(md, @"published") ?: @"",
                 @"changelog": @"",
-                @"file": @{@"name": fname, @"url": url, @"sha256": sha, @"size": size ?: @0},
+                @"file": file,
             }],
-        }];
+        } mutableCopy];
+        NSString *key = JText(md, @"key");
+        if (key.length) project[@"key"] = key;
+        [projects addObject:project];
     }
     NSMutableArray *revoked = [NSMutableArray new];
     for (id rid in JList(root, @"skipped_revoked") ?: @[]) {

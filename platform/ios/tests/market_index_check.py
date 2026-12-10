@@ -50,15 +50,21 @@ def mirror_to_schema1(root):
         if not isinstance(m, dict):
             projects.append(m); continue
         pid, ver, fname, sha = m.get("id") or "", m.get("version") or "", m.get("file") or "", m.get("sha256") or ""
-        projects.append({
+        file = {"name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}", "sha256": sha, "size": m.get("size", 0)}
+        sig = m.get("signature")
+        if isinstance(sig, str) and sig: file["signature"] = sig
+        project = {
             "id": pid, "kind": m.get("kind") or "", "name": m.get("name") or "", "license": m.get("license") or "",
             "source": PROJECT_PAGE + pid, "summary": m.get("summary") or "", "description": "",
             "icon": f"{MIRROR_IMAGE_HOST}icons/{pid}.png",
             "authors": m.get("authors") if isinstance(m.get("authors"), list) else [],
             "categories": m.get("categories") if isinstance(m.get("categories"), list) else [],
             "versions": [{"version": ver, "game": m.get("game") or "", "published": m.get("published") or "", "changelog": "",
-                          "file": {"name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}", "sha256": sha, "size": m.get("size", 0)}}],
-        })
+                          "file": file}],
+        }
+        key = m.get("key")
+        if isinstance(key, str) and key: project["key"] = key
+        projects.append(project)
     revoked = [{"id": rid, "reason": "revoked"} for rid in (root.get("skipped_revoked") or []) if isinstance(rid, str) and rid]
     return {"schema": 1, "generated": root.get("generated_at") or "", "projects": projects, "revoked": revoked}
 def support(kind):
@@ -222,6 +228,18 @@ def offline():
     mx = parse(json.dumps(mirror).encode())
     check("the mirror catalogue parses as one installable project", len(mx["projects"]) == 1 and mx["projects"][0]["support"] == "installable" and mx["projects"][0]["versions"][0]["file"]["url"].startswith(MIRROR_FILE_HOST))
     check("a skipped_revoked id revokes that project", revocation(parse(json.dumps(dict(mirror, mods=[dict(mirror["mods"][0], id="twilightforest", file="twilightforest.hmod")], skipped_revoked=["twilightforest"])).encode()), "twilightforest", "a" * 64) is not None)
+    # The mirror record is flat. key (the project's minisign public key) and signature (the file's
+    # minisign text) have to survive conversion, or a signed mod is installed and recorded as Unsigned.
+    signed = dict(mirror, mods=[dict(mirror["mods"][0], key="RWQ", signature="untrusted comment: sig")])
+    try:
+        sx = parse(json.dumps(signed).encode())
+        sf = sx["projects"][0]["versions"][0]["file"]
+        kept = sx["projects"][0]["key"] == "RWQ" and sf.get("signature") == "untrusted comment: sig"
+    except Bad:
+        kept = False
+    check("a mirror project keeps its key and its signature", kept)
+    check("a mirror key without a signature is refused", refused(json.dumps(dict(mirror, mods=[dict(mirror["mods"][0], key="RWQ")])).encode()))
+    check("a mirror signature without a key is refused", refused(json.dumps(dict(mirror, mods=[dict(mirror["mods"][0], signature="untrusted comment: sig")])).encode()))
     check("a non-https icon fails the index", refused(idx(proj(icon="http://x/i.png"))))
     check("icon with .. or a query is dropped", parse(idx(proj(icon=IMAGE_HOST + "../i.png")))["projects"][0]["icon"] is None and parse(idx(proj(icon=IMAGE_HOST + "i.png?x=1")))["projects"][0]["icon"] is None)
     check("an icon that is not png/jpg is dropped", parse(idx(proj(icon=IMAGE_HOST + "icons/x.svg")))["projects"][0]["icon"] is None)
