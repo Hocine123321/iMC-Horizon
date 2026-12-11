@@ -7289,7 +7289,7 @@ index 1db9ab7e..7f0407ca 100644
          } else {
              assert_eq!(
 diff --git a/crates/horizon-client-render/src/graphics_ui.rs b/crates/horizon-client-render/src/graphics_ui.rs
-index 547a91f3..b1d41ea1 100644
+index 547a91f3..d15af36b 100644
 --- a/crates/horizon-client-render/src/graphics_ui.rs
 +++ b/crates/horizon-client-render/src/graphics_ui.rs
 @@ -63,16 +63,25 @@ pub enum Page {
@@ -7550,7 +7550,7 @@ index 547a91f3..b1d41ea1 100644
 +                Item::Horizon(h) => crate::ios_unused::graphics(h),
 +                Item::Extra(e) => crate::ios_unused::extra(e),
 +                // The iMC page is the phone's own: nothing on it is unused.
-+                Item::Imc(_) | Item::ImcDo(_) => None,
++                Item::Imc(_) | Item::ImcDo(_) | Item::Benchmark(_) => None,
 +            }
 +        {
 +            return Some(reason);
@@ -7776,10 +7776,10 @@ index 5eb61047..bffee707 100644
      let mut opened = Settings::default();
 diff --git a/crates/horizon-client-render/src/ios_unused.rs b/crates/horizon-client-render/src/ios_unused.rs
 new file mode 100644
-index 00000000..8223117d
+index 00000000..85c8cd16
 --- /dev/null
 +++ b/crates/horizon-client-render/src/ios_unused.rs
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,272 @@
 +//! Settings that mean nothing on an iPhone (iMC Settings > "Grey out unused settings").
 +//!
 +//! Horizon is a desktop game, and most of its settings page is about a keyboard, a mouse, a
@@ -7838,6 +7838,7 @@ index 00000000..8223117d
 +        }
 +        // Everything else works on a phone.
 +        PadCraftOnServers | PadNintendoButtons | PadRadialMode | PadRadialStick | Page(..) => None,
++        ModSetting(..) | BetterGrass | PadVibrationStrength | PadImpulseStrength => None,
 +        MaxFps
 +        | InactivityFps
 +        | Fov
@@ -7943,11 +7944,11 @@ index 00000000..8223117d
 +        PresentMode | Pacing | GraphicsApi => Some(SYSTEM),
 +        // HDR output is a Vulkan path in the engine; the port has no HDR yet.
 +        Hdr | HdrBlackLevel | HdrCalibrate | HdrPeak | HdrPaperWhite | HdrUiBrightness
-+        | HdrLighting | HdrSmoothGradients => Some(NOT_ON_IOS),
++        | HdrColorBoost | HdrLook => Some(NOT_ON_IOS),
++        // Ray tracing needs a Vulkan ray-query device; iOS draws with Metal only.
++        RayTracing => Some(NOT_ON_IOS),
 +        // Everything else is the picture, the work done per frame, or the cache.
 +        ShaderPacks
-+        | BlueMapAutoDetect
-+        | BlueMapRadius
 +        | Preset
 +        | LodDistance
 +        | FarDetail
@@ -8000,9 +8001,9 @@ index 00000000..8223117d
 +        // The PvP & HUD page: a handful of its options are about keys.
 +        Pvp(o) => pvp(o),
 +        // Everything else changes the game itself.
-+        AgentControl | NoAi | Fullbright | DynamicLights | OwnNameTag | HideBlockParticles
++        AgentControl | NoAi | Fullbright | DynamicLights | HideBlockParticles
 +        | AutoReconnect | UiSoundReserve | MusicPage | Sort | SortKey | ChatAnimation
-+        | ChatIndicator | PackBrowser | Pregen => None,
++        | ChatIndicator | PackBrowser | Pregen | SpyglassPolarLook => None,
 +    }
 +}
 +
@@ -8324,7 +8325,7 @@ index 00000000..ba273a4a
 +    }
 +}
 diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
-index 96324d69..05ccc6cd 100644
+index 96324d69..5ed97e5b 100644
 --- a/crates/horizon-client-render/src/options_ui.rs
 +++ b/crates/horizon-client-render/src/options_ui.rs
 @@ -1556,6 +1556,12 @@ pub enum Page {
@@ -8567,11 +8568,11 @@ index 96324d69..05ccc6cd 100644
                              }
                          }
 +                        Act::TouchExtra(e) => {
-+                            s.touch_extras.toggle(e);
++                            s.touch_extras.toggle(*e);
 +                            events.push(Event::Changed);
 +                        }
 +                        Act::TouchExtraKey(e) => {
-+                            s.touch_extras.step_key(e);
++                            s.touch_extras.step_key(*e);
 +                            events.push(Event::Changed);
 +                        }
                          Act::PlayMusicTrack(event, track) => {
@@ -8747,7 +8748,7 @@ index 49c330a1..3f6634f8 100644
          Page::SplitProfiles => "horizon.pages.split_profiles.tooltip",
          Page::ShaderPacks => "horizon.pages.shader_packs.tooltip",
 diff --git a/crates/horizon-client-render/src/settings.rs b/crates/horizon-client-render/src/settings.rs
-index 8528dc51..c26ad947 100644
+index 8528dc51..a1ebd377 100644
 --- a/crates/horizon-client-render/src/settings.rs
 +++ b/crates/horizon-client-render/src/settings.rs
 @@ -249,6 +249,16 @@ pub struct Settings {
@@ -8779,7 +8780,7 @@ index 8528dc51..c26ad947 100644
              mods: Default::default(),
              shader_packs: Vec::new(),
              shader_options: None,
-@@ -399,6 +414,36 @@ impl Settings {
+@@ -399,6 +414,39 @@ impl Settings {
          // The controller's lines end their load: the settings made from P1's already hold them.
          crate::gamepad::store::loaded();
      }
@@ -8789,7 +8790,10 @@ index 8528dc51..c26ad947 100644
 +    /// next save wrote them back over the launcher's). Same reads as `load`, only these files; nothing else is touched.
 +    pub fn reload_launcher_files(&mut self, path: &Path) {
 +        let Some(dir) = path.parent() else { return };
-+        self.controller = crate::gamepad::PadSettings::load(dir);
++        self.controller = fs::read_to_string(dir.join(crate::gamepad::FILE))
++            .ok()
++            .map(|text| crate::gamepad::PadSettings::parse(&text))
++            .unwrap_or_default();
 +        self.imc = fs::read_to_string(dir.join(horizon_client_input::imc_settings::FILE))
 +            .ok()
 +            .map(|text| horizon_client_input::imc_settings::ImcSettings::parse(&text))
@@ -8816,7 +8820,7 @@ index 8528dc51..c26ad947 100644
      pub fn load(path: &Path) -> Self {
          let mut horizon = path
              .parent()
-@@ -420,6 +465,41 @@ impl Settings {
+@@ -420,6 +468,41 @@ impl Settings {
              .and_then(|dir| fs::read_to_string(dir.join(crate::extras::FILE)).ok())
              .unwrap_or_default();
          let mut extras = crate::extras::Extras::parse(&extras_text);
@@ -8858,7 +8862,7 @@ index 8528dc51..c26ad947 100644
          // The settings stores of the crates above the engine: their lines of this file, or of
          // their own (docs/layers.md, "Platform registries").
          horizon_hooks::settings::engine::load(&mut |file| match path.parent() {
-@@ -446,6 +526,11 @@ impl Settings {
+@@ -446,6 +529,11 @@ impl Settings {
                      horizon,
                      controller,
                      extras,
@@ -8870,7 +8874,7 @@ index 8528dc51..c26ad947 100644
                      mods,
                      ..parsed
                  }
-@@ -454,6 +539,11 @@ impl Settings {
+@@ -454,6 +542,11 @@ impl Settings {
                  horizon,
                  controller,
                  extras,
@@ -8882,7 +8886,7 @@ index 8528dc51..c26ad947 100644
                  mods,
                  ..Self::default()
              },
-@@ -595,6 +685,11 @@ impl Settings {
+@@ -595,6 +688,11 @@ impl Settings {
              fullbright_held: false,
              controller: Default::default(),
              extras: Default::default(),
@@ -8894,7 +8898,7 @@ index 8528dc51..c26ad947 100644
              mods: Default::default(),
              shader_packs: Vec::new(),
              shader_options: None,
-@@ -785,6 +880,11 @@ impl Settings {
+@@ -785,6 +883,11 @@ impl Settings {
              horizon,
              controller: self.controller.clone(),
              extras: self.extras.clone(),
@@ -8906,7 +8910,7 @@ index 8528dc51..c26ad947 100644
              mods: self.mods.clone(),
              video_modes: self.video_modes.clone(),
              ..parsed
-@@ -824,6 +924,27 @@ impl Settings {
+@@ -824,6 +927,27 @@ impl Settings {
              extras.emote_key = self.keys.get("key.emote").to_owned();
              extras.fullbright_key = self.keys.get("key.fullbright").to_owned();
              extras.save(dir);
@@ -9876,13 +9880,13 @@ index 8c12b2f5..2d9472f8 100644
              // WinScreen.extractBackground: the poem fills the screen with the End portal, the
              // credits alone blur. Game::menu_blur knows which one rolls.
 diff --git a/crates/horizon-client/src/game/interface/startup_menu.rs b/crates/horizon-client/src/game/interface/startup_menu.rs
-index d88543aa..b8de5e33 100644
+index d88543aa..ec4df9fc 100644
 --- a/crates/horizon-client/src/game/interface/startup_menu.rs
 +++ b/crates/horizon-client/src/game/interface/startup_menu.rs
-@@ -389,6 +389,14 @@ impl StartupMenu {
-         }
-         Action::None
-     }
+@@ -420,6 +420,14 @@ pub(super) fn spawn_loader(
+     let handle = horizon_guest_stack::builder()
+         .name("resource-loader".into())
+         .spawn(move || {
 +            // iMC (iOS, Play without closing the app): when the shell armed the hold, the engine is up
 +            // with its window but does not read any game file until Play (docs/IN_PROCESS_PLAY_DESIGN.md).
 +            // Unarmed, which is every other build and run, this returns at once. If the app is leaving,
@@ -9891,9 +9895,9 @@ index d88543aa..b8de5e33 100644
 +                let _ = sender.send(LoaderMsg::Done(Err("the app closed before Play".into())));
 +                return;
 +            }
- }
- 
- /// A panic's message: its `&str` or `String` payload.
+             let mut pack_error = None;
+             let root =
+                 packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
 @@ -455,6 +463,8 @@ pub(super) fn spawn_loader(
  }
  
@@ -9939,7 +9943,7 @@ index d88543aa..b8de5e33 100644
                  self.renderer
 diff --git a/crates/horizon-client/src/game/interface/touch.rs b/crates/horizon-client/src/game/interface/touch.rs
 new file mode 100644
-index 00000000..6e2fa376
+index 00000000..ecac34a4
 --- /dev/null
 +++ b/crates/horizon-client/src/game/interface/touch.rs
 @@ -0,0 +1,1048 @@
@@ -10652,8 +10656,8 @@ index 00000000..6e2fa376
 +            })
 +            .collect();
 +        // The nine hotbar slots follow the pads: an index of the pads' count or more is a slot.
-+        if let Some(scale) = self.gui_scale().map(|b| b.scale) {
-+            rects.extend(hotbar_slots(size, scale, HOTBAR_LIFT));
++        if let Some(scale) = self.gui_scale() {
++            rects.extend(hotbar_slots(size, scale as f32, HOTBAR_LIFT));
 +        }
 +        for r in &mut rects {
 +            r.x += bx;
@@ -12212,6 +12216,18 @@ index 396cc6be..f15b42ed 100644
          self.streaming = streaming;
          self.world = Game::world_for_mods(self.res.facts().air, 0);
          self.save = Arc::new(SaveDir::new(
+diff --git a/crates/horizon-client/src/game/network/remote/menus.rs b/crates/horizon-client/src/game/network/remote/menus.rs
+index adf8fa93..a834404f 100644
+--- a/crates/horizon-client/src/game/network/remote/menus.rs
++++ b/crates/horizon-client/src/game/network/remote/menus.rs
+@@ -330,6 +330,7 @@ impl Game<'_> {
+             | Screen::ConfirmLink
+             | Screen::DialogWarning
+             | Screen::DemoIntro
++            | Screen::TouchEditor
+             | Screen::Studio => {}
+         }
+         if self.screen == Screen::Playing {
 diff --git a/crates/horizon-client/src/game/runtime/agent/mod.rs b/crates/horizon-client/src/game/runtime/agent/mod.rs
 index 3eea4a92..00b48c5d 100644
 --- a/crates/horizon-client/src/game/runtime/agent/mod.rs
@@ -12449,13 +12465,13 @@ index 00000000..fbfd633d
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/launch_options.rs b/crates/horizon-client/src/game/runtime/launch_options.rs
-index fafff787..6677b17f 100644
+index fafff787..a4654d67 100644
 --- a/crates/horizon-client/src/game/runtime/launch_options.rs
 +++ b/crates/horizon-client/src/game/runtime/launch_options.rs
-@@ -84,6 +84,24 @@ pub(crate) struct Options {
-     pub(super) session_stdin: bool,
+@@ -85,6 +85,24 @@ pub(crate) struct Options {
  }
  
+ impl Options {
 +    /// iMC (iOS, hold armed): reads the session file now, after Play. Same rules as the start's read; a
 +    /// bad or missing file leaves the game offline. Does nothing when there is no file to read.
 +    pub(super) fn apply_late_session(&mut self) {
@@ -12474,9 +12490,9 @@ index fafff787..6677b17f 100644
 +            Err(e) => eprintln!("Horizon: not signed in: {e}"),
 +        }
 +    }
- impl Options {
      /// Whether this `Game` is the process's client start: not a dedicated server, and not
      /// a splitscreen guest, whose `run` is another local player joining the same process.
+     pub(super) fn is_client_start(&self) -> bool {
 @@ -115,8 +133,12 @@ impl Options {
          }
          // The launcher's account: online-mode servers need it. A bad file
@@ -12544,7 +12560,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..ec2dc5fe 100644
+index 81e2d62a..0fb9bee6 100644
 --- a/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -115,9 +115,14 @@ impl Loading {
@@ -12587,14 +12603,14 @@ index 81e2d62a..ec2dc5fe 100644
          let _step = startup::step("renderer.title_artwork");
          match loading_renderer(
              window,
-@@ -242,6 +252,7 @@ impl Loading {
-             self.settings.horizon.effective_api(),
-             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
+@@ -244,6 +254,7 @@ impl Loading {
              self.settings.horizon.ray_tracing,
-+                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
          ) {
              Ok(r) => {
++                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
                  self.renderer = Some(r);
+                 // The GPU holds the atlas now: keep its copy compressed until the world
+                 // renderer reads it at the handoff, as the game does after its first frame.
 @@ -268,12 +279,32 @@ impl Loading {
              event_loop.exit();
              return;
@@ -13189,18 +13205,18 @@ index 9d02e1dd..e8ae1f68 100644
          Err(e) => Err(e),
      }
 diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
-index 81404e45..0eae4ce6 100644
+index 81404e45..3b16bee6 100644
 --- a/crates/horizon-client/src/game/runtime/window_handler.rs
 +++ b/crates/horizon-client/src/game/runtime/window_handler.rs
-@@ -232,6 +232,8 @@ fn held_modifiers(
- /// Offscreen always does (the window is a prop). A normal window does when its last
- /// request drew nothing: an occluded or minimised window's compositor can stop
- /// delivering redraws altogether, and waiting would stop the ticks too — vanilla's
+@@ -514,6 +514,8 @@ impl Game<'_> {
+         if self.pending_save.is_some() {
+             return;
+         }
 +        self.touch_frame(event_loop);
 +        self.auto_performance_frame();
- /// loop runs a frame every iteration while the window is hidden, throttled by
- /// `FramerateLimitTracker`, so its move-packet stream never stops, and returning to
- /// the window has no backlog to burst into one frame (#16735). Splitscreen paces
+         self.input_frame();
+         horizon_client::spans::time("pads", || self.poll_pads(event_loop));
+         self.settle_after_run(event_loop);
 @@ -579,6 +581,14 @@ impl Game<'_> {
  }
  
