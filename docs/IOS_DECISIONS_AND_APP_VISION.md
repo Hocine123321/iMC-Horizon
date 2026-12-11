@@ -96,7 +96,7 @@ on the phone from your own Minecraft account.
 | M22 | Objective-C tests in CI, simulator smoke test, signing guide, version in About | PLANNED |
 | M12 | Real launcher pages: Settings, Library, Worlds, Screenshots, Logs, About (added 2026-11-10) | **Mostly done, in use:** Play, Packs, Controls, Settings, Account, Download, Game files, Diagnostics and Logs, About, Developer options. Worlds and Screenshots pages PLANNED |
 | M13 | In-app file manager, limited to the app's own folder (added 2026-11-10) | **Done except folder import and quick links** (browse, preview, share, rename, delete with warnings, new folder, add files). Zip export is out of scope |
-| M14 | Horizon Marketplace: browse and install from Horizon's registry (added 2026-11-10) | **Browse, install, update and remove** from `https://dl.playhorizon.dev/mods/index.json`. Native mods are listed and not installed. Modrinth resource packs are the first Packs tab and on by default. A schema-1 project that still carries a key or signature is refused. The live mirror catalogue has neither field, and `schema1FromMirror` does not copy them, so those projects install and are recorded as Unsigned. |
+| M14 | Horizon Marketplace: browse and install from Horizon's registry (added 2026-11-10) | **Browse, install, update and remove.** The app tries the signed registry list at `https://dl.playhorizon.dev/dist/registry.json` (the index it pins, checked for size and SHA-256), then `https://horizon-rust.github.io/horizon-mods/index.json`, then the cached copy. `https://dl.playhorizon.dev/mods/index.json` answers 404 and is not fetched. Native mods are listed and not installed. Modrinth resource packs are the first Packs tab and on by default. A project that carries a key or signature is refused, because the minisign check is not written. |
 
 **The honest summary (2026-11-10):** the game runs on the owner's iPhone without issues, so the first goal, making Horizon work on iOS, is **done**. What was built around it (launcher, Marketplace, file manager, download, sign-in code) is written and compiled in CI but mostly not yet tried on the phone. The work now is making it feel made for iOS: features, speed, battery and touch comfort. The plan for that is `IOS_IMPLEMENTATION_ROADMAP.md`, milestone M15.
 
@@ -107,6 +107,8 @@ on the phone from your own Minecraft account.
 **Update (v3.0, 2026-12-07):** playing the game needs no JIT and no debugger (it is compiled Rust; JIT only matters for the unfinished on-phone preparation). Versions are v3.N from here on, with an update check, a bug-report button, Modrinth first in Packs, Download greyed out until preparation works on the phone, and iPhone Duo support written but untested. See `LAUNCHER.md`.
 
 **Update (README, 2026-12-07):** Play without closing the app is built, tested and on by default (v3.0). Microsoft account sign-in (M9) is built. Performance and iOS polish (M15, M25) are near complete. Downloading and preparing game files on the phone (no PC): the download is written; preparing the files on the phone is not.
+
+**Update (2026-12-11):** The Packs registry tabs read the signed list at `dl.playhorizon.dev/dist/registry.json`, then GitHub Pages at `horizon-rust.github.io/horizon-mods/index.json`. The old catalogue URL `dl.playhorizon.dev/mods/index.json` answers 404. GitHub Pages, which was unpublished earlier in the month, is serving the index again.
 
 ---
 

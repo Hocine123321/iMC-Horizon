@@ -2,7 +2,9 @@
 
 static NSString *const kFileHost = @"https://github.com/horizon-rust/horizon-mods/releases/download/";
 static NSString *const kImageHost = @"https://horizon-rust.github.io/horizon-mods/";
-// The catalogue Horizon publishes while GitHub Pages for the registry is down (2026-12-07).
+// The mirror that serves the signed registry list's files and pages. A base in that list is
+// followed only under this origin (the signature on the list is not checked in this app).
+static NSString *const kListOrigin = @"https://dl.playhorizon.dev/";
 static NSString *const kMirrorBase = @"https://dl.playhorizon.dev/mods";
 static NSString *const kMirrorFileHost = @"https://dl.playhorizon.dev/mods/releases/";
 static NSString *const kMirrorImageHost = @"https://dl.playhorizon.dev/mods/pages/";
@@ -17,6 +19,8 @@ static const NSUInteger kSchema = 1;
 @implementation HZMarketProject
 @end
 @implementation HZMarketRevoked
+@end
+@implementation HZMarketPin
 @end
 
 // JSON accessors that never throw: a wrong type reads as absent.
@@ -45,6 +49,7 @@ static BOOL NoWhitespace(NSString *s) {
 
 + (unsigned long long)maxFileBytes { return 64ull << 20; }
 + (unsigned long long)maxIndexBytes { return 16ull << 20; }
++ (unsigned long long)maxRegistryListBytes { return 4ull << 20; }
 
 + (BOOL)isValidProjectId:(NSString *)s {
     if (s.length < 1 || s.length > 64) return NO;
@@ -94,11 +99,32 @@ static BOOL NoWhitespace(NSString *s) {
     return [self releaseURL:url host:kFileHost] || [self releaseURL:url host:kMirrorFileHost];
 }
 
+// `?v=<8 to 64 lowercase hex>` is the registry's cache buster. Any other query, or a fragment, is refused.
++ (BOOL)cacheBuster:(NSString *)query {
+    if (query.length < 10 || query.length > 66 || ![query hasPrefix:@"v="]) return NO;
+    NSString *token = [query substringFromIndex:2];
+    if (token.length < 8 || token.length > 64) return NO;
+    for (NSUInteger i = 0; i < token.length; i++) {
+        unichar c = [token characterAtIndex:i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return NO;
+    }
+    return YES;
+}
+
 + (BOOL)imageURL:(NSString *)url host:(NSString *)host {
     if (![url hasPrefix:host] || !NoWhitespace(url) || url.length == host.length) return NO;
     NSString *rest = [url substringFromIndex:host.length];
-    if ([rest containsString:@".."] || [rest containsString:@"\\"] || [rest containsString:@"?"] || [rest containsString:@"#"]) return NO;
-    NSString *ext = rest.pathExtension.lowercaseString;
+    if ([rest containsString:@"\\"] || [rest containsString:@"#"]) return NO;
+    NSString *path = rest;
+    NSRange q = [rest rangeOfString:@"?"];
+    if (q.location != NSNotFound) {
+        if ([rest rangeOfString:@"?" options:0 range:NSMakeRange(q.location + 1, rest.length - (q.location + 1))].location != NSNotFound) return NO;
+        if (![self cacheBuster:[rest substringFromIndex:q.location + 1]]) return NO;
+        path = [rest substringToIndex:q.location];
+    }
+    if (!path.length || [path containsString:@".."]) return NO;
+    // The query is already stripped, so the extension is the file's own (".png" alone has none).
+    NSString *ext = path.pathExtension.lowercaseString;
     return [ext isEqualToString:@"png"] || [ext isEqualToString:@"jpg"] || [ext isEqualToString:@"jpeg"];
 }
 
@@ -205,8 +231,77 @@ static BOOL NoWhitespace(NSString *s) {
     return p;
 }
 
-// The mirror catalogue (dl.playhorizon.dev/mods/index.json) is one flat record per project, not schema 1.
-// Turn it into the schema the checks below already know. A record that fails those checks still fails the whole list.
+// One path component, percent-encoded the way the desktop fills a registry base: letters, digits
+// and -_.@+ stay, and anything else becomes %HH, so the pin cannot add a slash or a query.
++ (NSString *)encodeComponent:(NSString *)text {
+    NSData *bytes = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (!bytes.length) return @"";
+    const unsigned char *b = bytes.bytes;
+    NSMutableString *out = [NSMutableString stringWithCapacity:bytes.length];
+    for (NSUInteger i = 0; i < bytes.length; i++) {
+        unsigned char c = b[i];
+        BOOL ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '@' || c == '+';
+        if (ok) [out appendFormat:@"%c", c];
+        else [out appendFormat:@"%%%02X", c];
+    }
+    return out;
+}
+
+// https://dl.playhorizon.dev/... with {tag} and {file} each once, and no way to leave that host.
++ (BOOL)allowedRegistryBase:(NSString *)base {
+    if (![base hasPrefix:kListOrigin] || !NoWhitespace(base)) return NO;
+    if ([base containsString:@".."] || [base containsString:@"\\"] || [base containsString:@"?"] || [base containsString:@"#"] || [base containsString:@"@"]) return NO;
+    if ([[base componentsSeparatedByString:@"{tag}"] count] != 2) return NO;
+    if ([[base componentsSeparatedByString:@"{file}"] count] != 2) return NO;
+    return YES;
+}
+
++ (NSString *)fillBase:(NSString *)base tag:(NSString *)tag file:(NSString *)file {
+    NSString *filled = [base stringByReplacingOccurrencesOfString:@"{tag}" withString:[self encodeComponent:tag]];
+    return [filled stringByReplacingOccurrencesOfString:@"{file}" withString:[self encodeComponent:file]];
+}
+
++ (HZMarketPin *)pinFromRegistryList:(NSData *)json error:(NSString **)error {
+    #define PINFAIL(msg) do { if (error) *error = (msg); return nil; } while (0)
+    if (json.length == 0) PINFAIL(@"The registry sent nothing.");
+    if (json.length > [self maxRegistryListBytes]) PINFAIL(@"The registry's list is bigger than the app will read.");
+    id envelope = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+    if (![envelope isKindOfClass:NSDictionary.class]) PINFAIL(@"That is not a signed registry list.");
+    NSString *payload = JText(envelope, @"payload");
+    NSArray *sigs = JList(envelope, @"signatures");
+    if (!payload.length || !sigs.count || sigs.count > 16) PINFAIL(@"That is not a signed registry list.");
+    for (id s in sigs) if (![s isKindOfClass:NSString.class] || ![s length]) PINFAIL(@"That is not a signed registry list.");
+    NSData *raw = [[NSData alloc] initWithBase64EncodedString:payload options:0];
+    if (!raw.length) PINFAIL(@"That is not a signed registry list.");
+    id root = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
+    if (![root isKindOfClass:NSDictionary.class]) PINFAIL(@"That is not a signed registry list.");
+    long long format = JCount(root, @"format");
+    if (format < 0) PINFAIL(@"That is not a signed registry list.");
+    if ((unsigned long long)format > 2) PINFAIL(@"The registry list uses a newer format than this app reads. Update the app.");
+    if (format != 2) PINFAIL(@"That is not a signed registry list.");
+    if (![JText(root, @"role") isEqualToString:@"registry"]) PINFAIL(@"That is not a registry list.");
+    id index = [root isKindOfClass:NSDictionary.class] ? root[@"index"] : nil;
+    NSString *sha = JText(index, @"sha256");
+    long long size = JCount(index, @"size");
+    if (![self isLowerHex64:sha] || size <= 0 || (unsigned long long)size > [self maxIndexBytes]) PINFAIL(@"The registry list names an index this app will not fetch.");
+    NSArray *bases = JList(root, @"bases");
+    if (!bases.count) PINFAIL(@"The registry list names a base this app will not use.");
+    NSMutableArray<NSString *> *urls = [NSMutableArray new];
+    for (id b in bases) {
+        if (![b isKindOfClass:NSString.class] || ![self allowedRegistryBase:b]) PINFAIL(@"The registry list names a base this app will not use.");
+        [urls addObject:[self fillBase:b tag:@"objects" file:sha]];
+    }
+    HZMarketPin *pin = [HZMarketPin new];
+    pin.sha256 = sha;
+    pin.size = (unsigned long long)size;
+    pin.urls = urls;
+    return pin;
+    #undef PINFAIL
+}
+
+// The older flat catalogue (one record per project, not schema 1). A cached copy can still be this
+// shape. Turn it into the schema the checks below already know. A record that fails those checks
+// still fails the whole list. The app no longer fetches this catalogue: that address answers 404.
 + (NSDictionary *)schema1FromMirror:(NSDictionary *)root {
     NSMutableArray *projects = [NSMutableArray new];
     for (id md in JList(root, @"mods") ?: @[]) {

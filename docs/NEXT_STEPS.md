@@ -22,7 +22,7 @@ Facts recorded before that edit:
 - `horizon/` differs from baseline `6a824fc` by **74 files, +11762 / -136** (checked 2026-12-09). Sections S and T are the loading veil and the Guide button. Section U is controller support.
 - The launcher's touch editor was redrawn to match the game's (2026-12-06, release v65). `horizon-client-input` has 407 `#[test]` functions (339 when the touch note below was written). That count was not re-run as `cargo test`.
 - `fabric-layer/` (2026-11-21) reads Fabric jars and does not run mods. See `FABRIC_LAYER.md`.
-- `github.com/horizon-rust/horizon` and `horizon-rust.github.io` answer 404. [playhorizon.dev](https://playhorizon.dev) is up. The Marketplace reads `https://dl.playhorizon.dev/mods/index.json`. That catalogue has no `key` or `signature` fields, and `schema1FromMirror` does not copy them, so a signed project is installed and recorded as Unsigned.
+- The Marketplace tries Horizon's signed registry list at `https://dl.playhorizon.dev/dist/registry.json` first (checked 2026-12-11). The list pins the SHA-256 and size of the index at `https://dl.playhorizon.dev/mods/objects/<sha256>`. If that source fails, the app reads `https://horizon-rust.github.io/horizon-mods/index.json`, then the cached copy. `https://dl.playhorizon.dev/mods/index.json` answers 404 and is not fetched. Icons may end in `?v=<hex>`; that cache-buster is accepted. A project with a key or signature is still refused on install, because the minisign check is not written. [playhorizon.dev](https://playhorizon.dev) is up.
 
 This is the working plan from 2026-11-15. Read the objective first; if a task does not serve it, it waits.
 
