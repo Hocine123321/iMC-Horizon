@@ -12,8 +12,8 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 horizon-client = { path = "../../crates/horizon-client" }
-horizon-threads = { path = "../../crates/horizon-threads" }
-horizon-mods = { path = "../../crates/horizon-mods", default-features = false, features = ["index"] }
+horizon-game = { path = "../../crates/horizon-game" }
+horizon-mod-host = { path = "../../crates/horizon-mod-host" }
 
 [lints]
 workspace = true

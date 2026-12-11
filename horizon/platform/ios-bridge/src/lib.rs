@@ -3,21 +3,21 @@
 //! winit's `EventLoop::run_app` calls `UIApplicationMain` itself on iOS, so the Xcode project
 //! declares no app delegate: its `main` calls [`horizon_ios_main`] with the process's own
 //! `argc` and `argv`, and this hands them to the same startup every desktop build runs
-//! (`horizon_client::entry::main`, which reads `std::env::args()`).
+//! (`horizon_client::entry`, which reads `std::env::args()`).
 //!
-//! The global allocator is the executable's job in this repository (`crates/horizon-client/src/main.rs`),
-//! so it is set here too: a static library has the same single owner for it.
+//! The global allocator is the engine library's (`horizon-client`'s `lib.rs`), so nothing here sets one.
+//!
+//! The entry is `horizon_game::main` less its two desktop steps: the 136 MiB main-thread stack check
+//! (`horizon_guest_stack::prepare_main`, which only the mod guests need and which an iPhone's 1 MB
+//! main thread can never pass) and the launcher's native-mod compile child. Everything else is the
+//! same calls in the same order, so the iOS game starts as the desktop one does.
 
 // The one `unsafe` this crate needs is the exported symbol's attribute.
 #![allow(unsafe_code)]
 
-#[cfg(not(any(feature = "system-allocator", feature = "alloc-census")))]
-#[global_allocator]
-static ALLOCATOR: horizon_threads::Allocator = horizon_threads::ALLOCATOR;
-
-/// The mod API level this game serves, kept in the program for the launcher to read
-/// (`horizon_mods::api_level::MARK`). `horizon_ios_main` reads it so the linker keeps it.
-static MOD_API_LEVEL: [u8; 27] = horizon_mods::api_level::MARK;
+/// Identifies the program as a Horizon game (`horizon_game::GAME_IDENTITY`). `horizon_ios_main`
+/// reads it so the linker keeps it.
+static GAME_IDENTITY: [u8; horizon_game::GAME_IDENTITY.len()] = horizon_game::GAME_IDENTITY;
 
 /// Starts the game and does not return until it ends (winit's `run_app` never returns on iOS).
 ///
@@ -25,11 +25,13 @@ static MOD_API_LEVEL: [u8; 27] = horizon_mods::api_level::MARK;
 /// process arguments, so nothing needs to be passed through.
 #[unsafe(no_mangle)]
 pub extern "C" fn horizon_ios_main() {
-    std::hint::black_box(&MOD_API_LEVEL);
+    std::hint::black_box(&GAME_IDENTITY);
     let _ = horizon_client::gfx::BREADCRUMB.set(breadcrumb);
     // Quit Game under in-process Play tells the shell here once the engine is Idle (a no-op until the shell allows it).
     horizon_client::ios_hold::set_idle_notifier(idle_notifier);
-    horizon_client::entry::main();
+    horizon_game::give_menu_look();
+    let startup = horizon_client::entry::prepare();
+    horizon_mod_host::main_with(Vec::new(), &[], &[], startup);
 }
 
 /// Play without closing the app (docs/IN_PROCESS_PLAY_DESIGN.md, M24 stage 3): call this before
