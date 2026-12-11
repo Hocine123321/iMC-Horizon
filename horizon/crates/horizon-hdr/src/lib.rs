@@ -51,7 +51,7 @@ pub fn open_vulkan_device(
 /// command: `maxDrawIndirectCount` with the `multiDrawIndirect` feature, 0 without it. Past that,
 /// or without it, wgpu-hal issues one `vkCmdDrawIndexedIndirect` per draw
 /// (`third_party/wgpu-hal/src/vulkan/command.rs`), and wgpu reports neither. `None` off Vulkan.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_vendor = "apple"))]
 pub fn vulkan_multi_draw_limit(adapter: &wgpu::Adapter) -> Option<u32> {
     use wgpu::hal::api::Vulkan;
     // Safety: only read from here; dropped before wgpu takes the adapter back.
