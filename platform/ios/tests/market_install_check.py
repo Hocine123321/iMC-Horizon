@@ -6,7 +6,7 @@ The rules follow launcher/src/browser/horizon.rs (install_version_guarded) and c
   python3 platform/ios/tests/market_install_check.py           offline
   python3 platform/ios/tests/market_install_check.py --live    also installs real files from the registry into a temp folder
 """
-import hashlib, json, os, re, shutil, sys, tempfile, urllib.request, zipfile
+import base64, hashlib, json, os, re, shutil, sys, tempfile, urllib.request, zipfile
 
 FILE_HOST = "https://github.com/horizon-rust/horizon-mods/releases/download/"
 MAX_FILE = 64 << 20
@@ -265,10 +265,22 @@ shutil.rmtree(d)
 
 # ---------- live
 if "--live" in sys.argv:
-    req = urllib.request.Request("https://dl.playhorizon.dev/mods/index.json", headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
-    raw = json.load(urllib.request.urlopen(req, timeout=60))
-    projects = [mirror_mod(m) for m in raw["mods"]]
-    revoked = [{"project": rid, "sha256": None} for rid in raw.get("skipped_revoked", [])]
+    # The index the signed registry list pins (schema 1). The old flat catalogue at
+    # dl.playhorizon.dev/mods/index.json answers 404.
+    req = urllib.request.Request("https://dl.playhorizon.dev/dist/registry.json", headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
+    env = json.load(urllib.request.urlopen(req, timeout=60))
+    payload = json.loads(base64.b64decode(env["payload"]))
+    sha, size = payload["index"]["sha256"], payload["index"]["size"]
+    req = urllib.request.Request("https://dl.playhorizon.dev/mods/objects/" + sha, headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
+    blob = urllib.request.urlopen(req, timeout=60).read()
+    check("live: the pinned index matches the registry list", len(blob) == size and hashlib.sha256(blob).hexdigest() == sha)
+    raw = json.loads(blob)
+    projects = raw["projects"]
+    revoked = []
+    for entry in raw.get("revoked") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
+            digest = entry.get("sha256") if isinstance(entry.get("sha256"), str) else None
+            revoked.append({"project": entry["id"], "sha256": digest})
     idx = {"projects": projects}
     ok = []; refused = {}
     for pr in idx["projects"]:
