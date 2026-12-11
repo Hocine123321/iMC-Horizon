@@ -9348,118 +9348,6 @@ index 1b0811b8..a1ade111 100644
      }
      Ok(())
  }
-diff --git a/crates/horizon-client/src/game/auto_performance.rs b/crates/horizon-client/src/game/auto_performance.rs
-new file mode 100644
-index 00000000..2d1d8aa3
---- /dev/null
-+++ b/crates/horizon-client/src/game/auto_performance.rs
-@@ -0,0 +1,106 @@
-+//! Auto Performance, the game's side (`horizon_client_input::auto_performance` holds the rules).
-+//!
-+//! Every 5 seconds it asks iOS how much more memory the app may use. That is one counter read
-+//! (`os_proc_available_memory`), so the frame loop pays an `Instant` comparison on the other
-+//! frames and a few microseconds on this one. The answer goes to the governor, which says how
-+//! far the render distance, the far terrain and the resolution may go right now. Those caps are
-+//! applied on top of the player's settings where they are read, and the player's own values in
-+//! `options.txt` are never rewritten.
-+use super::Game;
-+use horizon_client_input::auto_performance::{CHECK_EVERY_SECS, Caps, Wanted};
-+use std::time::{Duration, Instant};
-+
-+/// The state the game keeps between frames.
-+#[derive(Debug, Default)]
-+pub(super) struct AutoPerformance {
-+    governor: horizon_client_input::auto_performance::Governor,
-+    last_check: Option<Instant>,
-+    /// The caps in force now.
-+    pub(super) caps: Caps,
-+}
-+
-+impl Game<'_> {
-+    /// Called every frame. Does nothing until the next reading is due.
-+    pub(super) fn auto_performance_frame(&mut self) {
-+        let due = self
-+            .auto_performance
-+            .last_check
-+            .is_none_or(|at| at.elapsed() >= Duration::from_secs_f64(CHECK_EVERY_SECS));
-+        if !due {
-+            return;
-+        }
-+        self.auto_performance.last_check = Some(Instant::now());
-+        let config = self.settings.imc.auto.clone();
-+        let available_mb = horizon_threads::process_memory::available_bytes().map(|b| b >> 20);
-+        let wanted = Wanted {
-+            render_distance: self.settings.render_distance.max(0) as u32,
-+            lod_distance: self.settings.horizon.lod_distance,
-+            resolution_scale: self.settings.horizon.resolution_scale,
-+        };
-+        let now = self.started.elapsed().as_secs_f64();
-+        let caps = self
-+            .auto_performance
-+            .governor
-+            .tick(&config, wanted, available_mb, now);
-+        if caps == self.auto_performance.caps {
-+            return;
-+        }
-+        log::info!(
-+            "Horizon: Auto Performance {} ({} MB available): render distance {:?}, far terrain {:?}, resolution {:?}",
-+            if caps.any() { "holding back" } else { "lifted" },
-+            available_mb.unwrap_or(0),
-+            caps.render_distance,
-+            caps.lod_distance,
-+            caps.resolution_scale,
-+        );
-+        self.auto_performance.caps = caps;
-+        // The same path a change in Options takes: the radius, the sections and the post pass.
-+        self.apply_settings();
-+    }
-+
-+    /// The player's render distance, held to the cap.
-+    pub(super) fn capped_render_distance(&self) -> i32 {
-+        let wanted = self.settings.render_distance;
-+        match self.auto_performance.caps.render_distance {
-+            Some(cap) => wanted.min(cap as i32),
-+            None => wanted,
-+        }
-+    }
-+
-+    /// The player's world resolution scale, held to the cap.
-+    pub(super) fn capped_resolution_scale(&self) -> u32 {
-+        horizon_client_input::auto_performance::capped(
-+            self.settings.horizon.resolution_scale,
-+            self.auto_performance.caps.resolution_scale,
-+        )
-+    }
-+
-+    /// One line for the options page: whether anything is held back right now.
-+    pub(super) fn auto_performance_status(&self) -> Option<String> {
-+        let caps = self.auto_performance.caps;
-+        if !self.settings.imc.auto.enabled {
-+            return None;
-+        }
-+        if !caps.any() {
-+            return Some("Auto Performance: nothing held back".to_owned());
-+        }
-+        let mut parts = Vec::new();
-+        if let Some(d) = caps.render_distance {
-+            parts.push(format!("render distance {d}"));
-+        }
-+        if let Some(d) = caps.lod_distance {
-+            parts.push(if d == 0 {
-+                "far terrain off".to_owned()
-+            } else {
-+                format!("far terrain {d}")
-+            });
-+        }
-+        if let Some(s) = caps.resolution_scale {
-+            parts.push(format!("resolution {s}%"));
-+        }
-+        Some(format!(
-+            "Auto Performance is holding back: {}",
-+            parts.join(", ")
-+        ))
-+    }
-+}
 diff --git a/crates/horizon-client/src/game/interface/chat.rs b/crates/horizon-client/src/game/interface/chat.rs
 index 7e614e3c..d4628f33 100644
 --- a/crates/horizon-client/src/game/interface/chat.rs
@@ -10049,941 +9937,11 @@ index d88543aa..b8de5e33 100644
              }
              self.menu.options.set_shader_pack_loading(
                  self.renderer
-diff --git a/crates/horizon-client/src/game/ios_loading_veil.rs b/crates/horizon-client/src/game/ios_loading_veil.rs
-new file mode 100644
-index 00000000..fbfd633d
---- /dev/null
-+++ b/crates/horizon-client/src/game/ios_loading_veil.rs
-@@ -0,0 +1,85 @@
-+//! iMC (iOS): the title menu while the game files are still loading.
-+//!
-+//! The startup menu is drawn as soon as its artwork arrives, but a finger does nothing on it until the game
-+//! itself is built (touch is only read by `Game`), so a live-looking title screen read as a frozen one. While
-+//! the loading screen shows the menu on iOS, this veil greys it out and says what is happening in the bottom
-+//! right corner: "Loading game files..." with a turning ring of dots. Drawn by `Loading::draw_menu` only.
-+use horizon_client::hud::{HudAtlas, HudBatch};
-+
-+/// What the corner says. Its dots count up and start again (`dots_shown`).
-+const LABEL: &str = "Loading game files";
-+/// Dots in the ring, and how many turns it makes in a second.
-+const RING_DOTS: usize = 12;
-+const TURNS_PER_SECOND: f32 = 1.0;
-+/// The ring's radius and a dot's side, in GUI pixels, and the gap to the screen's corner.
-+const RING_RADIUS: f32 = 6.0;
-+const DOT_SIDE: f32 = 2.5;
-+const MARGIN: f32 = 10.0;
-+/// The grey the menu is dimmed with (black at about 60 %).
-+const DIM: u32 = 0x9900_0000;
-+
-+/// How many of the label's three dots show `secs` into the load: 0, 1, 2, 3, 0 ... every 0.4 s.
-+pub(super) fn dots_shown(secs: f32) -> usize {
-+    ((secs.max(0.0) / 0.4) as usize) % 4
-+}
-+
-+/// The ring's alpha for dot `i` when dot `head` leads: the head is solid and the dots behind it fade out.
-+pub(super) fn dot_alpha(head: usize, i: usize) -> u32 {
-+    let behind = (head + RING_DOTS - i % RING_DOTS) % RING_DOTS;
-+    let fade = 1.0 - behind as f32 / RING_DOTS as f32;
-+    (48.0 + 207.0 * fade).round() as u32
-+}
-+
-+/// Dims the whole screen and draws the label and the ring bottom right. `secs` is any steadily growing
-+/// time (the loading screen's age), which turns the ring.
-+pub(super) fn draw(batch: &mut HudBatch, atlas: &HudAtlas, secs: f32) {
-+    let (w, h) = (batch.width, batch.height);
-+    batch.fill(atlas, 0.0, 0.0, w, h, DIM);
-+    // The ring's centre, and the label to its left, both clear of the corner.
-+    let centre = (
-+        w - MARGIN - RING_RADIUS - DOT_SIDE / 2.0,
-+        h - MARGIN - RING_RADIUS - DOT_SIDE / 2.0,
-+    );
-+    let head = ((secs.max(0.0) * TURNS_PER_SECOND * RING_DOTS as f32) as usize) % RING_DOTS;
-+    for i in 0..RING_DOTS {
-+        // Dot 0 is at the top; the ring turns clockwise as the head's index grows.
-+        let angle = std::f32::consts::TAU * i as f32 / RING_DOTS as f32;
-+        let x = centre.0 + RING_RADIUS * angle.sin() - DOT_SIDE / 2.0;
-+        let y = centre.1 - RING_RADIUS * angle.cos() - DOT_SIDE / 2.0;
-+        let colour = (dot_alpha(head, i) << 24) | 0x00FF_FFFF;
-+        batch.fill(atlas, x, y, DOT_SIDE, DOT_SIDE, colour);
-+    }
-+    // The label is placed for all three dots, so it does not shift as they come and go.
-+    let full = format!("{LABEL}...");
-+    let shown = format!("{LABEL}{}", ".".repeat(dots_shown(secs)));
-+    let width = HudBatch::text_width(atlas, &full);
-+    let x = centre.0 - RING_RADIUS - DOT_SIDE - 6.0 - width;
-+    let y = centre.1 - 4.0;
-+    batch.text(atlas, &shown, x, y, 0xFFFF_FFFF, true);
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+
-+    #[test]
-+    fn the_label_dots_count_up_and_start_again() {
-+        let shown: Vec<usize> = [0.0, 0.5, 0.9, 1.3, 1.7, 2.1].map(dots_shown).to_vec();
-+        assert_eq!(shown, [0, 1, 2, 3, 0, 1]);
-+        assert_eq!(dots_shown(-1.0), 0, "a clock that ran backwards shows no dots");
-+    }
-+
-+    #[test]
-+    fn the_ring_is_solid_at_the_head_and_fades_behind_it() {
-+        assert_eq!(dot_alpha(4, 4), 0xFF);
-+        assert!(dot_alpha(4, 3) < dot_alpha(4, 4), "the dot behind the head is dimmer");
-+        assert!(dot_alpha(4, 5) < dot_alpha(4, 3), "the one ahead of it has faded the most");
-+        // Wrapping round the ring: the head at 0 has dot 11 right behind it.
-+        assert!(dot_alpha(0, RING_DOTS - 1) > dot_alpha(0, 1));
-+        for head in 0..RING_DOTS {
-+            for i in 0..RING_DOTS {
-+                assert!((0x30..=0xFF).contains(&dot_alpha(head, i)));
-+            }
-+        }
-+    }
-+}
-diff --git a/crates/horizon-client/src/game/lifecycle.rs b/crates/horizon-client/src/game/lifecycle.rs
-new file mode 100644
-index 00000000..1b72e1c3
---- /dev/null
-+++ b/crates/horizon-client/src/game/lifecycle.rs
-@@ -0,0 +1,47 @@
-+//! The phone's app lifecycle: the app goes inactive (Control Center, a call, the home
-+//! gesture) and the system may then end it without warning, or it warns that memory is short.
-+//!
-+//! winit calls `suspended` for iOS `applicationWillResignActive` and `memory_warning` for
-+//! `applicationDidReceiveMemoryWarning`. Nothing here ends the session: the world is saved in
-+//! place, as `horizon-ctl save` does, so coming back finds the game as it was.
-+use super::event_loop::EventLoopCtl;
-+use super::{Game, Screen};
-+use std::time::{Duration, Instant};
-+
-+/// A save on every Control Center pull would stall the game each time: no more often than this.
-+const SUSPEND_SAVE_EVERY: Duration = Duration::from_secs(30);
-+
-+impl Game<'_> {
-+    /// The app is no longer the active one: let go of every held input, then save the world.
-+    pub(super) fn app_suspended(&mut self, event_loop: &dyn EventLoopCtl) {
-+        // A finger that went down before the app left never sends its release.
-+        self.touch_release_all(event_loop);
-+        self.pad_cancel_inputs(event_loop);
-+        if !self.suspend_save_due() {
-+            return;
-+        }
-+        match self.save_game() {
-+            Ok(()) => self.last_suspend_save = Some(Instant::now()),
-+            Err(e) => log::warn!("Horizon: saving as the app went inactive failed: {e}"),
-+        }
-+    }
-+
-+    /// A world of this window's own is open and nothing is already closing it.
-+    fn suspend_save_due(&self) -> bool {
-+        self.title.is_none()
-+            && self.remote.is_none()
-+            && self.pending_save.is_none()
-+            && !self.saved_for_exit
-+            && self.screen != Screen::Win
-+            && self
-+                .last_suspend_save
-+                .is_none_or(|at| at.elapsed() >= SUSPEND_SAVE_EVERY)
-+    }
-+
-+    /// The system is short of memory: hand back what the allocator holds free. It frees only
-+    /// pages nothing uses, so nothing the game needs is lost.
-+    pub(super) fn app_memory_warning(&mut self) {
-+        log::warn!("Horizon: memory warning from the system");
-+        horizon_threads::release_free_memory();
-+    }
-+}
-diff --git a/crates/horizon-client/src/game/network/remote/connection.rs b/crates/horizon-client/src/game/network/remote/connection.rs
-index 396cc6be..f15b42ed 100644
---- a/crates/horizon-client/src/game/network/remote/connection.rs
-+++ b/crates/horizon-client/src/game/network/remote/connection.rs
-@@ -252,7 +252,7 @@ impl Game<'_> {
-             self.res.threads(),
-         );
-         streaming.remote = true;
--        streaming.radius = self.settings.render_distance;
-+        streaming.radius = self.capped_render_distance();
-         self.streaming = streaming;
-         self.world = Game::world_for_mods(self.res.facts().air, 0);
-         self.save = Arc::new(SaveDir::new(
-@@ -532,7 +532,7 @@ impl Game<'_> {
-             self.res.threads(),
-         );
-         streaming.remote = true;
--        streaming.radius = self.settings.render_distance;
-+        streaming.radius = self.capped_render_distance();
-         self.streaming = streaming;
-         self.world = Game::world_for_mods(self.res.facts().air, 0);
-         self.save = Arc::new(SaveDir::new(
-diff --git a/crates/horizon-client/src/game/runtime/agent/mod.rs b/crates/horizon-client/src/game/runtime/agent/mod.rs
-index 3eea4a92..00b48c5d 100644
---- a/crates/horizon-client/src/game/runtime/agent/mod.rs
-+++ b/crates/horizon-client/src/game/runtime/agent/mod.rs
-@@ -503,6 +503,7 @@ impl Game<'_> {
-             Screen::DebugOptions => "debug-options",
-             Screen::Mod => "mod",
-             Screen::HudEditor => "hud-editor",
-+            Screen::TouchEditor => "touch-editor",
-             Screen::Studio => "studio",
-             Screen::EmoteWheel => "emote-wheel",
-         }
-diff --git a/crates/horizon-client/src/game/runtime/control.rs b/crates/horizon-client/src/game/runtime/control.rs
-index 33b03ad7..cb26db91 100644
---- a/crates/horizon-client/src/game/runtime/control.rs
-+++ b/crates/horizon-client/src/game/runtime/control.rs
-@@ -1332,6 +1332,8 @@ impl Game<'_> {
-                     "graphics" => Page::Graphics,
-                     "graphics-advanced" => Page::GraphicsAdvanced,
-                     "graphics-hdr" => Page::GraphicsHdr,
-+                    "graphics-imc" => Page::GraphicsImc,
-+                    "controls-touch" => Page::ControlsTouch,
-                     "extras" => Page::Extras,
-                     "pvp" => Page::Pvp,
-                     "credits" => Page::Credits,
-@@ -1600,6 +1602,7 @@ impl Game<'_> {
-             Screen::DebugOptions => "debug-options",
-             Screen::Mod => "mod",
-             Screen::HudEditor => "hud-editor",
-+            Screen::TouchEditor => "touch-editor",
-             Screen::Studio => "studio",
-             Screen::EmoteWheel => "emote-wheel",
-         }
-diff --git a/crates/horizon-client/src/game/runtime/launch_options.rs b/crates/horizon-client/src/game/runtime/launch_options.rs
-index fafff787..6677b17f 100644
---- a/crates/horizon-client/src/game/runtime/launch_options.rs
-+++ b/crates/horizon-client/src/game/runtime/launch_options.rs
-@@ -84,6 +84,24 @@ pub(crate) struct Options {
-     pub(super) session_stdin: bool,
- }
- 
-+    /// iMC (iOS, hold armed): reads the session file now, after Play. Same rules as the start's read; a
-+    /// bad or missing file leaves the game offline. Does nothing when there is no file to read.
-+    pub(super) fn apply_late_session(&mut self) {
-+        let Some(path) = self.session_file.take().filter(|p| !p.is_empty()) else {
-+            return;
-+        };
-+        if !std::path::Path::new(&path).exists() {
-+            return;
-+        }
-+        match horizon_client::auth::AuthSession::load(path.as_ref()) {
-+            Ok(session) => {
-+                self.player_name = Some(session.name.clone());
-+                horizon_client::auth::set_current(session);
-+                horizon_client::auth::prepare_chat_keys(true);
-+            }
-+            Err(e) => eprintln!("Horizon: not signed in: {e}"),
-+        }
-+    }
- impl Options {
-     /// Whether this `Game` is the process's client start: not a dedicated server, and not
-     /// a splitscreen guest, whose `run` is another local player joining the same process.
-@@ -115,8 +133,12 @@ impl Options {
-         }
-         // The launcher's account: online-mode servers need it. A bad file
-         // only leaves the game offline.
-+        // iMC (iOS): with the hold armed the account is read after Play (`Options::apply_late_session`),
-+        // because the launcher writes the file at Play and the engine refuses a file older than 2 minutes.
-         let session = if o.developer_single_player {
-             Ok(None)
-+        } else if horizon_client_input::ios_hold::armed() && o.session_file.is_some() {
-+            Ok(None)
-         } else if o.session_stdin {
-             let mut text = String::new();
-             std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
-diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..ec2dc5fe 100644
---- a/crates/horizon-client/src/game/runtime/loading_screen.rs
-+++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
-@@ -115,9 +115,14 @@ impl Loading {
-         );
-         // `--offscreen` renders into a texture: its window would only show white.
-         let window_step = startup::step("window.create");
-+        let attributes = match horizon_client::window::creation_size(
-+            winit::dpi::LogicalSize::new(size[0], size[1]),
-+        ) {
-+            Some(size) => attributes.with_inner_size(size),
-+            None => attributes,
-+        };
-         let window = match event_loop.create_window(
-             attributes
--                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
-                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
-                 .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
-         ) {
-@@ -209,11 +214,15 @@ impl Loading {
-     }
-     /// The menu bundle arrived: rebuild the loading screen with the real atlas
-     /// and title panorama.
-+    // Not inlined: on iOS the main thread has 1 MB of stack, and this builds the second renderer.
-+    // Its callers' frames must not grow by what it holds (see docs/IOS_CRASH_STACK.md).
-+    #[inline(never)]
-     pub(super) fn set_ui(&mut self, gui: UiResources, root: PathBuf) {
-         log::info!(
-             "Horizon: loading the title artwork after {} ms",
-             self.started.elapsed().as_millis()
-         );
-+        horizon_client::gfx::breadcrumb("set_ui: title artwork arrived");
-         let additional = self
-             .options
-             .as_ref()
-@@ -232,6 +241,7 @@ impl Loading {
-             renderer.release_surface();
-         }
-         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
-+        horizon_client::gfx::breadcrumb("set_ui: building the title renderer");
-         let _step = startup::step("renderer.title_artwork");
-         match loading_renderer(
-             window,
-@@ -242,6 +252,7 @@ impl Loading {
-             self.settings.horizon.effective_api(),
-             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
-             self.settings.horizon.ray_tracing,
-+                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
-         ) {
-             Ok(r) => {
-                 self.renderer = Some(r);
-@@ -268,12 +279,32 @@ impl Loading {
-             event_loop.exit();
-             return;
-         }
-+        // iMC (iOS): the window waited for Play as a portrait window; the game is landscape (ios_hold).
-+        #[cfg(target_os = "ios")]
-+        if horizon_client_input::ios_hold::take_landscape_switch()
-+            && let Some(w) = &self.window
-+        {
-+            winit::platform::ios::WindowExtIOS::set_valid_orientations(
-+                &**w,
-+                winit::platform::ios::ValidOrientations::Landscape,
-+            );
-+        }
-         if let Err(error) = self.poll_menu_resources() {
-             self.error = Some(error);
-             event_loop.exit();
-             return;
-         }
-         self.poll_menu_realms(event_loop);
-+        // iMC (iOS, Play without closing the app): while the engine waits for Play the launcher covers this window, so
-+        // nothing is drawn and the loop wakes only a few times a second. It used to render the title panorama at full
-+        // speed behind the launcher, which heated the phone and competed with the launcher's own drawing. Never true
-+        // unless the shell armed the hold, so every other build and run behaves as before.
-+        if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
-+            event_loop.set_control_flow(ControlFlow::WaitUntil(
-+                Instant::now() + std::time::Duration::from_millis(50),
-+            ));
-+            return;
-+        }
-         if self.title_drawn
-             && self
-                 .options
-@@ -299,6 +330,10 @@ impl Loading {
-         event_loop.set_control_flow(ControlFlow::Poll);
-     }
-     pub(super) fn draw(&mut self) {
-+        // iMC (iOS): nothing is drawn while the hold waits for Play (see about_to_wait).
-+        if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
-+            return;
-+        }
-         let Some(size) = self
-             .renderer
-             .as_ref()
-@@ -332,12 +367,24 @@ impl Loading {
-             );
-         }
-     }
-+    // Not inlined, and small: it builds the world renderer, so on iOS (1 MB of main-thread stack)
-+    // it must not hold the `Game` that `finish_game` creates afterwards. rustc reserves a
-+    // function's whole frame on entry, so the two halves are two functions
-+    // (docs/IOS_CRASH_STACK.md).
-+    #[inline(never)]
-     pub(super) fn finish(
-         &mut self,
--        mut loaded: Loaded,
-+        loaded: Loaded,
-     ) -> Result<Option<Box<dyn GameApp<'static>>>> {
-+        horizon_client::gfx::breadcrumb("finish: starting the game");
-         let handoff_at = Instant::now();
-         let mut options = self.options.take().ok_or("loading already finished")?;
-+        // iMC (iOS): the account the launcher wrote at Play (a no-op unless the hold was armed).
-+        options.apply_late_session();
-+        // iMC (iOS): the launcher's settings files, as they are now (a no-op unless the hold was armed).
-+        if horizon_client_input::ios_hold::armed() {
-+            self.settings.reload_launcher_files(&Game::options_path());
-+        }
-         options.resources = loaded.root.clone();
-         // StartupMenu owns world selection until it can hand it to Game.
-         options.world = None;
-@@ -355,6 +402,7 @@ impl Loading {
-             }
-         }
-         let renderer_at = Instant::now();
-+        horizon_client::gfx::breadcrumb("finish: building the world renderer");
-         let renderer = startup::time("renderer.world", || {
-             build_renderer(
-                 window.clone(),
-@@ -382,7 +430,40 @@ impl Loading {
-             "Horizon: world renderer ready after {} ms",
-             self.started.elapsed().as_millis()
-         );
-+        horizon_client::gfx::breadcrumb("finish: world renderer ready");
-         let renderer_ms = renderer_at.elapsed().as_millis();
-+        self.finish_game(
-+            Handoff {
-+                options,
-+                gui,
-+                window,
-+                renderer,
-+                handoff_at,
-+                renderer_ms,
-+            },
-+            Loaded {
-+                renderer_cpu: None,
-+                ..loaded
-+            },
-+        )
-+    }
-+    /// The second half of `finish`: the audio device and the game itself. Its frame holds the
-+    /// `Game` (hundreds of kilobytes), which is why it is not part of `finish`: the world
-+    /// renderer above is built while that frame does not exist yet.
-+    #[inline(never)]
-+    fn finish_game(
-+        &mut self,
-+        handoff: Handoff,
-+        mut loaded: Loaded,
-+    ) -> Result<Option<Box<dyn GameApp<'static>>>> {
-+        let Handoff {
-+            options,
-+            gui,
-+            window,
-+            renderer,
-+            handoff_at,
-+            renderer_ms,
-+        } = handoff;
-         // Audio is created on the main thread, after the core is ready.
-         let audio = if !options.execution_role.is_client() {
-             Audio::silent(&loaded.pack.source)
-@@ -399,10 +480,20 @@ impl Loading {
-         let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
-         // The game borrows its shared resources for the process's lifetime,
-         // like the single copy an integrated server would share.
--        let res: &'static Arc<Resources> = Box::leak(Box::new(loaded.resources));
-+        // iMC (iOS, Play without closing the app): a leaked copy per Play would stay in memory through every Quit Game.
-+        // When the hold is armed the first Play's copy is kept in a static and every later Play uses it (the prepared
-+        // game files do not change inside one run of the app; the packs are loaded separately). Unarmed, as always.
-+        let res: &'static Arc<Resources> = if horizon_client_input::ios_hold::armed() {
-+            static SHARED: std::sync::OnceLock<Arc<Resources>> = std::sync::OnceLock::new();
-+            SHARED.get_or_init(|| loaded.resources)
-+        } else {
-+            Box::leak(Box::new(loaded.resources))
-+        };
-         let game_at = Instant::now();
-         let game_step = startup::step("handoff.start_game");
--        let Some(mut game) = start_game(
-+        // The `Game` is on the heap from `Game::new_boxed` on, so this frame only holds a pointer
-+        // while `start_game` runs (docs/IOS_CRASH_STACK.md).
-+        let started = start_boxed(
-             res,
-             loaded.pack,
-             gui,
-@@ -416,12 +507,34 @@ impl Loading {
-             loaded.game_cpu,
-             std::mem::take(&mut loaded.client_applies),
-             loaded.entity_models,
--        )?
--        else {
-+        )?;
-+        let Some(game) = started else {
-             return Ok(None);
-         };
-         drop(game_step);
--        let game_ms = game_at.elapsed().as_millis();
-+        horizon_client::gfx::breadcrumb("finish: game started");
-+        self.finish_started(
-+            game,
-+            window,
-+            renderer,
-+            handoff_at,
-+            renderer_ms,
-+            game_at.elapsed().as_millis(),
-+        )
-+    }
-+    /// The last part of `finish`: the world renderer and the window go into the game, and the
-+    /// game becomes the application. Not part of `finish_game`, so that `start_game` runs without
-+    /// this frame beneath it.
-+    #[inline(never)]
-+    fn finish_started(
-+        &mut self,
-+        mut game: Box<Game<'static>>,
-+        window: Arc<Window>,
-+        renderer: Renderer,
-+        handoff_at: Instant,
-+        renderer_ms: u128,
-+        game_ms: u128,
-+    ) -> Result<Option<Box<dyn GameApp<'static>>>> {
-         game.renderer = Some(renderer);
-         game.resize_state = Some(game.resize_state_of(window.inner_size()));
-         game.window = Some(window);
-@@ -446,27 +559,154 @@ impl Loading {
-             renderer_ms,
-             game_ms
-         );
--        Ok(Some(app_hook::app_for(game)))
-+        Ok(Some(app_hook::app_for_boxed(game)))
-     }
- }
- 
-+/// `start_game`, in a frame of its own so `finish_game` stays small beneath it. `start_game` and
-+/// `Game::new_boxed` build the `Game` on the heap, so nothing here holds one by value.
-+#[inline(never)]
-+#[allow(clippy::too_many_arguments)]
-+fn start_boxed(
-+    res: &'static Arc<Resources>,
-+    pack: PackResources,
-+    gui: UiResources,
-+    options: Options,
-+    pack_error: Option<String>,
-+    audio: Audio,
-+    vanilla_root: PathBuf,
-+    started: Instant,
-+    rest_loader: Option<WorldRestLoader>,
-+    settings: Option<Settings>,
-+    prepared: Option<GameCpuResources>,
-+    client_applies: Vec<client_reload::PreparedClientReload>,
-+    entity_models: Option<Arc<horizon_client::mobs::EntityModelDocument>>,
-+) -> Result<Option<Box<Game<'static>>>> {
-+    start_game(
-+        res,
-+        pack,
-+        gui,
-+        options,
-+        pack_error,
-+        audio,
-+        vanilla_root,
-+        started,
-+        rest_loader,
-+        settings,
-+        prepared,
-+        client_applies,
-+        entity_models,
-+    )
-+}
-+
-+/// What `finish` hands to `finish_game`: the values it made or took before the world renderer.
-+struct Handoff {
-+    options: Options,
-+    gui: UiResources,
-+    window: Arc<Window>,
-+    renderer: Renderer,
-+    handoff_at: Instant,
-+    renderer_ms: u128,
-+}
-+
- /// The application: the loading screen until the resources are ready, then
- /// the game itself, on the same event loop and window.
- pub(super) enum App {
-     Loading(Box<Loading>),
-     Ready(Box<dyn GameApp<'static>>),
-+    /// iMC (iOS, Play without closing the app): Quit Game took the engine back here. No game, no window, nothing
-+    /// loaded: the launcher is showing and the engine waits (waking every 50 ms) for the next Play, which builds a new
-+    /// `Loading` exactly as a first start does. Never entered unless the shell allowed it (`ios_hold`), so every
-+    /// other build and run only ever has the two states above (docs/IN_PROCESS_PLAY_DESIGN.md).
-+    Idle,
- }
-+
-+/// What a new `Loading` needs, kept from the first start of an armed (in-process) run, so Quit Game can come back
-+/// here and the next Play can start over. The main thread owns it (winit's loop), hence a thread-local.
-+#[derive(Clone)]
-+pub(super) struct Relaunch {
-+    pub(super) options: Options,
-+    pub(super) settings: Settings,
-+    pub(super) vanilla_root: PathBuf,
-+    pub(super) started: Instant,
-+}
-+thread_local! {
-+    static RELAUNCH: RefCell<Option<Relaunch>> = const { RefCell::new(None) };
-+}
-+/// Called once by the first start when the hold is armed.
-+pub(super) fn keep_relaunch(relaunch: Relaunch) {
-+    RELAUNCH.with(|slot| *slot.borrow_mut() = Some(relaunch));
-+}
-+
-+/// Quit Game under the iOS in-process Play: end the game (or the loading screen) cleanly, drop it and its window, and
-+/// wait for the next Play. Its own frame so `about_to_wait`'s stays small (docs/IOS_CRASH_STACK.md).
-+#[inline(never)]
-+fn go_idle(app: &mut App, event_loop: &ActiveEventLoop) {
-+    if let App::Ready(game) = app {
-+        // The same clean stop the process end runs: pads closed, world saved (none is open at the title), reports.
-+        game.exiting(event_loop);
-+    }
-+    // Dropping the old value frees the game, its renderer and its window.
-+    *app = App::Idle;
-+    event_loop.set_control_flow(ControlFlow::WaitUntil(
-+        Instant::now() + std::time::Duration::from_millis(50),
-+    ));
-+    log::info!("Horizon: back to Idle (Quit Game), waiting for Play");
-+    if !horizon_client_input::ios_hold::enter_idle() {
-+        // The hold was cancelled: the app is leaving for good.
-+        event_loop.exit();
-+    }
-+}
-+
-+/// Play was pressed while Idle: a new `Loading`, its window and boot renderer made now.
-+#[inline(never)]
-+fn play_again(app: &mut App, event_loop: &ActiveEventLoop) {
-+    let Some(r) = RELAUNCH.with(|slot| slot.borrow().clone()) else {
-+        log::error!("Horizon: Play while Idle, but the first start's options were not kept");
-+        event_loop.exit();
-+        return;
-+    };
-+    log::info!("Horizon: Play after Idle, loading again");
-+    // iMC (iOS): the settings as the files hold them now. `r.settings` is the app's start; the game session that just ended
-+    // saved its own changes, and the launcher may have changed more, so a Play after Quit Game started from stale values.
-+    let settings = Settings::load(&Game::options_path());
-+    match loading_app(r.options, settings, r.vanilla_root, None, r.started) {
-+        Ok(mut fresh) => {
-+            if let App::Loading(loading) = &mut fresh {
-+                loading.resumed(event_loop);
-+            }
-+            *app = fresh;
-+        }
-+        Err(e) => {
-+            log::error!("Horizon: could not start loading again: {e}");
-+            event_loop.exit();
-+        }
-+    }
-+}
-+
- impl ApplicationHandler for App {
-     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-         match self {
-             App::Loading(loading) => loading.resumed(event_loop),
-             App::Ready(game) => game.resumed(event_loop),
-+            App::Idle => {}
-+        }
-+    }
-+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-+        if let App::Ready(game) = self {
-+            game.suspended(event_loop);
-+        }
-+    }
-+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
-+        if let App::Ready(game) = self {
-+            game.memory_warning(event_loop);
-         }
-     }
-     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-         match self {
-             App::Loading(loading) => loading.window_event(event_loop, id, event),
-             App::Ready(game) => game.window_event(event_loop, id, event),
-+            App::Idle => {}
-         }
-     }
-     fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -480,11 +720,31 @@ impl ApplicationHandler for App {
-             Ready(Box<dyn GameApp<'static>>),
-             Done,
-             Failed(Box<dyn std::error::Error>),
-+            /// iMC (iOS): Quit Game under in-process Play.
-+            Idle,
-+            /// iMC (iOS): Play was pressed while Idle.
-+            Play,
-         }
-         let step = match self {
-             App::Ready(game) => {
-                 game.about_to_wait(event_loop);
--                return;
-+                if !horizon_client_input::ios_hold::take_quit_request() {
-+                    return;
-+                }
-+                Step::Idle
-+            }
-+            App::Idle => {
-+                if horizon_client_input::ios_hold::state()
-+                    == horizon_client_input::ios_hold::State::Released
-+                {
-+                    Step::Play
-+                } else {
-+                    // Nothing to draw or load: the launcher covers the screen. A few wake-ups a second.
-+                    event_loop.set_control_flow(ControlFlow::WaitUntil(
-+                        Instant::now() + std::time::Duration::from_millis(50),
-+                    ));
-+                    return;
-+                }
-             }
-             App::Loading(loading) => {
-                 loading.about_to_wait(event_loop);
-@@ -492,22 +752,28 @@ impl ApplicationHandler for App {
-                     event_loop.exit();
-                     return;
-                 }
--                match if loading.menu.reload_packs || !loading.ready_for_handoff() {
--                    None
-+                if horizon_client_input::ios_hold::take_quit_request() {
-+                    Step::Idle
-                 } else {
--                    loading.loaded.take()
--                } {
--                    None => Step::Waiting,
--                    Some(Err(e)) => Step::Failed(e.into()),
--                    Some(Ok(loaded)) => match loading.finish(loaded) {
--                        Ok(Some(game)) => Step::Ready(game),
--                        Ok(None) => Step::Done,
--                        Err(e) => Step::Failed(e),
--                    },
-+                    match if loading.menu.reload_packs || !loading.ready_for_handoff() {
-+                        None
-+                    } else {
-+                        loading.loaded.take()
-+                    } {
-+                        None => Step::Waiting,
-+                        Some(Err(e)) => Step::Failed(e.into()),
-+                        Some(Ok(loaded)) => match loading.finish(loaded) {
-+                            Ok(Some(game)) => Step::Ready(game),
-+                            Ok(None) => Step::Done,
-+                            Err(e) => Step::Failed(e),
-+                        },
-+                    }
-                 }
-             }
-         };
-         match step {
-+            Step::Idle => go_idle(self, event_loop),
-+            Step::Play => play_again(self, event_loop),
-             Step::Waiting => {}
-             Step::Ready(game) => *self = App::Ready(game),
-             Step::Done => event_loop.exit(),
-diff --git a/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs b/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
-index 13c9c7f2..ae5f27d0 100644
---- a/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
-+++ b/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
-@@ -42,3 +42,15 @@ pub(super) fn app_for<'a>(game: Game<'a>) -> Box<dyn GameApp<'a> + 'a> {
-         None => Box::new(game),
-     }
- }
-+
-+/// iMC (iOS): `app_for` from a game already on the heap. On iOS the main thread has 1 MB of stack and a
-+/// `Game` is hundreds of kilobytes, so the caller never holds one by value: with no factory registered the
-+/// box itself becomes the handler (no move); with one, the move happens in this frame alone
-+/// (docs/IOS_CRASH_STACK.md).
-+#[inline(never)]
-+pub(super) fn app_for_boxed<'a>(game: Box<Game<'a>>) -> Box<dyn GameApp<'a> + 'a> {
-+    match FACTORY.get() {
-+        Some(factory) => factory(*game),
-+        None => game,
-+    }
-+}
-diff --git a/crates/horizon-client/src/game/runtime/loading_window.rs b/crates/horizon-client/src/game/runtime/loading_window.rs
-index 026f15a1..10df11d5 100644
---- a/crates/horizon-client/src/game/runtime/loading_window.rs
-+++ b/crates/horizon-client/src/game/runtime/loading_window.rs
-@@ -147,6 +147,8 @@ pub(super) fn build_renderer(
- /// The loading screen's renderer: one atlas (the boot screen's until the
- /// pack's GUI atlas is ready) over one opaque white block-sprite layer, an
- /// empty border texture and the title panorama once the menu bundle is ready.
-+// Not inlined: `Renderer::new` runs inside it, and on iOS the main thread has 1 MB of stack.
-+#[inline(never)]
- pub(super) fn loading_renderer(
-     window: Arc<Window>,
-     offscreen: bool,
-@@ -322,7 +324,7 @@ pub(super) fn start_game<'a>(
-     prepared: Option<GameCpuResources>,
-     client_applies: Vec<client_reload::PreparedClientReload>,
-     entity_models: Option<Arc<horizon_client::mobs::EntityModelDocument>>,
--) -> Result<Option<Game<'a>>> {
-+) -> Result<Option<Box<Game<'a>>>> {
-     let handoff = prepared.is_some();
-     let mut settings = match settings {
-         Some(settings) => settings,
-@@ -344,7 +346,7 @@ pub(super) fn start_game<'a>(
-             entity_models.as_deref(),
-         )?),
-     };
--    let mut game = Game::new(res, pack, gui, options, settings, audio, prepared)?;
-+    let mut game = Game::new_boxed(res, pack, gui, options, settings, audio, prepared)?;
-     // `new DebugRenderer()` refreshes its list.
-     game.refresh_debug_renderers();
-     game.rest_loader = rest_loader;
-diff --git a/crates/horizon-client/src/game/runtime/no_resources.rs b/crates/horizon-client/src/game/runtime/no_resources.rs
-index dfb8aa90..6afb5b7d 100644
---- a/crates/horizon-client/src/game/runtime/no_resources.rs
-+++ b/crates/horizon-client/src/game/runtime/no_resources.rs
-@@ -103,9 +103,15 @@ impl ApplicationHandler for Missing {
-         if self.window.is_some() {
-             return;
-         }
--        let attributes =
--            horizon_client::window::with_icon(Window::default_attributes().with_title("Horizon"))
--                .with_inner_size(winit::dpi::LogicalSize::new(1040.0, 700.0));
-+        let attributes = horizon_client::window::with_icon(
-+            Window::default_attributes().with_title("Horizon"),
-+        );
-+        let attributes = match horizon_client::window::creation_size(
-+            winit::dpi::LogicalSize::new(1040.0, 700.0),
-+        ) {
-+            Some(size) => attributes.with_inner_size(size),
-+            None => attributes,
-+        };
-         let made = event_loop
-             .create_window(attributes)
-             .map_err(Into::into)
-diff --git a/crates/horizon-client/src/game/runtime/resource_loader.rs b/crates/horizon-client/src/game/runtime/resource_loader.rs
-index a8d8c5aa..c3f82e3a 100644
---- a/crates/horizon-client/src/game/runtime/resource_loader.rs
-+++ b/crates/horizon-client/src/game/runtime/resource_loader.rs
-@@ -258,15 +258,17 @@ pub(super) fn write_report(game: &Game<'_>) -> Result<()> {
-     Ok(())
- }
- 
--/// The ordinary launch: load the resources on a worker while the window shows
--/// the loading screen, then swap in the game on the main thread.
--pub(super) fn run_loading(
-+/// Build the state before entering the long-lived event loop. Keeping this in
-+/// its own frame lets its construction temporaries leave the 1 MB iOS main
-+/// thread stack before the loading screen hands off to the game.
-+#[inline(never)]
-+pub(super) fn loading_app(
-     options: Options,
-     settings: Settings,
-     vanilla_root: PathBuf,
-     pack_error: Option<String>,
-     started: Instant,
--) -> Result<()> {
-+) -> Result<App> {
-     let progress = Progress::new();
-     let (receiver, loader) = startup_menu::spawn_loader(
-         &options,
-@@ -301,16 +303,40 @@ pub(super) fn run_loading(
-         menu,
-         error: None,
-     };
--    let mut app = App::Loading(Box::new(loading));
-+    Ok(App::Loading(Box::new(loading)))
-+}
-+
-+/// The ordinary launch: load the resources on a worker while the window shows
-+/// the loading screen, then swap in the game on the main thread.
-+pub(super) fn run_loading(
-+    options: Options,
-+    settings: Settings,
-+    vanilla_root: PathBuf,
-+    pack_error: Option<String>,
-+    started: Instant,
-+) -> Result<()> {
-+    // iMC (iOS, Play without closing the app): Quit Game can bring the engine back to `App::Idle`, and the next Play
-+    // starts a new `Loading` from these. Kept only when the shell armed the hold; every other run skips this.
-+    if horizon_client_input::ios_hold::armed() {
-+        loading_screen::keep_relaunch(loading_screen::Relaunch {
-+            options: options.clone(),
-+            settings: settings.clone(),
-+            vanilla_root: vanilla_root.clone(),
-+            started,
-+        });
-+    }
-+    let mut app = loading_app(options, settings, vanilla_root, pack_error, started)?;
-     let result = EventLoop::new()?.run_app(&mut app);
-     narrator::stop();
-     match &mut app {
-         // Ready: splitscreen around P1's game.
-         App::Ready(split) => leave_fullscreen_after(&result, &mut split.game().settings),
-         App::Loading(loading) => leave_fullscreen_after(&result, &mut loading.settings),
-+        App::Idle => {}
-     }
-     result?;
-     match app {
-+        App::Idle => {}
-         App::Ready(mut split) => {
-             write_report(split.game())?;
-             if let Some(e) = split.game().error.take() {
-diff --git a/crates/horizon-client/src/game/runtime/split/mod.rs b/crates/horizon-client/src/game/runtime/split/mod.rs
-index cd8920f9..ca5a213d 100644
---- a/crates/horizon-client/src/game/runtime/split/mod.rs
-+++ b/crates/horizon-client/src/game/runtime/split/mod.rs
-@@ -626,6 +626,14 @@ impl ApplicationHandler for Split<'_> {
-         }
-     }
- 
-+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-+        self.host.suspended(event_loop);
-+    }
-+
-+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
-+        self.host.memory_warning(event_loop);
-+    }
-+
-     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-         if self.surfaces.is_empty() {
-             return self.host.window_event(event_loop, id, event);
-diff --git a/crates/horizon-client/src/game/runtime/split/players.rs b/crates/horizon-client/src/game/runtime/split/players.rs
-index 9d02e1dd..e8ae1f68 100644
---- a/crates/horizon-client/src/game/runtime/split/players.rs
-+++ b/crates/horizon-client/src/game/runtime/split/players.rs
-@@ -73,12 +73,14 @@ fn turned_away(game: &Game<'_>) -> Option<String> {
-     })
- }
- 
--/// The `Game` `start` makes (~67 KB, by value) into a box, in a frame of its own that is gone
--/// once it is: the copies stay out of the caller's frame, deep in the event loop.
-+/// The `Game` `start` makes, already on the heap (`start_game` builds it there), as a plain box;
-+/// a start that yields no game is an error for a guest.
- #[inline(never)]
--fn boxed(start: impl FnOnce() -> Result<Option<Game<'static>>>) -> Result<Box<Game<'static>>> {
-+fn boxed(
-+    start: impl FnOnce() -> Result<Option<Box<Game<'static>>>>,
-+) -> Result<Box<Game<'static>>> {
-     match start() {
--        Ok(Some(game)) => Ok(Box::new(game)),
-+        Ok(Some(game)) => Ok(game),
-         Ok(None) => Err("the player's game did not start".into()),
-         Err(e) => Err(e),
-     }
-diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
-index 81404e45..0eae4ce6 100644
---- a/crates/horizon-client/src/game/runtime/window_handler.rs
-+++ b/crates/horizon-client/src/game/runtime/window_handler.rs
-@@ -232,6 +232,8 @@ fn held_modifiers(
- /// Offscreen always does (the window is a prop). A normal window does when its last
- /// request drew nothing: an occluded or minimised window's compositor can stop
- /// delivering redraws altogether, and waiting would stop the ticks too — vanilla's
-+        self.touch_frame(event_loop);
-+        self.auto_performance_frame();
- /// loop runs a frame every iteration while the window is hidden, throttled by
- /// `FramerateLimitTracker`, so its move-packet stream never stops, and returning to
- /// the window has no backlog to burst into one frame (#16735). Splitscreen paces
-@@ -579,6 +581,14 @@ impl Game<'_> {
- }
- 
- impl ApplicationHandler for Game<'_> {
-+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-+        self.app_suspended(event_loop);
-+    }
-+
-+    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
-+        self.app_memory_warning();
-+    }
-+
-     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-         if self.window.is_some() {
-             return;
-@@ -602,9 +612,14 @@ impl ApplicationHandler for Game<'_> {
-         self.unclaimed_window = agent_started && !self.options.offscreen;
-         // `--offscreen` renders into a texture: its window would only show white.
-         let window_step = startup::step("window.create");
-+        let attributes = match horizon_client::window::creation_size(
-+            winit::dpi::LogicalSize::new(size[0], size[1]),
-+        ) {
-+            Some(size) => attributes.with_inner_size(size),
-+            None => attributes,
-+        };
-         let window = match event_loop.create_window(
-             attributes
--                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
-                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
-                 .with_visible(!self.options.offscreen)
-                 .with_active(!agent_started),
-diff --git a/crates/horizon-client/src/game/touch.rs b/crates/horizon-client/src/game/touch.rs
+diff --git a/crates/horizon-client/src/game/interface/touch.rs b/crates/horizon-client/src/game/interface/touch.rs
 new file mode 100644
 index 00000000..6e2fa376
 --- /dev/null
-+++ b/crates/horizon-client/src/game/touch.rs
++++ b/crates/horizon-client/src/game/interface/touch.rs
 @@ -0,0 +1,1048 @@
 +//! Touch on a phone: fingers become the inputs the game already has.
 +//!
@@ -12033,11 +10991,11 @@ index 00000000..6e2fa376
 +        assert_eq!(faded(0xFF00_0000, 7.0), 0xFF00_0000);
 +    }
 +}
-diff --git a/crates/horizon-client/src/game/touch_calibration.rs b/crates/horizon-client/src/game/touch_calibration.rs
+diff --git a/crates/horizon-client/src/game/interface/touch_calibration.rs b/crates/horizon-client/src/game/interface/touch_calibration.rs
 new file mode 100644
 index 00000000..14482c51
 --- /dev/null
-+++ b/crates/horizon-client/src/game/touch_calibration.rs
++++ b/crates/horizon-client/src/game/interface/touch_calibration.rs
 @@ -0,0 +1,155 @@
 +//! iMC Settings > Calibrate touch: five targets the player taps, from which a stretch and a shift
 +//! are fitted (`horizon_client_input::touch_calibration`) and applied to every touch after that.
@@ -12194,11 +11152,11 @@ index 00000000..14482c51
 +        }
 +    }
 +}
-diff --git a/crates/horizon-client/src/game/touch_cursor.rs b/crates/horizon-client/src/game/touch_cursor.rs
+diff --git a/crates/horizon-client/src/game/interface/touch_cursor.rs b/crates/horizon-client/src/game/interface/touch_cursor.rs
 new file mode 100644
 index 00000000..cc676ea6
 --- /dev/null
-+++ b/crates/horizon-client/src/game/touch_cursor.rs
++++ b/crates/horizon-client/src/game/interface/touch_cursor.rs
 @@ -0,0 +1,328 @@
 +//! Cursor mode on the phone: the glue between `horizon_client_input::touch_cursor` (the pure
 +//! trackpad logic, unit tested) and the game.
@@ -12528,11 +11486,11 @@ index 00000000..cc676ea6
 +        );
 +    }
 +}
-diff --git a/crates/horizon-client/src/game/touch_editor.rs b/crates/horizon-client/src/game/touch_editor.rs
+diff --git a/crates/horizon-client/src/game/interface/touch_editor.rs b/crates/horizon-client/src/game/interface/touch_editor.rs
 new file mode 100644
 index 00000000..ad70365a
 --- /dev/null
-+++ b/crates/horizon-client/src/game/touch_editor.rs
++++ b/crates/horizon-client/src/game/interface/touch_editor.rs
 @@ -0,0 +1,522 @@
 +//! The touch controls editor (iMC Settings > Edit touch controls): the on-screen buttons drawn
 +//! exactly as they are in play, over the world, on a wide stage the player drags them around.
@@ -13056,11 +12014,11 @@ index 00000000..ad70365a
 +        }
 +    }
 +}
-diff --git a/crates/horizon-client/src/game/touch_guide.rs b/crates/horizon-client/src/game/touch_guide.rs
+diff --git a/crates/horizon-client/src/game/interface/touch_guide.rs b/crates/horizon-client/src/game/interface/touch_guide.rs
 new file mode 100644
 index 00000000..18491365
 --- /dev/null
-+++ b/crates/horizon-client/src/game/touch_guide.rs
++++ b/crates/horizon-client/src/game/interface/touch_guide.rs
 @@ -0,0 +1,170 @@
 +//! iMC (iOS): the Guide button on the title screen, and the card it opens.
 +//!
@@ -13232,6 +12190,1048 @@ index 00000000..18491365
 +        }
 +    }
 +}
+diff --git a/crates/horizon-client/src/game/network/remote/connection.rs b/crates/horizon-client/src/game/network/remote/connection.rs
+index 396cc6be..f15b42ed 100644
+--- a/crates/horizon-client/src/game/network/remote/connection.rs
++++ b/crates/horizon-client/src/game/network/remote/connection.rs
+@@ -252,7 +252,7 @@ impl Game<'_> {
+             self.res.threads(),
+         );
+         streaming.remote = true;
+-        streaming.radius = self.settings.render_distance;
++        streaming.radius = self.capped_render_distance();
+         self.streaming = streaming;
+         self.world = Game::world_for_mods(self.res.facts().air, 0);
+         self.save = Arc::new(SaveDir::new(
+@@ -532,7 +532,7 @@ impl Game<'_> {
+             self.res.threads(),
+         );
+         streaming.remote = true;
+-        streaming.radius = self.settings.render_distance;
++        streaming.radius = self.capped_render_distance();
+         self.streaming = streaming;
+         self.world = Game::world_for_mods(self.res.facts().air, 0);
+         self.save = Arc::new(SaveDir::new(
+diff --git a/crates/horizon-client/src/game/runtime/agent/mod.rs b/crates/horizon-client/src/game/runtime/agent/mod.rs
+index 3eea4a92..00b48c5d 100644
+--- a/crates/horizon-client/src/game/runtime/agent/mod.rs
++++ b/crates/horizon-client/src/game/runtime/agent/mod.rs
+@@ -503,6 +503,7 @@ impl Game<'_> {
+             Screen::DebugOptions => "debug-options",
+             Screen::Mod => "mod",
+             Screen::HudEditor => "hud-editor",
++            Screen::TouchEditor => "touch-editor",
+             Screen::Studio => "studio",
+             Screen::EmoteWheel => "emote-wheel",
+         }
+diff --git a/crates/horizon-client/src/game/runtime/auto_performance.rs b/crates/horizon-client/src/game/runtime/auto_performance.rs
+new file mode 100644
+index 00000000..2d1d8aa3
+--- /dev/null
++++ b/crates/horizon-client/src/game/runtime/auto_performance.rs
+@@ -0,0 +1,106 @@
++//! Auto Performance, the game's side (`horizon_client_input::auto_performance` holds the rules).
++//!
++//! Every 5 seconds it asks iOS how much more memory the app may use. That is one counter read
++//! (`os_proc_available_memory`), so the frame loop pays an `Instant` comparison on the other
++//! frames and a few microseconds on this one. The answer goes to the governor, which says how
++//! far the render distance, the far terrain and the resolution may go right now. Those caps are
++//! applied on top of the player's settings where they are read, and the player's own values in
++//! `options.txt` are never rewritten.
++use super::Game;
++use horizon_client_input::auto_performance::{CHECK_EVERY_SECS, Caps, Wanted};
++use std::time::{Duration, Instant};
++
++/// The state the game keeps between frames.
++#[derive(Debug, Default)]
++pub(super) struct AutoPerformance {
++    governor: horizon_client_input::auto_performance::Governor,
++    last_check: Option<Instant>,
++    /// The caps in force now.
++    pub(super) caps: Caps,
++}
++
++impl Game<'_> {
++    /// Called every frame. Does nothing until the next reading is due.
++    pub(super) fn auto_performance_frame(&mut self) {
++        let due = self
++            .auto_performance
++            .last_check
++            .is_none_or(|at| at.elapsed() >= Duration::from_secs_f64(CHECK_EVERY_SECS));
++        if !due {
++            return;
++        }
++        self.auto_performance.last_check = Some(Instant::now());
++        let config = self.settings.imc.auto.clone();
++        let available_mb = horizon_threads::process_memory::available_bytes().map(|b| b >> 20);
++        let wanted = Wanted {
++            render_distance: self.settings.render_distance.max(0) as u32,
++            lod_distance: self.settings.horizon.lod_distance,
++            resolution_scale: self.settings.horizon.resolution_scale,
++        };
++        let now = self.started.elapsed().as_secs_f64();
++        let caps = self
++            .auto_performance
++            .governor
++            .tick(&config, wanted, available_mb, now);
++        if caps == self.auto_performance.caps {
++            return;
++        }
++        log::info!(
++            "Horizon: Auto Performance {} ({} MB available): render distance {:?}, far terrain {:?}, resolution {:?}",
++            if caps.any() { "holding back" } else { "lifted" },
++            available_mb.unwrap_or(0),
++            caps.render_distance,
++            caps.lod_distance,
++            caps.resolution_scale,
++        );
++        self.auto_performance.caps = caps;
++        // The same path a change in Options takes: the radius, the sections and the post pass.
++        self.apply_settings();
++    }
++
++    /// The player's render distance, held to the cap.
++    pub(super) fn capped_render_distance(&self) -> i32 {
++        let wanted = self.settings.render_distance;
++        match self.auto_performance.caps.render_distance {
++            Some(cap) => wanted.min(cap as i32),
++            None => wanted,
++        }
++    }
++
++    /// The player's world resolution scale, held to the cap.
++    pub(super) fn capped_resolution_scale(&self) -> u32 {
++        horizon_client_input::auto_performance::capped(
++            self.settings.horizon.resolution_scale,
++            self.auto_performance.caps.resolution_scale,
++        )
++    }
++
++    /// One line for the options page: whether anything is held back right now.
++    pub(super) fn auto_performance_status(&self) -> Option<String> {
++        let caps = self.auto_performance.caps;
++        if !self.settings.imc.auto.enabled {
++            return None;
++        }
++        if !caps.any() {
++            return Some("Auto Performance: nothing held back".to_owned());
++        }
++        let mut parts = Vec::new();
++        if let Some(d) = caps.render_distance {
++            parts.push(format!("render distance {d}"));
++        }
++        if let Some(d) = caps.lod_distance {
++            parts.push(if d == 0 {
++                "far terrain off".to_owned()
++            } else {
++                format!("far terrain {d}")
++            });
++        }
++        if let Some(s) = caps.resolution_scale {
++            parts.push(format!("resolution {s}%"));
++        }
++        Some(format!(
++            "Auto Performance is holding back: {}",
++            parts.join(", ")
++        ))
++    }
++}
+diff --git a/crates/horizon-client/src/game/runtime/control.rs b/crates/horizon-client/src/game/runtime/control.rs
+index 33b03ad7..cb26db91 100644
+--- a/crates/horizon-client/src/game/runtime/control.rs
++++ b/crates/horizon-client/src/game/runtime/control.rs
+@@ -1332,6 +1332,8 @@ impl Game<'_> {
+                     "graphics" => Page::Graphics,
+                     "graphics-advanced" => Page::GraphicsAdvanced,
+                     "graphics-hdr" => Page::GraphicsHdr,
++                    "graphics-imc" => Page::GraphicsImc,
++                    "controls-touch" => Page::ControlsTouch,
+                     "extras" => Page::Extras,
+                     "pvp" => Page::Pvp,
+                     "credits" => Page::Credits,
+@@ -1600,6 +1602,7 @@ impl Game<'_> {
+             Screen::DebugOptions => "debug-options",
+             Screen::Mod => "mod",
+             Screen::HudEditor => "hud-editor",
++            Screen::TouchEditor => "touch-editor",
+             Screen::Studio => "studio",
+             Screen::EmoteWheel => "emote-wheel",
+         }
+diff --git a/crates/horizon-client/src/game/runtime/ios_loading_veil.rs b/crates/horizon-client/src/game/runtime/ios_loading_veil.rs
+new file mode 100644
+index 00000000..fbfd633d
+--- /dev/null
++++ b/crates/horizon-client/src/game/runtime/ios_loading_veil.rs
+@@ -0,0 +1,85 @@
++//! iMC (iOS): the title menu while the game files are still loading.
++//!
++//! The startup menu is drawn as soon as its artwork arrives, but a finger does nothing on it until the game
++//! itself is built (touch is only read by `Game`), so a live-looking title screen read as a frozen one. While
++//! the loading screen shows the menu on iOS, this veil greys it out and says what is happening in the bottom
++//! right corner: "Loading game files..." with a turning ring of dots. Drawn by `Loading::draw_menu` only.
++use horizon_client::hud::{HudAtlas, HudBatch};
++
++/// What the corner says. Its dots count up and start again (`dots_shown`).
++const LABEL: &str = "Loading game files";
++/// Dots in the ring, and how many turns it makes in a second.
++const RING_DOTS: usize = 12;
++const TURNS_PER_SECOND: f32 = 1.0;
++/// The ring's radius and a dot's side, in GUI pixels, and the gap to the screen's corner.
++const RING_RADIUS: f32 = 6.0;
++const DOT_SIDE: f32 = 2.5;
++const MARGIN: f32 = 10.0;
++/// The grey the menu is dimmed with (black at about 60 %).
++const DIM: u32 = 0x9900_0000;
++
++/// How many of the label's three dots show `secs` into the load: 0, 1, 2, 3, 0 ... every 0.4 s.
++pub(super) fn dots_shown(secs: f32) -> usize {
++    ((secs.max(0.0) / 0.4) as usize) % 4
++}
++
++/// The ring's alpha for dot `i` when dot `head` leads: the head is solid and the dots behind it fade out.
++pub(super) fn dot_alpha(head: usize, i: usize) -> u32 {
++    let behind = (head + RING_DOTS - i % RING_DOTS) % RING_DOTS;
++    let fade = 1.0 - behind as f32 / RING_DOTS as f32;
++    (48.0 + 207.0 * fade).round() as u32
++}
++
++/// Dims the whole screen and draws the label and the ring bottom right. `secs` is any steadily growing
++/// time (the loading screen's age), which turns the ring.
++pub(super) fn draw(batch: &mut HudBatch, atlas: &HudAtlas, secs: f32) {
++    let (w, h) = (batch.width, batch.height);
++    batch.fill(atlas, 0.0, 0.0, w, h, DIM);
++    // The ring's centre, and the label to its left, both clear of the corner.
++    let centre = (
++        w - MARGIN - RING_RADIUS - DOT_SIDE / 2.0,
++        h - MARGIN - RING_RADIUS - DOT_SIDE / 2.0,
++    );
++    let head = ((secs.max(0.0) * TURNS_PER_SECOND * RING_DOTS as f32) as usize) % RING_DOTS;
++    for i in 0..RING_DOTS {
++        // Dot 0 is at the top; the ring turns clockwise as the head's index grows.
++        let angle = std::f32::consts::TAU * i as f32 / RING_DOTS as f32;
++        let x = centre.0 + RING_RADIUS * angle.sin() - DOT_SIDE / 2.0;
++        let y = centre.1 - RING_RADIUS * angle.cos() - DOT_SIDE / 2.0;
++        let colour = (dot_alpha(head, i) << 24) | 0x00FF_FFFF;
++        batch.fill(atlas, x, y, DOT_SIDE, DOT_SIDE, colour);
++    }
++    // The label is placed for all three dots, so it does not shift as they come and go.
++    let full = format!("{LABEL}...");
++    let shown = format!("{LABEL}{}", ".".repeat(dots_shown(secs)));
++    let width = HudBatch::text_width(atlas, &full);
++    let x = centre.0 - RING_RADIUS - DOT_SIDE - 6.0 - width;
++    let y = centre.1 - 4.0;
++    batch.text(atlas, &shown, x, y, 0xFFFF_FFFF, true);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_label_dots_count_up_and_start_again() {
++        let shown: Vec<usize> = [0.0, 0.5, 0.9, 1.3, 1.7, 2.1].map(dots_shown).to_vec();
++        assert_eq!(shown, [0, 1, 2, 3, 0, 1]);
++        assert_eq!(dots_shown(-1.0), 0, "a clock that ran backwards shows no dots");
++    }
++
++    #[test]
++    fn the_ring_is_solid_at_the_head_and_fades_behind_it() {
++        assert_eq!(dot_alpha(4, 4), 0xFF);
++        assert!(dot_alpha(4, 3) < dot_alpha(4, 4), "the dot behind the head is dimmer");
++        assert!(dot_alpha(4, 5) < dot_alpha(4, 3), "the one ahead of it has faded the most");
++        // Wrapping round the ring: the head at 0 has dot 11 right behind it.
++        assert!(dot_alpha(0, RING_DOTS - 1) > dot_alpha(0, 1));
++        for head in 0..RING_DOTS {
++            for i in 0..RING_DOTS {
++                assert!((0x30..=0xFF).contains(&dot_alpha(head, i)));
++            }
++        }
++    }
++}
+diff --git a/crates/horizon-client/src/game/runtime/launch_options.rs b/crates/horizon-client/src/game/runtime/launch_options.rs
+index fafff787..6677b17f 100644
+--- a/crates/horizon-client/src/game/runtime/launch_options.rs
++++ b/crates/horizon-client/src/game/runtime/launch_options.rs
+@@ -84,6 +84,24 @@ pub(crate) struct Options {
+     pub(super) session_stdin: bool,
+ }
+ 
++    /// iMC (iOS, hold armed): reads the session file now, after Play. Same rules as the start's read; a
++    /// bad or missing file leaves the game offline. Does nothing when there is no file to read.
++    pub(super) fn apply_late_session(&mut self) {
++        let Some(path) = self.session_file.take().filter(|p| !p.is_empty()) else {
++            return;
++        };
++        if !std::path::Path::new(&path).exists() {
++            return;
++        }
++        match horizon_client::auth::AuthSession::load(path.as_ref()) {
++            Ok(session) => {
++                self.player_name = Some(session.name.clone());
++                horizon_client::auth::set_current(session);
++                horizon_client::auth::prepare_chat_keys(true);
++            }
++            Err(e) => eprintln!("Horizon: not signed in: {e}"),
++        }
++    }
+ impl Options {
+     /// Whether this `Game` is the process's client start: not a dedicated server, and not
+     /// a splitscreen guest, whose `run` is another local player joining the same process.
+@@ -115,8 +133,12 @@ impl Options {
+         }
+         // The launcher's account: online-mode servers need it. A bad file
+         // only leaves the game offline.
++        // iMC (iOS): with the hold armed the account is read after Play (`Options::apply_late_session`),
++        // because the launcher writes the file at Play and the engine refuses a file older than 2 minutes.
+         let session = if o.developer_single_player {
+             Ok(None)
++        } else if horizon_client_input::ios_hold::armed() && o.session_file.is_some() {
++            Ok(None)
+         } else if o.session_stdin {
+             let mut text = String::new();
+             std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+diff --git a/crates/horizon-client/src/game/runtime/lifecycle.rs b/crates/horizon-client/src/game/runtime/lifecycle.rs
+new file mode 100644
+index 00000000..1b72e1c3
+--- /dev/null
++++ b/crates/horizon-client/src/game/runtime/lifecycle.rs
+@@ -0,0 +1,47 @@
++//! The phone's app lifecycle: the app goes inactive (Control Center, a call, the home
++//! gesture) and the system may then end it without warning, or it warns that memory is short.
++//!
++//! winit calls `suspended` for iOS `applicationWillResignActive` and `memory_warning` for
++//! `applicationDidReceiveMemoryWarning`. Nothing here ends the session: the world is saved in
++//! place, as `horizon-ctl save` does, so coming back finds the game as it was.
++use super::event_loop::EventLoopCtl;
++use super::{Game, Screen};
++use std::time::{Duration, Instant};
++
++/// A save on every Control Center pull would stall the game each time: no more often than this.
++const SUSPEND_SAVE_EVERY: Duration = Duration::from_secs(30);
++
++impl Game<'_> {
++    /// The app is no longer the active one: let go of every held input, then save the world.
++    pub(super) fn app_suspended(&mut self, event_loop: &dyn EventLoopCtl) {
++        // A finger that went down before the app left never sends its release.
++        self.touch_release_all(event_loop);
++        self.pad_cancel_inputs(event_loop);
++        if !self.suspend_save_due() {
++            return;
++        }
++        match self.save_game() {
++            Ok(()) => self.last_suspend_save = Some(Instant::now()),
++            Err(e) => log::warn!("Horizon: saving as the app went inactive failed: {e}"),
++        }
++    }
++
++    /// A world of this window's own is open and nothing is already closing it.
++    fn suspend_save_due(&self) -> bool {
++        self.title.is_none()
++            && self.remote.is_none()
++            && self.pending_save.is_none()
++            && !self.saved_for_exit
++            && self.screen != Screen::Win
++            && self
++                .last_suspend_save
++                .is_none_or(|at| at.elapsed() >= SUSPEND_SAVE_EVERY)
++    }
++
++    /// The system is short of memory: hand back what the allocator holds free. It frees only
++    /// pages nothing uses, so nothing the game needs is lost.
++    pub(super) fn app_memory_warning(&mut self) {
++        log::warn!("Horizon: memory warning from the system");
++        horizon_threads::release_free_memory();
++    }
++}
+diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
+index 81e2d62a..ec2dc5fe 100644
+--- a/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -115,9 +115,14 @@ impl Loading {
+         );
+         // `--offscreen` renders into a texture: its window would only show white.
+         let window_step = startup::step("window.create");
++        let attributes = match horizon_client::window::creation_size(
++            winit::dpi::LogicalSize::new(size[0], size[1]),
++        ) {
++            Some(size) => attributes.with_inner_size(size),
++            None => attributes,
++        };
+         let window = match event_loop.create_window(
+             attributes
+-                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
+                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
+                 .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
+         ) {
+@@ -209,11 +214,15 @@ impl Loading {
+     }
+     /// The menu bundle arrived: rebuild the loading screen with the real atlas
+     /// and title panorama.
++    // Not inlined: on iOS the main thread has 1 MB of stack, and this builds the second renderer.
++    // Its callers' frames must not grow by what it holds (see docs/IOS_CRASH_STACK.md).
++    #[inline(never)]
+     pub(super) fn set_ui(&mut self, gui: UiResources, root: PathBuf) {
+         log::info!(
+             "Horizon: loading the title artwork after {} ms",
+             self.started.elapsed().as_millis()
+         );
++        horizon_client::gfx::breadcrumb("set_ui: title artwork arrived");
+         let additional = self
+             .options
+             .as_ref()
+@@ -232,6 +241,7 @@ impl Loading {
+             renderer.release_surface();
+         }
+         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
++        horizon_client::gfx::breadcrumb("set_ui: building the title renderer");
+         let _step = startup::step("renderer.title_artwork");
+         match loading_renderer(
+             window,
+@@ -242,6 +252,7 @@ impl Loading {
+             self.settings.horizon.effective_api(),
+             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
+             self.settings.horizon.ray_tracing,
++                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
+         ) {
+             Ok(r) => {
+                 self.renderer = Some(r);
+@@ -268,12 +279,32 @@ impl Loading {
+             event_loop.exit();
+             return;
+         }
++        // iMC (iOS): the window waited for Play as a portrait window; the game is landscape (ios_hold).
++        #[cfg(target_os = "ios")]
++        if horizon_client_input::ios_hold::take_landscape_switch()
++            && let Some(w) = &self.window
++        {
++            winit::platform::ios::WindowExtIOS::set_valid_orientations(
++                &**w,
++                winit::platform::ios::ValidOrientations::Landscape,
++            );
++        }
+         if let Err(error) = self.poll_menu_resources() {
+             self.error = Some(error);
+             event_loop.exit();
+             return;
+         }
+         self.poll_menu_realms(event_loop);
++        // iMC (iOS, Play without closing the app): while the engine waits for Play the launcher covers this window, so
++        // nothing is drawn and the loop wakes only a few times a second. It used to render the title panorama at full
++        // speed behind the launcher, which heated the phone and competed with the launcher's own drawing. Never true
++        // unless the shell armed the hold, so every other build and run behaves as before.
++        if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
++            event_loop.set_control_flow(ControlFlow::WaitUntil(
++                Instant::now() + std::time::Duration::from_millis(50),
++            ));
++            return;
++        }
+         if self.title_drawn
+             && self
+                 .options
+@@ -299,6 +330,10 @@ impl Loading {
+         event_loop.set_control_flow(ControlFlow::Poll);
+     }
+     pub(super) fn draw(&mut self) {
++        // iMC (iOS): nothing is drawn while the hold waits for Play (see about_to_wait).
++        if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
++            return;
++        }
+         let Some(size) = self
+             .renderer
+             .as_ref()
+@@ -332,12 +367,24 @@ impl Loading {
+             );
+         }
+     }
++    // Not inlined, and small: it builds the world renderer, so on iOS (1 MB of main-thread stack)
++    // it must not hold the `Game` that `finish_game` creates afterwards. rustc reserves a
++    // function's whole frame on entry, so the two halves are two functions
++    // (docs/IOS_CRASH_STACK.md).
++    #[inline(never)]
+     pub(super) fn finish(
+         &mut self,
+-        mut loaded: Loaded,
++        loaded: Loaded,
+     ) -> Result<Option<Box<dyn GameApp<'static>>>> {
++        horizon_client::gfx::breadcrumb("finish: starting the game");
+         let handoff_at = Instant::now();
+         let mut options = self.options.take().ok_or("loading already finished")?;
++        // iMC (iOS): the account the launcher wrote at Play (a no-op unless the hold was armed).
++        options.apply_late_session();
++        // iMC (iOS): the launcher's settings files, as they are now (a no-op unless the hold was armed).
++        if horizon_client_input::ios_hold::armed() {
++            self.settings.reload_launcher_files(&Game::options_path());
++        }
+         options.resources = loaded.root.clone();
+         // StartupMenu owns world selection until it can hand it to Game.
+         options.world = None;
+@@ -355,6 +402,7 @@ impl Loading {
+             }
+         }
+         let renderer_at = Instant::now();
++        horizon_client::gfx::breadcrumb("finish: building the world renderer");
+         let renderer = startup::time("renderer.world", || {
+             build_renderer(
+                 window.clone(),
+@@ -382,7 +430,40 @@ impl Loading {
+             "Horizon: world renderer ready after {} ms",
+             self.started.elapsed().as_millis()
+         );
++        horizon_client::gfx::breadcrumb("finish: world renderer ready");
+         let renderer_ms = renderer_at.elapsed().as_millis();
++        self.finish_game(
++            Handoff {
++                options,
++                gui,
++                window,
++                renderer,
++                handoff_at,
++                renderer_ms,
++            },
++            Loaded {
++                renderer_cpu: None,
++                ..loaded
++            },
++        )
++    }
++    /// The second half of `finish`: the audio device and the game itself. Its frame holds the
++    /// `Game` (hundreds of kilobytes), which is why it is not part of `finish`: the world
++    /// renderer above is built while that frame does not exist yet.
++    #[inline(never)]
++    fn finish_game(
++        &mut self,
++        handoff: Handoff,
++        mut loaded: Loaded,
++    ) -> Result<Option<Box<dyn GameApp<'static>>>> {
++        let Handoff {
++            options,
++            gui,
++            window,
++            renderer,
++            handoff_at,
++            renderer_ms,
++        } = handoff;
+         // Audio is created on the main thread, after the core is ready.
+         let audio = if !options.execution_role.is_client() {
+             Audio::silent(&loaded.pack.source)
+@@ -399,10 +480,20 @@ impl Loading {
+         let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
+         // The game borrows its shared resources for the process's lifetime,
+         // like the single copy an integrated server would share.
+-        let res: &'static Arc<Resources> = Box::leak(Box::new(loaded.resources));
++        // iMC (iOS, Play without closing the app): a leaked copy per Play would stay in memory through every Quit Game.
++        // When the hold is armed the first Play's copy is kept in a static and every later Play uses it (the prepared
++        // game files do not change inside one run of the app; the packs are loaded separately). Unarmed, as always.
++        let res: &'static Arc<Resources> = if horizon_client_input::ios_hold::armed() {
++            static SHARED: std::sync::OnceLock<Arc<Resources>> = std::sync::OnceLock::new();
++            SHARED.get_or_init(|| loaded.resources)
++        } else {
++            Box::leak(Box::new(loaded.resources))
++        };
+         let game_at = Instant::now();
+         let game_step = startup::step("handoff.start_game");
+-        let Some(mut game) = start_game(
++        // The `Game` is on the heap from `Game::new_boxed` on, so this frame only holds a pointer
++        // while `start_game` runs (docs/IOS_CRASH_STACK.md).
++        let started = start_boxed(
+             res,
+             loaded.pack,
+             gui,
+@@ -416,12 +507,34 @@ impl Loading {
+             loaded.game_cpu,
+             std::mem::take(&mut loaded.client_applies),
+             loaded.entity_models,
+-        )?
+-        else {
++        )?;
++        let Some(game) = started else {
+             return Ok(None);
+         };
+         drop(game_step);
+-        let game_ms = game_at.elapsed().as_millis();
++        horizon_client::gfx::breadcrumb("finish: game started");
++        self.finish_started(
++            game,
++            window,
++            renderer,
++            handoff_at,
++            renderer_ms,
++            game_at.elapsed().as_millis(),
++        )
++    }
++    /// The last part of `finish`: the world renderer and the window go into the game, and the
++    /// game becomes the application. Not part of `finish_game`, so that `start_game` runs without
++    /// this frame beneath it.
++    #[inline(never)]
++    fn finish_started(
++        &mut self,
++        mut game: Box<Game<'static>>,
++        window: Arc<Window>,
++        renderer: Renderer,
++        handoff_at: Instant,
++        renderer_ms: u128,
++        game_ms: u128,
++    ) -> Result<Option<Box<dyn GameApp<'static>>>> {
+         game.renderer = Some(renderer);
+         game.resize_state = Some(game.resize_state_of(window.inner_size()));
+         game.window = Some(window);
+@@ -446,27 +559,154 @@ impl Loading {
+             renderer_ms,
+             game_ms
+         );
+-        Ok(Some(app_hook::app_for(game)))
++        Ok(Some(app_hook::app_for_boxed(game)))
+     }
+ }
+ 
++/// `start_game`, in a frame of its own so `finish_game` stays small beneath it. `start_game` and
++/// `Game::new_boxed` build the `Game` on the heap, so nothing here holds one by value.
++#[inline(never)]
++#[allow(clippy::too_many_arguments)]
++fn start_boxed(
++    res: &'static Arc<Resources>,
++    pack: PackResources,
++    gui: UiResources,
++    options: Options,
++    pack_error: Option<String>,
++    audio: Audio,
++    vanilla_root: PathBuf,
++    started: Instant,
++    rest_loader: Option<WorldRestLoader>,
++    settings: Option<Settings>,
++    prepared: Option<GameCpuResources>,
++    client_applies: Vec<client_reload::PreparedClientReload>,
++    entity_models: Option<Arc<horizon_client::mobs::EntityModelDocument>>,
++) -> Result<Option<Box<Game<'static>>>> {
++    start_game(
++        res,
++        pack,
++        gui,
++        options,
++        pack_error,
++        audio,
++        vanilla_root,
++        started,
++        rest_loader,
++        settings,
++        prepared,
++        client_applies,
++        entity_models,
++    )
++}
++
++/// What `finish` hands to `finish_game`: the values it made or took before the world renderer.
++struct Handoff {
++    options: Options,
++    gui: UiResources,
++    window: Arc<Window>,
++    renderer: Renderer,
++    handoff_at: Instant,
++    renderer_ms: u128,
++}
++
+ /// The application: the loading screen until the resources are ready, then
+ /// the game itself, on the same event loop and window.
+ pub(super) enum App {
+     Loading(Box<Loading>),
+     Ready(Box<dyn GameApp<'static>>),
++    /// iMC (iOS, Play without closing the app): Quit Game took the engine back here. No game, no window, nothing
++    /// loaded: the launcher is showing and the engine waits (waking every 50 ms) for the next Play, which builds a new
++    /// `Loading` exactly as a first start does. Never entered unless the shell allowed it (`ios_hold`), so every
++    /// other build and run only ever has the two states above (docs/IN_PROCESS_PLAY_DESIGN.md).
++    Idle,
+ }
++
++/// What a new `Loading` needs, kept from the first start of an armed (in-process) run, so Quit Game can come back
++/// here and the next Play can start over. The main thread owns it (winit's loop), hence a thread-local.
++#[derive(Clone)]
++pub(super) struct Relaunch {
++    pub(super) options: Options,
++    pub(super) settings: Settings,
++    pub(super) vanilla_root: PathBuf,
++    pub(super) started: Instant,
++}
++thread_local! {
++    static RELAUNCH: RefCell<Option<Relaunch>> = const { RefCell::new(None) };
++}
++/// Called once by the first start when the hold is armed.
++pub(super) fn keep_relaunch(relaunch: Relaunch) {
++    RELAUNCH.with(|slot| *slot.borrow_mut() = Some(relaunch));
++}
++
++/// Quit Game under the iOS in-process Play: end the game (or the loading screen) cleanly, drop it and its window, and
++/// wait for the next Play. Its own frame so `about_to_wait`'s stays small (docs/IOS_CRASH_STACK.md).
++#[inline(never)]
++fn go_idle(app: &mut App, event_loop: &ActiveEventLoop) {
++    if let App::Ready(game) = app {
++        // The same clean stop the process end runs: pads closed, world saved (none is open at the title), reports.
++        game.exiting(event_loop);
++    }
++    // Dropping the old value frees the game, its renderer and its window.
++    *app = App::Idle;
++    event_loop.set_control_flow(ControlFlow::WaitUntil(
++        Instant::now() + std::time::Duration::from_millis(50),
++    ));
++    log::info!("Horizon: back to Idle (Quit Game), waiting for Play");
++    if !horizon_client_input::ios_hold::enter_idle() {
++        // The hold was cancelled: the app is leaving for good.
++        event_loop.exit();
++    }
++}
++
++/// Play was pressed while Idle: a new `Loading`, its window and boot renderer made now.
++#[inline(never)]
++fn play_again(app: &mut App, event_loop: &ActiveEventLoop) {
++    let Some(r) = RELAUNCH.with(|slot| slot.borrow().clone()) else {
++        log::error!("Horizon: Play while Idle, but the first start's options were not kept");
++        event_loop.exit();
++        return;
++    };
++    log::info!("Horizon: Play after Idle, loading again");
++    // iMC (iOS): the settings as the files hold them now. `r.settings` is the app's start; the game session that just ended
++    // saved its own changes, and the launcher may have changed more, so a Play after Quit Game started from stale values.
++    let settings = Settings::load(&Game::options_path());
++    match loading_app(r.options, settings, r.vanilla_root, None, r.started) {
++        Ok(mut fresh) => {
++            if let App::Loading(loading) = &mut fresh {
++                loading.resumed(event_loop);
++            }
++            *app = fresh;
++        }
++        Err(e) => {
++            log::error!("Horizon: could not start loading again: {e}");
++            event_loop.exit();
++        }
++    }
++}
++
+ impl ApplicationHandler for App {
+     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+         match self {
+             App::Loading(loading) => loading.resumed(event_loop),
+             App::Ready(game) => game.resumed(event_loop),
++            App::Idle => {}
++        }
++    }
++    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
++        if let App::Ready(game) = self {
++            game.suspended(event_loop);
++        }
++    }
++    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
++        if let App::Ready(game) = self {
++            game.memory_warning(event_loop);
+         }
+     }
+     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+         match self {
+             App::Loading(loading) => loading.window_event(event_loop, id, event),
+             App::Ready(game) => game.window_event(event_loop, id, event),
++            App::Idle => {}
+         }
+     }
+     fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+@@ -480,11 +720,31 @@ impl ApplicationHandler for App {
+             Ready(Box<dyn GameApp<'static>>),
+             Done,
+             Failed(Box<dyn std::error::Error>),
++            /// iMC (iOS): Quit Game under in-process Play.
++            Idle,
++            /// iMC (iOS): Play was pressed while Idle.
++            Play,
+         }
+         let step = match self {
+             App::Ready(game) => {
+                 game.about_to_wait(event_loop);
+-                return;
++                if !horizon_client_input::ios_hold::take_quit_request() {
++                    return;
++                }
++                Step::Idle
++            }
++            App::Idle => {
++                if horizon_client_input::ios_hold::state()
++                    == horizon_client_input::ios_hold::State::Released
++                {
++                    Step::Play
++                } else {
++                    // Nothing to draw or load: the launcher covers the screen. A few wake-ups a second.
++                    event_loop.set_control_flow(ControlFlow::WaitUntil(
++                        Instant::now() + std::time::Duration::from_millis(50),
++                    ));
++                    return;
++                }
+             }
+             App::Loading(loading) => {
+                 loading.about_to_wait(event_loop);
+@@ -492,22 +752,28 @@ impl ApplicationHandler for App {
+                     event_loop.exit();
+                     return;
+                 }
+-                match if loading.menu.reload_packs || !loading.ready_for_handoff() {
+-                    None
++                if horizon_client_input::ios_hold::take_quit_request() {
++                    Step::Idle
+                 } else {
+-                    loading.loaded.take()
+-                } {
+-                    None => Step::Waiting,
+-                    Some(Err(e)) => Step::Failed(e.into()),
+-                    Some(Ok(loaded)) => match loading.finish(loaded) {
+-                        Ok(Some(game)) => Step::Ready(game),
+-                        Ok(None) => Step::Done,
+-                        Err(e) => Step::Failed(e),
+-                    },
++                    match if loading.menu.reload_packs || !loading.ready_for_handoff() {
++                        None
++                    } else {
++                        loading.loaded.take()
++                    } {
++                        None => Step::Waiting,
++                        Some(Err(e)) => Step::Failed(e.into()),
++                        Some(Ok(loaded)) => match loading.finish(loaded) {
++                            Ok(Some(game)) => Step::Ready(game),
++                            Ok(None) => Step::Done,
++                            Err(e) => Step::Failed(e),
++                        },
++                    }
+                 }
+             }
+         };
+         match step {
++            Step::Idle => go_idle(self, event_loop),
++            Step::Play => play_again(self, event_loop),
+             Step::Waiting => {}
+             Step::Ready(game) => *self = App::Ready(game),
+             Step::Done => event_loop.exit(),
+diff --git a/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs b/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
+index 13c9c7f2..ae5f27d0 100644
+--- a/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
+@@ -42,3 +42,15 @@ pub(super) fn app_for<'a>(game: Game<'a>) -> Box<dyn GameApp<'a> + 'a> {
+         None => Box::new(game),
+     }
+ }
++
++/// iMC (iOS): `app_for` from a game already on the heap. On iOS the main thread has 1 MB of stack and a
++/// `Game` is hundreds of kilobytes, so the caller never holds one by value: with no factory registered the
++/// box itself becomes the handler (no move); with one, the move happens in this frame alone
++/// (docs/IOS_CRASH_STACK.md).
++#[inline(never)]
++pub(super) fn app_for_boxed<'a>(game: Box<Game<'a>>) -> Box<dyn GameApp<'a> + 'a> {
++    match FACTORY.get() {
++        Some(factory) => factory(*game),
++        None => game,
++    }
++}
+diff --git a/crates/horizon-client/src/game/runtime/loading_window.rs b/crates/horizon-client/src/game/runtime/loading_window.rs
+index 026f15a1..10df11d5 100644
+--- a/crates/horizon-client/src/game/runtime/loading_window.rs
++++ b/crates/horizon-client/src/game/runtime/loading_window.rs
+@@ -147,6 +147,8 @@ pub(super) fn build_renderer(
+ /// The loading screen's renderer: one atlas (the boot screen's until the
+ /// pack's GUI atlas is ready) over one opaque white block-sprite layer, an
+ /// empty border texture and the title panorama once the menu bundle is ready.
++// Not inlined: `Renderer::new` runs inside it, and on iOS the main thread has 1 MB of stack.
++#[inline(never)]
+ pub(super) fn loading_renderer(
+     window: Arc<Window>,
+     offscreen: bool,
+@@ -322,7 +324,7 @@ pub(super) fn start_game<'a>(
+     prepared: Option<GameCpuResources>,
+     client_applies: Vec<client_reload::PreparedClientReload>,
+     entity_models: Option<Arc<horizon_client::mobs::EntityModelDocument>>,
+-) -> Result<Option<Game<'a>>> {
++) -> Result<Option<Box<Game<'a>>>> {
+     let handoff = prepared.is_some();
+     let mut settings = match settings {
+         Some(settings) => settings,
+@@ -344,7 +346,7 @@ pub(super) fn start_game<'a>(
+             entity_models.as_deref(),
+         )?),
+     };
+-    let mut game = Game::new(res, pack, gui, options, settings, audio, prepared)?;
++    let mut game = Game::new_boxed(res, pack, gui, options, settings, audio, prepared)?;
+     // `new DebugRenderer()` refreshes its list.
+     game.refresh_debug_renderers();
+     game.rest_loader = rest_loader;
+diff --git a/crates/horizon-client/src/game/runtime/no_resources.rs b/crates/horizon-client/src/game/runtime/no_resources.rs
+index dfb8aa90..6afb5b7d 100644
+--- a/crates/horizon-client/src/game/runtime/no_resources.rs
++++ b/crates/horizon-client/src/game/runtime/no_resources.rs
+@@ -103,9 +103,15 @@ impl ApplicationHandler for Missing {
+         if self.window.is_some() {
+             return;
+         }
+-        let attributes =
+-            horizon_client::window::with_icon(Window::default_attributes().with_title("Horizon"))
+-                .with_inner_size(winit::dpi::LogicalSize::new(1040.0, 700.0));
++        let attributes = horizon_client::window::with_icon(
++            Window::default_attributes().with_title("Horizon"),
++        );
++        let attributes = match horizon_client::window::creation_size(
++            winit::dpi::LogicalSize::new(1040.0, 700.0),
++        ) {
++            Some(size) => attributes.with_inner_size(size),
++            None => attributes,
++        };
+         let made = event_loop
+             .create_window(attributes)
+             .map_err(Into::into)
+diff --git a/crates/horizon-client/src/game/runtime/resource_loader.rs b/crates/horizon-client/src/game/runtime/resource_loader.rs
+index a8d8c5aa..c3f82e3a 100644
+--- a/crates/horizon-client/src/game/runtime/resource_loader.rs
++++ b/crates/horizon-client/src/game/runtime/resource_loader.rs
+@@ -258,15 +258,17 @@ pub(super) fn write_report(game: &Game<'_>) -> Result<()> {
+     Ok(())
+ }
+ 
+-/// The ordinary launch: load the resources on a worker while the window shows
+-/// the loading screen, then swap in the game on the main thread.
+-pub(super) fn run_loading(
++/// Build the state before entering the long-lived event loop. Keeping this in
++/// its own frame lets its construction temporaries leave the 1 MB iOS main
++/// thread stack before the loading screen hands off to the game.
++#[inline(never)]
++pub(super) fn loading_app(
+     options: Options,
+     settings: Settings,
+     vanilla_root: PathBuf,
+     pack_error: Option<String>,
+     started: Instant,
+-) -> Result<()> {
++) -> Result<App> {
+     let progress = Progress::new();
+     let (receiver, loader) = startup_menu::spawn_loader(
+         &options,
+@@ -301,16 +303,40 @@ pub(super) fn run_loading(
+         menu,
+         error: None,
+     };
+-    let mut app = App::Loading(Box::new(loading));
++    Ok(App::Loading(Box::new(loading)))
++}
++
++/// The ordinary launch: load the resources on a worker while the window shows
++/// the loading screen, then swap in the game on the main thread.
++pub(super) fn run_loading(
++    options: Options,
++    settings: Settings,
++    vanilla_root: PathBuf,
++    pack_error: Option<String>,
++    started: Instant,
++) -> Result<()> {
++    // iMC (iOS, Play without closing the app): Quit Game can bring the engine back to `App::Idle`, and the next Play
++    // starts a new `Loading` from these. Kept only when the shell armed the hold; every other run skips this.
++    if horizon_client_input::ios_hold::armed() {
++        loading_screen::keep_relaunch(loading_screen::Relaunch {
++            options: options.clone(),
++            settings: settings.clone(),
++            vanilla_root: vanilla_root.clone(),
++            started,
++        });
++    }
++    let mut app = loading_app(options, settings, vanilla_root, pack_error, started)?;
+     let result = EventLoop::new()?.run_app(&mut app);
+     narrator::stop();
+     match &mut app {
+         // Ready: splitscreen around P1's game.
+         App::Ready(split) => leave_fullscreen_after(&result, &mut split.game().settings),
+         App::Loading(loading) => leave_fullscreen_after(&result, &mut loading.settings),
++        App::Idle => {}
+     }
+     result?;
+     match app {
++        App::Idle => {}
+         App::Ready(mut split) => {
+             write_report(split.game())?;
+             if let Some(e) = split.game().error.take() {
+diff --git a/crates/horizon-client/src/game/runtime/split/mod.rs b/crates/horizon-client/src/game/runtime/split/mod.rs
+index cd8920f9..ca5a213d 100644
+--- a/crates/horizon-client/src/game/runtime/split/mod.rs
++++ b/crates/horizon-client/src/game/runtime/split/mod.rs
+@@ -626,6 +626,14 @@ impl ApplicationHandler for Split<'_> {
+         }
+     }
+ 
++    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
++        self.host.suspended(event_loop);
++    }
++
++    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
++        self.host.memory_warning(event_loop);
++    }
++
+     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+         if self.surfaces.is_empty() {
+             return self.host.window_event(event_loop, id, event);
+diff --git a/crates/horizon-client/src/game/runtime/split/players.rs b/crates/horizon-client/src/game/runtime/split/players.rs
+index 9d02e1dd..e8ae1f68 100644
+--- a/crates/horizon-client/src/game/runtime/split/players.rs
++++ b/crates/horizon-client/src/game/runtime/split/players.rs
+@@ -73,12 +73,14 @@ fn turned_away(game: &Game<'_>) -> Option<String> {
+     })
+ }
+ 
+-/// The `Game` `start` makes (~67 KB, by value) into a box, in a frame of its own that is gone
+-/// once it is: the copies stay out of the caller's frame, deep in the event loop.
++/// The `Game` `start` makes, already on the heap (`start_game` builds it there), as a plain box;
++/// a start that yields no game is an error for a guest.
+ #[inline(never)]
+-fn boxed(start: impl FnOnce() -> Result<Option<Game<'static>>>) -> Result<Box<Game<'static>>> {
++fn boxed(
++    start: impl FnOnce() -> Result<Option<Box<Game<'static>>>>,
++) -> Result<Box<Game<'static>>> {
+     match start() {
+-        Ok(Some(game)) => Ok(Box::new(game)),
++        Ok(Some(game)) => Ok(game),
+         Ok(None) => Err("the player's game did not start".into()),
+         Err(e) => Err(e),
+     }
+diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
+index 81404e45..0eae4ce6 100644
+--- a/crates/horizon-client/src/game/runtime/window_handler.rs
++++ b/crates/horizon-client/src/game/runtime/window_handler.rs
+@@ -232,6 +232,8 @@ fn held_modifiers(
+ /// Offscreen always does (the window is a prop). A normal window does when its last
+ /// request drew nothing: an occluded or minimised window's compositor can stop
+ /// delivering redraws altogether, and waiting would stop the ticks too — vanilla's
++        self.touch_frame(event_loop);
++        self.auto_performance_frame();
+ /// loop runs a frame every iteration while the window is hidden, throttled by
+ /// `FramerateLimitTracker`, so its move-packet stream never stops, and returning to
+ /// the window has no backlog to burst into one frame (#16735). Splitscreen paces
+@@ -579,6 +581,14 @@ impl Game<'_> {
+ }
+ 
+ impl ApplicationHandler for Game<'_> {
++    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
++        self.app_suspended(event_loop);
++    }
++
++    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
++        self.app_memory_warning();
++    }
++
+     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+         if self.window.is_some() {
+             return;
+@@ -602,9 +612,14 @@ impl ApplicationHandler for Game<'_> {
+         self.unclaimed_window = agent_started && !self.options.offscreen;
+         // `--offscreen` renders into a texture: its window would only show white.
+         let window_step = startup::step("window.create");
++        let attributes = match horizon_client::window::creation_size(
++            winit::dpi::LogicalSize::new(size[0], size[1]),
++        ) {
++            Some(size) => attributes.with_inner_size(size),
++            None => attributes,
++        };
+         let window = match event_loop.create_window(
+             attributes
+-                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
+                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
+                 .with_visible(!self.options.offscreen)
+                 .with_active(!agent_started),
 diff --git a/crates/horizon-client/src/game/world/world_session.rs b/crates/horizon-client/src/game/world/world_session.rs
 index bdfd3e19..fda6da84 100644
 --- a/crates/horizon-client/src/game/world/world_session.rs
