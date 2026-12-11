@@ -420,7 +420,10 @@ impl Settings {
     /// next save wrote them back over the launcher's). Same reads as `load`, only these files; nothing else is touched.
     pub fn reload_launcher_files(&mut self, path: &Path) {
         let Some(dir) = path.parent() else { return };
-        self.controller = crate::gamepad::PadSettings::load(dir);
+        self.controller = fs::read_to_string(dir.join(crate::gamepad::FILE))
+            .ok()
+            .map(|text| crate::gamepad::PadSettings::parse(&text))
+            .unwrap_or_default();
         self.imc = fs::read_to_string(dir.join(horizon_client_input::imc_settings::FILE))
             .ok()
             .map(|text| horizon_client_input::imc_settings::ImcSettings::parse(&text))

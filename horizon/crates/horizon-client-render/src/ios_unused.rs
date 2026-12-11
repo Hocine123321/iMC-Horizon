@@ -56,6 +56,7 @@ pub fn opt(o: Opt) -> Option<Reason> {
         }
         // Everything else works on a phone.
         PadCraftOnServers | PadNintendoButtons | PadRadialMode | PadRadialStick | Page(..) => None,
+        ModSetting(..) | BetterGrass | PadVibrationStrength | PadImpulseStrength => None,
         MaxFps
         | InactivityFps
         | Fov
@@ -161,11 +162,11 @@ pub fn graphics(h: H) -> Option<Reason> {
         PresentMode | Pacing | GraphicsApi => Some(SYSTEM),
         // HDR output is a Vulkan path in the engine; the port has no HDR yet.
         Hdr | HdrBlackLevel | HdrCalibrate | HdrPeak | HdrPaperWhite | HdrUiBrightness
-        | HdrLighting | HdrSmoothGradients => Some(NOT_ON_IOS),
+        | HdrColorBoost | HdrLook => Some(NOT_ON_IOS),
+        // Ray tracing needs a Vulkan ray-query device; iOS draws with Metal only.
+        RayTracing => Some(NOT_ON_IOS),
         // Everything else is the picture, the work done per frame, or the cache.
         ShaderPacks
-        | BlueMapAutoDetect
-        | BlueMapRadius
         | Preset
         | LodDistance
         | FarDetail
@@ -218,9 +219,9 @@ pub fn extra(item: crate::extras::Item) -> Option<Reason> {
         // The PvP & HUD page: a handful of its options are about keys.
         Pvp(o) => pvp(o),
         // Everything else changes the game itself.
-        AgentControl | NoAi | Fullbright | DynamicLights | OwnNameTag | HideBlockParticles
+        AgentControl | NoAi | Fullbright | DynamicLights | HideBlockParticles
         | AutoReconnect | UiSoundReserve | MusicPage | Sort | SortKey | ChatAnimation
-        | ChatIndicator | PackBrowser | Pregen => None,
+        | ChatIndicator | PackBrowser | Pregen | SpyglassPolarLook => None,
     }
 }
 

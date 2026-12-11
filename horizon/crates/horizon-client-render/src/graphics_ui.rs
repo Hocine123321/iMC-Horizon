@@ -1409,7 +1409,7 @@ impl Item {
                 Item::Horizon(h) => crate::ios_unused::graphics(h),
                 Item::Extra(e) => crate::ios_unused::extra(e),
                 // The iMC page is the phone's own: nothing on it is unused.
-                Item::Imc(_) | Item::ImcDo(_) => None,
+                Item::Imc(_) | Item::ImcDo(_) | Item::Benchmark(_) => None,
             }
         {
             return Some(reason);

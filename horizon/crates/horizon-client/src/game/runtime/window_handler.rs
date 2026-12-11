@@ -232,8 +232,6 @@ fn held_modifiers(
 /// Offscreen always does (the window is a prop). A normal window does when its last
 /// request drew nothing: an occluded or minimised window's compositor can stop
 /// delivering redraws altogether, and waiting would stop the ticks too — vanilla's
-        self.touch_frame(event_loop);
-        self.auto_performance_frame();
 /// loop runs a frame every iteration while the window is hidden, throttled by
 /// `FramerateLimitTracker`, so its move-packet stream never stops, and returning to
 /// the window has no backlog to burst into one frame (#16735). Splitscreen paces
@@ -516,6 +514,8 @@ impl Game<'_> {
         if self.pending_save.is_some() {
             return;
         }
+        self.touch_frame(event_loop);
+        self.auto_performance_frame();
         self.input_frame();
         horizon_client::spans::time("pads", || self.poll_pads(event_loop));
         self.settle_after_run(event_loop);

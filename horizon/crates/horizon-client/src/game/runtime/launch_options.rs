@@ -84,6 +84,7 @@ pub(crate) struct Options {
     pub(super) session_stdin: bool,
 }
 
+impl Options {
     /// iMC (iOS, hold armed): reads the session file now, after Play. Same rules as the start's read; a
     /// bad or missing file leaves the game offline. Does nothing when there is no file to read.
     pub(super) fn apply_late_session(&mut self) {
@@ -102,7 +103,6 @@ pub(crate) struct Options {
             Err(e) => eprintln!("Horizon: not signed in: {e}"),
         }
     }
-impl Options {
     /// Whether this `Game` is the process's client start: not a dedicated server, and not
     /// a splitscreen guest, whose `run` is another local player joining the same process.
     pub(super) fn is_client_start(&self) -> bool {

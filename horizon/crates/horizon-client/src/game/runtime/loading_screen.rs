@@ -252,9 +252,9 @@ impl Loading {
             self.settings.horizon.effective_api(),
             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
             self.settings.horizon.ray_tracing,
-                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
         ) {
             Ok(r) => {
+                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
                 self.renderer = Some(r);
                 // The GPU holds the atlas now: keep its copy compressed until the world
                 // renderer reads it at the handoff, as the game does after its first frame.

@@ -707,8 +707,8 @@ impl Game<'_> {
             })
             .collect();
         // The nine hotbar slots follow the pads: an index of the pads' count or more is a slot.
-        if let Some(scale) = self.gui_scale().map(|b| b.scale) {
-            rects.extend(hotbar_slots(size, scale, HOTBAR_LIFT));
+        if let Some(scale) = self.gui_scale() {
+            rects.extend(hotbar_slots(size, scale as f32, HOTBAR_LIFT));
         }
         for r in &mut rects {
             r.x += bx;
