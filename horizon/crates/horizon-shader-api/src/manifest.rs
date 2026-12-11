@@ -562,18 +562,22 @@ fn frame_fog_is_pack(value: Option<&str>) -> bool {
 
 /// The material stage with `[frame] fog = "pack"` applied: Horizon's fog after the pack's colour is switched off
 /// (`[material] fog = false`) unless the stage already says. This engine has no frame-wide fog switch; entities keep
-/// the engine's fog (there is no `[entity] fog` yet).
+/// the engine's fog (there is no `[entity] fog` yet), and pack fog needs a material stage to take effect.
 #[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
-fn with_pack_fog(material: Option<Stage>, frame_fog: Option<&str>) -> Option<Stage> {
+fn with_pack_fog(
+    material: Option<Stage>,
+    frame_fog: Option<&str>,
+) -> Result<Option<Stage>, String> {
     let mut material = material;
     if frame_fog_is_pack(frame_fog) {
-        if let Some(stage) = material.as_mut() {
-            if stage.fog.is_none() {
-                stage.fog = Some(false);
-            }
+        let Some(stage) = material.as_mut() else {
+            return Err("[frame] fog = \"pack\" needs a [material] stage on this Horizon".into());
+        };
+        if stage.fog.is_none() {
+            stage.fog = Some(false);
         }
     }
-    material
+    Ok(material)
 }
 
 #[derive(Default, Deserialize)]
@@ -1088,7 +1092,11 @@ impl Manifest {
             None => None,
         };
         #[cfg(target_os = "ios")]
-        let material = with_pack_fog(raw.material, raw.frame.as_ref().and_then(|f| f.fog.as_deref()));
+        let material = with_pack_fog(
+            raw.material,
+            raw.frame.as_ref().and_then(|f| f.fog.as_deref()),
+        )
+        .map_err(err)?;
         #[cfg(not(target_os = "ios"))]
         let material = raw.material;
         Ok(Manifest {
@@ -1558,15 +1566,39 @@ mod frame_fog_tests {
     #[test]
     fn pack_fog_turns_the_material_fog_off_unless_the_stage_says() {
         let plain = stage("file = \"material.wgsl\"");
-        assert_eq!(with_pack_fog(Some(plain), Some("pack")).unwrap().fog, Some(false));
+        assert_eq!(
+            with_pack_fog(Some(plain), Some("pack"))
+                .unwrap()
+                .unwrap()
+                .fog,
+            Some(false)
+        );
         let explicit = stage("file = \"material.wgsl\"\nfog = true");
-        assert_eq!(with_pack_fog(Some(explicit), Some("pack")).unwrap().fog, Some(true));
+        assert_eq!(
+            with_pack_fog(Some(explicit), Some("pack"))
+                .unwrap()
+                .unwrap()
+                .fog,
+            Some(true)
+        );
     }
 
     #[test]
     fn without_pack_fog_nothing_changes() {
         let plain = stage("file = \"material.wgsl\"");
-        assert_eq!(with_pack_fog(Some(plain), Some("engine")).unwrap().fog, None);
-        assert!(with_pack_fog(None, Some("pack")).is_none());
+        assert_eq!(
+            with_pack_fog(Some(plain), Some("engine"))
+                .unwrap()
+                .unwrap()
+                .fog,
+            None
+        );
+        assert_eq!(with_pack_fog(None, Some("engine")).unwrap(), None);
+    }
+
+    #[test]
+    fn pack_fog_without_material_is_rejected() {
+        let error = with_pack_fog(None, Some("pack")).unwrap_err();
+        assert!(error.contains("needs a [material] stage"));
     }
 }
