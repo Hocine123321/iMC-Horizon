@@ -70,6 +70,9 @@ Evidence labels: **phone** = the owner has used it on the phone and reported bac
 **`horizon/` on upstream 2832168 (2026-11-15)**
 - `horizon/` was rebuilt on the newest upstream Horizon and every iOS change re-applied; the branch `horizon-update` was checked against the old port (every touched file, every added line, tests, the IPA) and merged into `main`. One lost edit was found and restored (Auto Performance's cap on the server's chunk radius). `docs/HORIZON_BASELINE`, the index and the patches now describe the new import (section R of `HORIZON_CHANGES.md`). **CI**
 
+**`horizon/` on upstream 6e51d03 (2026-12-11)**
+- `horizon/` moved to upstream `6e51d03` with a 3-way merge (section X of `HORIZON_CHANGES.md`) so shader packs written for the newer shader API (`[frame] fog = "pack"`, `vanilla_fog`, more limits) load. The v3.8 parse shim is gone. The iOS bridge starts the game through `horizon_game` / `horizon_mod_host`, without the desktop 136 MiB stack check. **Not seen on a phone;** CI (compile, 760 KB stack budget) is the only check so far. **CI**
+
 ## The order
 
 ### 1. Go through the current build on the phone, and keep a list

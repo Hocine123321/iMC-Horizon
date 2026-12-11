@@ -7,11 +7,12 @@ what `horizon/` holds now, why each exists, and how to put it back.
 
 ## How this stays true
 
-- **The baseline is commit `6a824fc`** (the pristine import of upstream Horizon `2832168`, 2026-11), recorded in
-  `docs/HORIZON_BASELINE`. Everything below is `git diff 6a824fc HEAD -- horizon`. Checked 2026-12-09, that diff is
-  **74 files, +11762 / -136.** The index in section F lists every one of them. Only a small number of upstream lines are
-  removed or rewritten; everything else is added. (The first import was `fa80441`, upstream `77af961`;
-  see section R for the move. Sections S and T added the loading veil and the Guide button; section U added controller support.)
+- **The baseline is commit `80172424`** (the pristine import of upstream Horizon `6e51d03`, 2026-12-10), recorded in
+  `docs/HORIZON_BASELINE`. Everything below is `git diff <baseline> HEAD -- horizon`. Checked 2026-12-11, that diff is
+  **76 files**. Section X lists where each change lives after the move to `6e51d03`; the paths in sections A to W and in the index F are
+  the ones of upstream `2832168` (`game/` was one folder then), so read them through section X. (The first import was `fa80441`,
+  upstream `77af961`; the second `6a824fc`, upstream `2832168`; see sections R and X for the moves. Sections S and T added the loading veil and the
+  Guide button; section U added controller support.)
 - **The patches are the exact diff** (generated, not hand-written). When this prose and a patch
   disagree, the patch is right. There are two copies of the same diff:
   - `docs/horizon-changes.patch`: paths start with `horizon/`, for applying inside *this* repo.
@@ -25,7 +26,7 @@ what `horizon/` holds now, why each exists, and how to put it back.
 - **`tools/horizon_diff.sh`** regenerates the file list, the stats and the patch, and with `--check`
   fails if this file does not mention a changed path. Run it after any edit under `horizon/`, and
   add the new entry here in the same commit.
-- Only the **pristine upstream** is a valid baseline. If `6a824fc` is ever lost, take the upstream
+- Only the **pristine upstream** is a valid baseline. If `80172424` is ever lost, take the upstream
   release the import was made from; its version is in `horizon/Cargo.toml`.
 
 ## Rule for the future
@@ -747,17 +748,39 @@ changes made in the game that just ended were lost as well.
 `play_again` gets one more `Settings` on its stack (it is `#[inline(never)]`; CI's stack budget check decides). **Not seen on a phone.**
 **Re-apply:** add the method and the two lines.
 
-## W. Shader packs written for a newer Horizon: `[frame] fog` (2026-12-10)
+## W. Shader packs written for a newer Horizon: `[frame] fog` (2026-12-10), superseded by section X
 
-A player's shader packs (vanilla_horizon 2.11.1, montarc 1.7.1) were refused in game: `horizon-shaders.toml: TOML parse error at line 36: unknown field "fog", expected "blend" or "primaries"`. Both packs write `fog = "pack"` under `[frame]`, a key newer than this engine's snapshot; its `RawFrame` is `deny_unknown_fields`, so the whole pack is refused for one line.
+A player's shader packs (vanilla_horizon 2.11.1, montarc 1.7.1) were refused in game: `horizon-shaders.toml: TOML parse error at line 36: unknown field "fog", expected "blend" or "primaries"`. Both packs write `fog = "pack"` under `[frame]`, a key newer than the `2832168` snapshot. v3.8 shipped a parse shim in `horizon/crates/horizon-shader-api/src/manifest.rs` (ignore unknown `[frame]` keys, map `fog = "pack"` to the material stage's `fog = false`). It only moved the error: the packs also use `vanilla_fog`, `coverage`, `jitter`, `entity_surface` and larger limits, all newer than the snapshot. **The shim is gone**: upstream `6e51d03` implements `[frame] fog` (`Fog::Pack`), so `manifest.rs` is upstream's again and no longer changed here. The real fix is section X.
 
-| File | Change |
+## X. Moving horizon/ to upstream `6e51d03` (2026-12-11)
+
+Why: the shader packs of section W are written for the shader API of upstream `6e51d03` (`[frame] fog = "pack"`, `vanilla_fog`, `coverage`, `jitter`, `entity_surface`, `MAX_POST_PASSES` 40, `MAX_OPTIONS` 128), which `2832168` lacks. A backport was not possible (the shader API and renderer differ by tens of thousands of lines), so `horizon/` moved. The owner approved the lockfile and dependency changes the move needs.
+
+**Method.** Not a hand port this time: a real 3-way `git merge`. The new pristine upstream was committed as `80172424` (its parent is the old baseline `6a824fc`, an ancestor of the branch, so the merge base is the old pristine upstream), and the iOS branch merged with it. Git carried every change that still applied and flagged 26 files; those were resolved by hand, each iOS change re-applied where its code lives now. The baseline's `horizon/` tree is upstream `6e51d03` byte for byte (verified). `Cargo.lock` is upstream's plus one entry (`horizon-ios-bridge`, `+9` lines); no dependency version changed.
+
+**What upstream changed under our edits, and where each edit went.**
+
+- **`game/` was split into folders** (`interface/`, `runtime/`, `world/`, `network/`, `administration/` ...), and its modules are no longer listed in `game.rs`: `horizon/crates/horizon-client/build.rs` discovers them from the folder. Our new files (`touch*.rs`, `auto_performance.rs`, `lifecycle.rs`, `ios_loading_veil.rs`) stay at the top of `game/` and are found the same way, so their `mod` lines are gone from `game.rs`.
+- **Files that moved** (our edits in them moved too):
+
+| Before | Now |
 |---|---|
-| `horizon/crates/horizon-shader-api/src/manifest.rs` | `RawFrame`: on iOS an unknown `[frame]` key is ignored (`cfg_attr(not(target_os = "ios"), serde(deny_unknown_fields))`) and `fog` is read (iOS only). `with_pack_fog`: `fog = "pack"` sets the material stage's `fog = false` unless the stage says (Horizon's fog is then not applied after the pack's colour; the pack fogs its terrain itself). Both helpers are plain functions with host unit tests (`frame_fog_tests`); `Manifest::parse` calls `with_pack_fog` on iOS only. |
+| `game/agent.rs`, `control.rs` | `horizon/crates/horizon-client/src/game/runtime/agent/mod.rs`, `horizon/crates/horizon-client/src/game/runtime/control.rs` |
+| `game/chat.rs`, `debug_options.rs`, `dedicated.rs`, `ime.rs`, `key_codes.rs`, `options.rs`, `pad_menu.rs`, `play_keys.rs`, `render_settings.rs`, `screens.rs`, `startup_menu.rs` | `horizon/crates/horizon-client/src/game/interface/` (`chat.rs`, `debug_options.rs`, `dedicated/mod.rs`, `ime.rs`, `key_codes.rs`, `options.rs`, `pad_menu.rs`, `play_keys.rs`, `render_settings.rs`, `screens.rs`, `startup_menu.rs`) |
+| `game/pad.rs`, `pad/hardware.rs`, `pad/hardware/ios_pad.rs` | `horizon/crates/horizon-client/src/game/interface/pad/mod.rs`, `horizon/crates/horizon-client/src/game/interface/pad/hardware.rs`, `horizon/crates/horizon-client/src/game/interface/pad/hardware/ios_pad.rs` |
+| `game/launch_options.rs`, `loading_screen.rs`, `loading_window.rs`, `no_resources.rs`, `resource_loader.rs`, `window_handler.rs`, `split.rs`, `split/players.rs` | `horizon/crates/horizon-client/src/game/runtime/` (`launch_options.rs`, `loading_screen.rs`, `loading_window.rs`, `no_resources.rs`, `resource_loader.rs`, `window_handler.rs`, `split/mod.rs`, `split/players.rs`) |
+| `game/world_session.rs` | `horizon/crates/horizon-client/src/game/world/world_session.rs` |
+| `game/remote.rs` (deleted upstream) | `horizon/crates/horizon-client/src/game/network/remote/connection.rs`: the two streaming-radius sites take `capped_render_distance()` (E); the third and fourth went through the one function `streaming_render_distance` in `interface/render_settings.rs`, which now calls `capped_render_distance()` |
+| `gfx.rs` (device open, `backend_order`, `NO_GPU_DRIVER`) | `horizon/crates/horizon-client-render/src/gfx/device.rs` (Metal only on macOS and iOS; the driver message keeps `target_vendor = "apple"`) |
+| `options_ui.rs` (`layout`) | `horizon/crates/horizon-client-render/src/options_ui/layout.rs`: the `grey_unused` call (D); the rest of the iMC rows stay in `options_ui.rs` |
+| `horizon-client-render/src/logging.rs` (`data_dir` for Apple) | `horizon/crates/horizon-mod-package/src/selection/context.rs` (`target_vendor = "apple"`); `logging.rs` is upstream's again |
 
-**Behaviour:** every other target reads the manifest exactly as before. On iOS, `[frame] fog = "pack"` loads the pack with terrain fog left to the pack; `"engine"` or any other value leaves Horizon's fog on. **Limit:** this engine has no `[entity] fog` (entities are always fogged after their stage), so a pack that fogs everything itself shows engine fog on entities as well. A newer key elsewhere than `[frame]` still refuses a pack; the manifest must be updated by a rebase onto a newer Horizon.
-**Risk:** low: iOS-gated, parse only, no dependency change. **Not seen on a phone.**
-**Re-apply:** the `RawFrame` attribute and field, the two functions, and the `material` binding in `Manifest::parse`.
+- **Splitscreen is a hook now** (`horizon/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs`): the event loop runs a `Box<dyn GameApp>` and the game is its own handler unless a part registers `Split`, which nothing on iOS does. The stack-budget path (B, P) was kept in its shape: `finish` and `finish_game` stay two `#[inline(never)]` functions, `start_boxed` and `Game::new_boxed` keep the `Game` on the heap, and `app_for_boxed` (new, same file) makes the handler from the box without moving the `Game` by value when no factory is registered. `Split` forwards `suspended` and `memory_warning` (P.4) in `horizon/crates/horizon-client/src/game/runtime/split/mod.rs`.
+- **Graphics options** gained a Benchmark page upstream; the iMC page sits before it in `Page::ALL` (`[Page; 8]`), and the iMC rows and touch view merged next to the Benchmark sheet in `horizon/crates/horizon-client-render/src/graphics_ui.rs`.
+- **`horizon-threads/src/allocator_stats.rs`** is no longer changed (upstream has the `.cast()` fix, A3). **`horizon-shader-api/src/manifest.rs`** is no longer changed (section W).
+- **The bridge** (`horizon/platform/ios-bridge`): upstream no longer has `horizon_client::entry::main`, `horizon-mods`' `api_level::MARK`, or an allocator in the executable. The allocator now lives in the `horizon-client` library, so the bridge sets none (a second one is a link error). The entry is `horizon_game::main` less two steps: `horizon_guest_stack::prepare_main`, which refuses to start unless the main thread has 136 MiB of stack (only the mod guests need that; an iPhone's main thread has 1 MB) and the launcher's native-mod compile child. The bridge calls `horizon_game::give_menu_look()`, `horizon_client::entry::prepare()` and `horizon_mod_host::main_with(Vec::new(), &[], &[], startup)` in that order. The mod host links wasmtime; a guest still refuses to run on a small stack (`check_current`), so mods stay unsupported on iOS as before.
+
+**Risk:** high for a change of this size, and not seen on a phone: it compiles in CI or it does not, and the stack budget (760 KB, `tools/check_stack_budget.py`) is measured by CI. **Re-apply** next time with the same method (section G): merge the new pristine commit, resolve the flagged files from this table.
 
 ## G. Rebase checklist
 

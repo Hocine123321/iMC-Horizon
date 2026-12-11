@@ -80,7 +80,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Path | What it is |
 |---|---|
 | `platform/ios/` | The iOS app: SwiftUI launcher, Objective-C launcher logic, crash reporter, diagnostics, and the XcodeGen project that builds the IPA. |
-| `horizon/` | Snapshot of upstream Horizon at `2832168` (MIT) plus this port's changes (listed in [`docs/HORIZON_CHANGES.md`](docs/HORIZON_CHANGES.md), with a patch to replay them on a newer upstream). The Rust bridge is `horizon/platform/ios-bridge/`. |
+| `horizon/` | Snapshot of upstream Horizon at `6e51d03` (MIT) plus this port's changes (listed in [`docs/HORIZON_CHANGES.md`](docs/HORIZON_CHANGES.md), with a patch to replay them on a newer upstream). The Rust bridge is `horizon/platform/ios-bridge/`. |
 | `fabric-layer/` | A Rust front end that reads Fabric mod jars and reports what they need. It runs no mod code. See [`fabric-layer/README.md`](fabric-layer/README.md) and [`docs/FABRIC_LAYER.md`](docs/FABRIC_LAYER.md). |
 | `docs/` | Feasibility report, roadmap, decisions, memory strategy, launcher, Marketplace, sign-in, touch and settings, and on-device evidence. |
 | `tools/` | Repo checks: the Horizon diff, the stack-budget check, the public-tree check, the app icon, and `perf_summary.py`. |
