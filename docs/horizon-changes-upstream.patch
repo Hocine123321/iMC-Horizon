@@ -2591,7 +2591,7 @@ index 00000000..04a0218c
 +    }
 +}
 diff --git a/crates/horizon-client-input/src/keybinds.rs b/crates/horizon-client-input/src/keybinds.rs
-index e015064f..7472d728 100644
+index e015064f..d842fd34 100644
 --- a/crates/horizon-client-input/src/keybinds.rs
 +++ b/crates/horizon-client-input/src/keybinds.rs
 @@ -328,6 +328,7 @@ pub use horizon_client_core::key_display::{
@@ -2618,6 +2618,23 @@ index e015064f..7472d728 100644
          Key::Character(text) => learn(name, &text),
          Key::Dead(Some(c)) => learn(name, c.encode_utf8(&mut [0; 4])),
          _ => {}
+@@ -391,13 +399,13 @@ pub fn raw_key_code(physical: winit::keyboard::PhysicalKey) -> u32 {
+             NativeKeyCode::MacOS(c) | NativeKeyCode::Windows(c) => c.into(),
+             NativeKeyCode::Unidentified => 0,
+         },
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         PhysicalKey::Code(_) => {
+             use winit::platform::scancode::PhysicalKeyExtScancode;
+             physical.to_scancode().unwrap_or(0)
+         }
+-        // Android does not expose winit's platform scancode extension.
+-        #[cfg(target_os = "android")]
++        // Android and iOS do not expose winit's platform scancode extension (iMC: iOS gate).
++        #[cfg(any(target_os = "android", target_os = "ios"))]
+         PhysicalKey::Code(_) => 0,
+     }
+ }
 diff --git a/crates/horizon-client-input/src/lib.rs b/crates/horizon-client-input/src/lib.rs
 index ff26ae1b..e015ccf0 100644
 --- a/crates/horizon-client-input/src/lib.rs
@@ -13205,7 +13222,7 @@ index 9d02e1dd..e8ae1f68 100644
          Err(e) => Err(e),
      }
 diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
-index 81404e45..3b16bee6 100644
+index 81404e45..aceddc19 100644
 --- a/crates/horizon-client/src/game/runtime/window_handler.rs
 +++ b/crates/horizon-client/src/game/runtime/window_handler.rs
 @@ -514,6 +514,8 @@ impl Game<'_> {
@@ -13248,6 +13265,25 @@ index 81404e45..3b16bee6 100644
                  .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                  .with_visible(!self.options.offscreen)
                  .with_active(!agent_started),
+@@ -663,7 +678,8 @@ impl ApplicationHandler for Game<'_> {
+                 PhysicalKey::Code(code) => horizon_client::keybinds::key_name(code),
+                 PhysicalKey::Unidentified(_) => None,
+             };
+-            #[cfg(not(target_os = "android"))]
++            // iMC: iOS has no `key_without_modifiers` either; it takes Android's logical-key fallback.
++            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+             let layout_key = {
+                 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+                 horizon_client::keybinds::layout_key_name(
+@@ -671,7 +687,7 @@ impl ApplicationHandler for Game<'_> {
+                     &event.key_without_modifiers(),
+                 )
+             };
+-            #[cfg(target_os = "android")]
++            #[cfg(any(target_os = "android", target_os = "ios"))]
+             let layout_key =
+                 horizon_client::keybinds::layout_key_name(event.physical_key, &event.logical_key);
+             let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);
 diff --git a/crates/horizon-client/src/game/world/world_session.rs b/crates/horizon-client/src/game/world/world_session.rs
 index bdfd3e19..fda6da84 100644
 --- a/crates/horizon-client/src/game/world/world_session.rs
