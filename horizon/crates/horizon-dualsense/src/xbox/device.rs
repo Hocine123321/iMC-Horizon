@@ -422,7 +422,7 @@ fn send_bluetooth<E: std::fmt::Display>(
 }
 
 /// Everywhere else the interrupt-out pipe is the path hidapi and SDL take, and it delivers.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "ios")))]
 fn write_bluetooth(device: &HidDevice, report: &[u8]) -> std::result::Result<(), HidError> {
     device.write(report).map(|_| ())
 }
@@ -499,6 +499,7 @@ fn probe_write(
 /// carries output. A DualShock 4 on Bluetooth also gets a line naming the pad, whether it lists a
 /// serial, and which report it was given: that is the question a "no vibration over Bluetooth"
 /// report turns on.
+#[cfg(not(target_os = "ios"))]
 fn log_open(info: &hidapi::DeviceInfo, frame: Frame, transport: Transport, report: Report) {
     if std::env::var_os("HORIZON_CONTROLLER_LOG").is_none() {
         return;
@@ -547,6 +548,7 @@ fn log_open(info: &hidapi::DeviceInfo, frame: Frame, transport: Transport, repor
 /// pads list theirs. A pad that lists none is one of the clones that only know the USB report,
 /// which is where Windows lists it as a generic "HID-compliant game controller". A pad that
 /// copies a serial too is why `HORIZON_CONTROLLER_REPORT` exists.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 fn is_sonys_dualshock(serial: Option<&str>) -> bool {
     serial.is_some_and(|serial| {
         let digits: Vec<char> = serial.chars().filter(char::is_ascii_hexdigit).collect();
