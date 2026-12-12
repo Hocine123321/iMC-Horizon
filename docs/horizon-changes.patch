@@ -1996,10 +1996,10 @@ index 00000000..341ec59a
 +}
 diff --git a/horizon/crates/horizon-client-input/src/ios_hold.rs b/horizon/crates/horizon-client-input/src/ios_hold.rs
 new file mode 100644
-index 00000000..66b2f672
+index 00000000..635bb308
 --- /dev/null
 +++ b/horizon/crates/horizon-client-input/src/ios_hold.rs
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,355 @@
 +//! The iOS app's "hold": the engine starts with the app, but waits for Play before it loads.
 +//!
 +//! Today Play on iOS relaunches the app (the launcher is one run, the game another). The in-process
@@ -2074,6 +2074,19 @@ index 00000000..66b2f672
 +        *state = State::Cancelled;
 +        CHANGED.notify_all();
 +    }
++}
++
++static LOOP_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++/// The loading screen's loop counts each turn here, so a watchdog on another thread can say whether the main
++/// thread is still turning while a load seems stuck.
++pub fn note_loop_turn() {
++    LOOP_TICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// How many turns [`note_loop_turn`] counted.
++pub fn loop_turns() -> u64 {
++    LOOP_TICKS.load(std::sync::atomic::Ordering::Relaxed)
 +}
 +
 +/// The current state, for the shell's display.
@@ -10031,13 +10044,69 @@ index 8c12b2f5..2d9472f8 100644
              // WinScreen.extractBackground: the poem fills the screen with the End portal, the
              // credits alone blur. Game::menu_blur knows which one rolls.
 diff --git a/horizon/crates/horizon-client/src/game/interface/startup_menu.rs b/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
-index d88543aa..893ff433 100644
+index d88543aa..5401cbd1 100644
 --- a/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
 +++ b/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
-@@ -420,6 +420,14 @@ pub(super) fn spawn_loader(
+@@ -400,6 +400,44 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
+         .unwrap_or("Box<dyn Any>")
+ }
+ 
++/// Ends the loader's watchdog (iOS) when the loader returns, however it returns.
++#[cfg(target_os = "ios")]
++struct LoaderWatch(std::sync::Arc<std::sync::atomic::AtomicBool>);
++#[cfg(target_os = "ios")]
++impl Drop for LoaderWatch {
++    fn drop(&mut self) {
++        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
++    }
++}
++
++/// iMC (iOS): starts the loader's watchdog; the returned guard stops it when dropped.
++#[cfg(target_os = "ios")]
++fn ios_loader_watch(progress: Progress, started: Instant) -> LoaderWatch {
++    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++    let flag = done.clone();
++    let _ = std::thread::Builder::new()
++        .name("loader-watch".into())
++        .stack_size(256 * 1024)
++        .spawn(move || {
++            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
++                std::thread::sleep(std::time::Duration::from_secs(5));
++                if flag.load(std::sync::atomic::Ordering::Relaxed) {
++                    break;
++                }
++                if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
++                    continue;
++                }
++                log::info!(
++                    "Horizon: loader at {} ms: {} (main thread turns so far: {})",
++                    started.elapsed().as_millis(),
++                    progress.line(),
++                    horizon_client_input::ios_hold::loop_turns(),
++                );
++            }
++        });
++    LoaderWatch(done)
++}
++
+ /// Each generation has its own channel and progress. Pack changes wait for the
+ /// old tail before starting another generation, including cache/global writes.
+ pub(super) fn spawn_loader(
+@@ -416,10 +454,30 @@ pub(super) fn spawn_loader(
+     let mut mod_sources = options.mods.clone();
+     mod_sources.capture_code_switches(&settings.mods.disabled);
+     let world = launch_world(options).map(str::to_owned);
++    // iMC (iOS): a watchdog on its own thread logs every 5 s where the loader is and whether the main thread still
++    // turns (a stalled load left no line after the menu bundle, and the main thread's own watchdog cannot speak
++    // if that thread is the one that stopped).
++    #[cfg(target_os = "ios")]
++    let watch = ios_loader_watch(progress.clone(), started);
+     let progress = progress.clone();
      let handle = horizon_guest_stack::builder()
          .name("resource-loader".into())
          .spawn(move || {
++            #[cfg(target_os = "ios")]
++            let _watch = watch;
 +            // iMC (iOS, Play without closing the app): when the shell armed the hold, the engine is up
 +            // with its window but does not read any game file until Play (docs/IN_PROCESS_PLAY_DESIGN.md).
 +            // Unarmed, which is every other build and run, this returns at once. If the app is leaving,
@@ -10046,10 +10115,15 @@ index d88543aa..893ff433 100644
 +                let _ = sender.send(LoaderMsg::Done(Err("the app closed before Play".into())));
 +                return;
 +            }
++            #[cfg(target_os = "ios")]
++            log::info!(
++                "Horizon: the loader is released after {} ms",
++                started.elapsed().as_millis()
++            );
              let mut pack_error = None;
              let root =
                  packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
-@@ -455,6 +463,8 @@ pub(super) fn spawn_loader(
+@@ -455,6 +513,8 @@ pub(super) fn spawn_loader(
  }
  
  impl Loading {
@@ -10058,7 +10132,7 @@ index d88543aa..893ff433 100644
      pub(super) fn poll_menu_resources(&mut self) -> Result<()> {
          // Once `Done` arrived the generation is over: the caller may have taken
          // its result, and the finished loader's channel is closed.
-@@ -756,7 +766,11 @@ impl Loading {
+@@ -756,7 +816,11 @@ impl Loading {
                  }
                  // Mods' settings pages open only in a running game.
                  // The HUD editor needs a world: its button is inactive here.
@@ -10071,7 +10145,7 @@ index d88543aa..893ff433 100644
                  // The startup menu runs before the game opens a control socket,
                  // and before its sound engine (no clicks, no volume previews,
                  // and no music tracks to list or play).
-@@ -858,6 +872,8 @@ impl Loading {
+@@ -858,6 +922,8 @@ impl Loading {
  
      fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
          match action {
@@ -10080,7 +10154,7 @@ index d88543aa..893ff433 100644
              Action::Quit => event_loop.exit(),
              Action::Options => self.open_menu_options(Page::Main),
              Action::Accessibility => self.open_menu_options(Page::Accessibility),
-@@ -1458,6 +1474,11 @@ impl Loading {
+@@ -1458,6 +1524,11 @@ impl Loading {
          {
              key_focus::draw_outline(&gui.atlas, batch, focus);
          }
@@ -12731,7 +12805,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..dc08feb8 100644
+index 81e2d62a..16f3c5ea 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -54,7 +54,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
@@ -12809,7 +12883,17 @@ index 81e2d62a..dc08feb8 100644
                  // The GPU holds the atlas now: keep its copy compressed until the world
                  // renderer reads it at the handoff, as the game does after its first frame.
                  if let Some(gui) = &mut self.gui {
-@@ -268,12 +280,54 @@ impl Loading {
+@@ -257,6 +269,9 @@ impl Loading {
+         self.ui_at = Some(Instant::now());
+     }
+     pub(super) fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
++        // iMC (iOS): the loader's watchdog thread reads this to say whether the main thread still turns.
++        #[cfg(target_os = "ios")]
++        horizon_client_input::ios_hold::note_loop_turn();
+         // The loop may run once more after exit(): keep the first error, the
+         // one that ended loading.
+         if self.error.is_some() {
+@@ -268,12 +283,54 @@ impl Loading {
              event_loop.exit();
              return;
          }
@@ -12864,7 +12948,7 @@ index 81e2d62a..dc08feb8 100644
          if self.title_drawn
              && self
                  .options
-@@ -299,6 +353,10 @@ impl Loading {
+@@ -299,6 +356,10 @@ impl Loading {
          event_loop.set_control_flow(ControlFlow::Poll);
      }
      pub(super) fn draw(&mut self) {
@@ -12875,7 +12959,7 @@ index 81e2d62a..dc08feb8 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +390,24 @@ impl Loading {
+@@ -332,12 +393,24 @@ impl Loading {
              );
          }
      }
@@ -12901,7 +12985,7 @@ index 81e2d62a..dc08feb8 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,13 +425,14 @@ impl Loading {
+@@ -355,13 +428,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -12917,7 +13001,7 @@ index 81e2d62a..dc08feb8 100644
                  loaded.renderer_cpu,
                  self.settings.horizon.effective_api(),
                  self.settings.horizon.translucent_batching,
-@@ -382,7 +453,40 @@ impl Loading {
+@@ -382,7 +456,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -12958,7 +13042,7 @@ index 81e2d62a..dc08feb8 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +503,20 @@ impl Loading {
+@@ -399,10 +506,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -12981,7 +13065,7 @@ index 81e2d62a..dc08feb8 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +530,34 @@ impl Loading {
+@@ -416,12 +533,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -13019,7 +13103,7 @@ index 81e2d62a..dc08feb8 100644
          game.renderer = Some(renderer);
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
          game.window = Some(window);
-@@ -446,27 +582,154 @@ impl Loading {
+@@ -446,27 +585,154 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -13175,7 +13259,7 @@ index 81e2d62a..dc08feb8 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -480,11 +743,31 @@ impl ApplicationHandler for App {
+@@ -480,11 +746,31 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -13208,7 +13292,7 @@ index 81e2d62a..dc08feb8 100644
              }
              App::Loading(loading) => {
                  loading.about_to_wait(event_loop);
-@@ -492,22 +775,28 @@ impl ApplicationHandler for App {
+@@ -492,22 +778,28 @@ impl ApplicationHandler for App {
                      event_loop.exit();
                      return;
                  }
