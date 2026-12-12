@@ -44,6 +44,14 @@ typedef NS_ENUM(NSInteger, HZMarketSupport) {
 @property (nonatomic, copy, nullable) NSString *sha256;   // nil = every version of the project
 @end
 
+// What a signed registry list (dist/registry.json) says the index is. `urls` are the index
+// addresses, in the list's order, already filled in as objects/<sha256>.
+@interface HZMarketPin : NSObject
+@property (nonatomic, copy) NSString *sha256;
+@property (nonatomic) unsigned long long size;
+@property (nonatomic, copy) NSArray<NSString *> *urls;
+@end
+
 @interface HZMarketIndex : NSObject
 @property (nonatomic, copy) NSString *generated;
 @property (nonatomic, copy) NSArray<HZMarketProject *> *projects;
@@ -65,11 +73,17 @@ typedef NS_ENUM(NSInteger, HZMarketSupport) {
 + (BOOL)isPlainFileName:(NSString *)s;                   // no folder, no leading dot, [A-Za-z0-9._+-], <= 128
 + (BOOL)isLowerHex64:(NSString *)s;
 + (BOOL)isRegistryFileURL:(NSString *)url;               // registry release: GitHub, or https://dl.playhorizon.dev/mods/releases/<tag>/<name>
-+ (BOOL)isRegistryImageURL:(NSString *)url;              // registry image: GitHub Pages, or https://dl.playhorizon.dev/mods/pages/...png|jpg
++ (BOOL)isRegistryImageURL:(NSString *)url;              // registry image: GitHub Pages, or https://dl.playhorizon.dev/mods/pages/...png|jpg, optional ?v=<lowercase hex>
 + (nullable NSString *)extensionForKind:(NSString *)kind;   // "hmod", "hshader", "zip"... nil = any
 + (HZMarketSupport)supportForKind:(NSString *)kind;
 + (unsigned long long)maxFileBytes;                      // 64 MiB, the registry's cap
 + (unsigned long long)maxIndexBytes;                     // what the app will read of index.json
++ (unsigned long long)maxRegistryListBytes;              // what the app will read of the signed registry list
+
+// The index a signed registry list names. Nil, with `error` set, when the list is not one this
+// app will follow. The signature bytes are not checked here: the caller checks the downloaded
+// index against `sha256` and `size`, and a base is followed only on dl.playhorizon.dev.
++ (nullable HZMarketPin *)pinFromRegistryList:(NSData *)json error:(NSString *_Nullable *_Nullable)error;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -1,13 +1,14 @@
-// Fetches the Horizon registry's index.json (M14, step 1) and keeps the last good copy, so the
+// Fetches the Horizon registry's index (M14, step 1) and keeps the last good copy, so the
 // Marketplace opens offline. The rules for what a good index is are in MarketIndex; this class only
 // moves bytes and decides which copy to trust:
-//   * the address is fixed (the registry's GitHub Pages site); nothing else is ever fetched here;
-//   * an answer over 16 MiB is refused after it arrives (MarketIndex), and a whole request is cut off
-//     after 60 seconds;
+//   * two fixed addresses, in order: Horizon's signed registry list (the index it pins, checked
+//     for size and SHA-256), then the registry's GitHub Pages index. Nothing else is fetched here;
+//   * an index over 16 MiB, or a registry list over 4 MiB, is refused after it arrives, and a whole
+//     request is cut off after 60 seconds;
 //   * what comes back is parsed and checked BEFORE it replaces the cache, so a broken or hostile
-//     answer can never overwrite a good copy;
+//     answer can never overwrite a good copy. A source that fails is skipped for the other one;
 //   * a copy newer than ten minutes is used without asking the network (as the desktop launcher does);
-//   * with no network, or a refused answer, the cached copy is used and the result says so.
+//   * when both sources fail, the cached copy is used and the result says so.
 #import <Foundation/Foundation.h>
 #import "MarketIndex.h"
 
@@ -33,6 +34,7 @@ typedef NS_ENUM(NSInteger, HZMarketSource) {
 // Calls `done` on the main queue. `force` skips the ten-minute freshness window (pull to refresh).
 - (void)loadForce:(BOOL)force completion:(void (^)(HZMarketResult *result))done NS_SWIFT_NAME(load(force:completion:));
 
+// The signed registry list, which is fetched first. The GitHub Pages index is the fallback.
 + (NSString *)indexURL;
 + (NSTimeInterval)freshSeconds;   // 600
 @end

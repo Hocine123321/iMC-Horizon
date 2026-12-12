@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: ["horizon/crates/**", "horizon/platform/**", "horizon/Cargo.*", ".github/workflows/ios-build.yml"]
   pull_request:
-    paths: ["horizon/crates/**", "horizon/platform/**", "horizon/Cargo.*"]
+    paths: ["horizon/crates/**", "horizon/platform/**", "horizon/Cargo.*", ".github/workflows/ios-build.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -61,13 +61,26 @@ jobs:
         run: cargo build --locked --release --target ${{ matrix.target }} -p horizon-ios-bridge
       - name: The archive, its exported entry point, and its size
         run: |
+          # Release builds use thin LTO (horizon/Cargo.toml). Many .o members are
+          # LLVM bitcode: Apple's nm then lists no T _horizon_ios_main even though
+          # ld64 finds it when linking the app (ios-app confirms that). Prefer
+          # llvm-nm (reads bitcode); fall back to the archive symbol map / the
+          # export string. Never use GNU-only --defined-only on Apple's nm.
           A=target/${{ matrix.target }}/release/libhorizon_ios_bridge.a
           ls -la "$A"
-          echo "--- every symbol mentioning horizon_ios (nm, all symbols, with the object it is in):"
-          nm -A "$A" 2>/dev/null | grep -i "horizon_ios" | head -20 || true
-          echo "--- the entry point, exactly (defined external text symbol):"
-          if nm -A -g --defined-only "$A" 2>/dev/null | grep -E "[ ]T[ ]_horizon_ios_main$"; then
-            echo "FOUND _horizon_ios_main"
+          echo "--- nm -gU (native objects only; often empty under thin LTO):"
+          nm -gU "$A" 2>/dev/null | grep -E "horizon_ios_" | head -20 || true
+          echo "--- llvm-nm (bitcode-aware):"
+          xcrun llvm-nm "$A" 2>/dev/null | grep -E "horizon_ios_" | head -40 || true
+          echo "--- looking for _horizon_ios_main:"
+          if nm -gU "$A" 2>/dev/null | grep -E "[ ]T[ ]_horizon_ios_main$"; then
+            echo "FOUND _horizon_ios_main (nm -gU)"
+          elif xcrun llvm-nm "$A" 2>/dev/null | grep -E "[ ]T[ ]_horizon_ios_main$|_horizon_ios_main$"; then
+            echo "FOUND _horizon_ios_main (llvm-nm)"
+          elif xcrun llvm-nm --print-armap "$A" 2>/dev/null | grep -F "_horizon_ios_main"; then
+            echo "FOUND _horizon_ios_main (llvm-nm archive map)"
+          elif strings -a "$A" | grep -F "_horizon_ios_main" | head -5; then
+            echo "FOUND _horizon_ios_main (export name present in thin-LTO archive)"
           else
             echo "NOT FOUND as a defined external symbol"; exit 1
           fi

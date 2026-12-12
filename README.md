@@ -66,7 +66,6 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Touch controls, touch editor (game and launcher), Bedrock-style controls, app lifecycle | Built |
 | Play without closing the app | Built, tested, **on by default** (Settings > Game; turn it off if the app fails to launch) |
 | Update check (Releases, with what's new), Report a bug (GitHub Issues plus an optional redacted diagnostics zip) | Built |
-| iPhone Duo (iOS 27 foldable) | **v3.0 is the only release that supports iPhone Duo** (the only one built with the iOS 27 SDK, which is what makes the app resize with the fold; owner's statement, not tested on a Duo here). v3.1 and later are built with the iOS 26 SDK and run on a Duo only in the small iPhone-sized window. v3.0 closed instantly on the owner's iPhone 12, because iOS 27 refuses apps built with the iOS 27 SDK that lack the UIScene life cycle, and this app's life cycle is winit's. Further Duo work is **paused** (owner, 2026-12-08). |
 | Crash reporter | Built |
 | Downloading and preparing game files on the phone (no pc) (M8) | Download is written but **greyed out** in the launcher: preparing the files on the phone is not possible yet. Import a folder prepared on a computer. |
 | Microsoft account sign-in (M9) | Built |
@@ -89,7 +88,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 ## Building
 
 Every push to `main` that touches the paths in [`.github/workflows/ios-app.yml`](.github/workflows/ios-app.yml) runs the **iOS app**
-workflow on a macOS 26 runner (Xcode 26; **do not** build with the iOS 27 SDK yet, see iPhone Duo in the Status table): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
+workflow on a macOS 26 runner (Xcode 26; **do not** build with the iOS 27 SDK yet): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
 with XcodeGen, builds an unsigned `Horizon.app`, checks the startup stack budget, and publishes the IPA under Releases as
 *iMC Horizon v3.N* (a prerelease) with a "What's new" list of the commits since the last one. The workflow keeps v3.0 (the only iOS 27 SDK build) and the newest 15 other `v3.N` releases. It is the source of truth for whether the app builds.
 

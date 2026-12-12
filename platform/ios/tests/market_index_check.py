@@ -5,9 +5,9 @@ The rules follow crates/horizon-mods/src/index.rs (schema 1) and are stricter in
 image host, no install of a kind the phone cannot use).
 
   python3 platform/ios/tests/market_index_check.py           offline (small made-up indexes)
-  python3 platform/ios/tests/market_index_check.py --live    also the catalogue at dl.playhorizon.dev
+  python3 platform/ios/tests/market_index_check.py --live    the signed registry list and GitHub Pages
 """
-import copy, json, re, sys, urllib.request
+import base64, copy, hashlib, json, re, sys, urllib.request
 
 FILE_HOST = "https://github.com/horizon-rust/horizon-mods/releases/download/"
 IMAGE_HOST = "https://horizon-rust.github.io/horizon-mods/"
@@ -15,9 +15,14 @@ MIRROR_BASE = "https://dl.playhorizon.dev/mods"
 MIRROR_FILE_HOST = "https://dl.playhorizon.dev/mods/releases/"
 MIRROR_IMAGE_HOST = "https://dl.playhorizon.dev/mods/pages/"
 PROJECT_PAGE = "https://playhorizon.dev/mods/"
-INDEX_URL = "https://dl.playhorizon.dev/mods/index.json"
+# The signed list is tried first. GitHub Pages is the fallback. The old flat catalogue
+# (dl.playhorizon.dev/mods/index.json) answers 404 and is not fetched.
+REGISTRY_LIST_URL = "https://dl.playhorizon.dev/dist/registry.json"
+PAGES_INDEX_URL = "https://horizon-rust.github.io/horizon-mods/index.json"
+LIST_ORIGIN = "https://dl.playhorizon.dev/"
 MAX_FILE = 64 << 20
 MAX_INDEX = 16 << 20
+MAX_LIST = 4 << 20
 SCHEMA = 1
 EXT = {"mod": "hmod", "native-mod": "hnmod", "modpack": "hpack", "shader": "hshader",
        "resourcepack": "zip", "shaderpack": "zip", "datapack": "zip"}
@@ -37,11 +42,64 @@ def release_url(u, host):
     return len(parts) == 2 and all(p and p not in (".", "..") and re.fullmatch(r"[A-Za-z0-9._+%-]+", p) for p in parts)
 def registry_file_url(u):
     return release_url(u, FILE_HOST) or release_url(u, MIRROR_FILE_HOST)
+def cache_buster(query):
+    return re.fullmatch(r"v=[0-9a-f]{8,64}", query or "") is not None
+def path_ext(path):
+    base = path.rsplit("/", 1)[-1]
+    # NSString pathExtension: no dot, or a last component that is only a dotfile, has none.
+    if "." not in base or (base.startswith(".") and base.find(".") == base.rfind(".")): return ""
+    return base.rsplit(".", 1)[-1].lower()
 def image_url(u, host):
     if not isinstance(u, str) or not u.startswith(host) or not nows(u) or len(u) == len(host): return False
     rest = u[len(host):]
-    if ".." in rest or "\\" in rest or "?" in rest or "#" in rest: return False
-    return rest.rsplit(".", 1)[-1].lower() in ("png", "jpg", "jpeg") and "." in rest
+    if "\\" in rest or "#" in rest: return False
+    path = rest
+    if "?" in rest:
+        path, query = rest.split("?", 1)
+        if "?" in query or not cache_buster(query): return False
+    if not path or ".." in path: return False
+    return path_ext(path) in ("png", "jpg", "jpeg")
+def encode_component(text):
+    return "".join(chr(b) if chr(b) in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.@+" else "%%%02X" % b for b in text.encode())
+def allowed_base(base):
+    if not isinstance(base, str) or not base.startswith(LIST_ORIGIN) or not nows(base): return False
+    if any(x in base for x in ("..", "\\", "?", "#", "@")): return False
+    return base.count("{tag}") == 1 and base.count("{file}") == 1
+def fill_base(base, tag, file):
+    return base.replace("{tag}", encode_component(tag)).replace("{file}", encode_component(file))
+def registry_pin(data):
+    """The index URLs a signed registry list names, or raises Bad. Mirrors pinFromRegistryList."""
+    if not data: raise Bad("nothing")
+    if len(data) > MAX_LIST: raise Bad("list too big")
+    try: env = json.loads(data)
+    except Exception: raise Bad("not a list")
+    if not isinstance(env, dict): raise Bad("not a list")
+    payload, sigs = env.get("payload"), env.get("signatures")
+    if not isinstance(payload, str) or not payload or not isinstance(sigs, list) or not (1 <= len(sigs) <= 16): raise Bad("not a list")
+    if not all(isinstance(s, str) and s for s in sigs): raise Bad("not a list")
+    try: raw = base64.b64decode(payload, validate=True)
+    except Exception: raise Bad("not a list")
+    if not raw: raise Bad("not a list")
+    try: root = json.loads(raw)
+    except Exception: raise Bad("not a list")
+    if not isinstance(root, dict): raise Bad("not a list")
+    fmt = count(root, "format")
+    if fmt < 0: raise Bad("not a list")
+    if fmt > 2: raise Bad("newer list")
+    if fmt != 2: raise Bad("not a list")
+    if root.get("role") != "registry": raise Bad("not registry")
+    index = root.get("index") if isinstance(root.get("index"), dict) else {}
+    sha, size = index.get("sha256"), count(index, "size")
+    if not hex64(sha) or size <= 0 or size > MAX_INDEX: raise Bad("pin")
+    bases = root.get("bases")
+    if not isinstance(bases, list) or not bases: raise Bad("base")
+    urls = []
+    for b in bases:
+        if not allowed_base(b): raise Bad("base")
+        urls.append(fill_base(b, "objects", sha))
+    return {"urls": urls, "sha256": sha, "size": size}
+def matches_pin(data, sha, size):
+    return isinstance(data, (bytes, bytearray)) and len(data) == size and hashlib.sha256(data).hexdigest() == sha
 def registry_image_url(u):
     return image_url(u, IMAGE_HOST) or image_url(u, MIRROR_IMAGE_HOST)
 def mirror_to_schema1(root):
@@ -50,15 +108,21 @@ def mirror_to_schema1(root):
         if not isinstance(m, dict):
             projects.append(m); continue
         pid, ver, fname, sha = m.get("id") or "", m.get("version") or "", m.get("file") or "", m.get("sha256") or ""
-        projects.append({
+        file = {"name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}", "sha256": sha, "size": m.get("size", 0)}
+        sig = m.get("signature")
+        if isinstance(sig, str) and sig: file["signature"] = sig
+        project = {
             "id": pid, "kind": m.get("kind") or "", "name": m.get("name") or "", "license": m.get("license") or "",
             "source": PROJECT_PAGE + pid, "summary": m.get("summary") or "", "description": "",
             "icon": f"{MIRROR_IMAGE_HOST}icons/{pid}.png",
             "authors": m.get("authors") if isinstance(m.get("authors"), list) else [],
             "categories": m.get("categories") if isinstance(m.get("categories"), list) else [],
             "versions": [{"version": ver, "game": m.get("game") or "", "published": m.get("published") or "", "changelog": "",
-                          "file": {"name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}", "sha256": sha, "size": m.get("size", 0)}}],
-        })
+                          "file": file}],
+        }
+        key = m.get("key")
+        if isinstance(key, str) and key: project["key"] = key
+        projects.append(project)
     revoked = [{"id": rid, "reason": "revoked"} for rid in (root.get("skipped_revoked") or []) if isinstance(rid, str) and rid]
     return {"schema": 1, "generated": root.get("generated_at") or "", "projects": projects, "revoked": revoked}
 def support(kind):
@@ -215,6 +279,12 @@ def offline():
     check("a foreign https icon is dropped, project kept", parse(idx(proj(icon="https://cdn.evil.example/i.png")))["projects"][0]["icon"] is None)
     check("a registry icon is kept", parse(idx(proj(icon=IMAGE_HOST + "icons/coords_hud.png")))["projects"][0]["icon"] == IMAGE_HOST + "icons/coords_hud.png")
     check("a mirror icon is kept", parse(idx(proj(icon=MIRROR_IMAGE_HOST + "icons/additional_lights.png")))["projects"][0]["icon"] == MIRROR_IMAGE_HOST + "icons/additional_lights.png")
+    bust = IMAGE_HOST + "icons/coords_hud.png?v=13ccc9337032"
+    check("a registry icon with a v= cache buster is kept", parse(idx(proj(icon=bust)))["projects"][0]["icon"] == bust)
+    mbust = MIRROR_IMAGE_HOST + "icons/additional_lights.png?v=" + ("ab" * 32)
+    check("a mirror icon with a 64-digit v= cache buster is kept", parse(idx(proj(icon=mbust)))["projects"][0]["icon"] == mbust)
+    for badq in ("?v=ABCDEF12", "?v=abc", "?v=" + "a" * 7, "?v=" + "a" * 65, "?v=abcdef12&x=1", "?x=1", "?v=abcdef12#z"):
+        check("icon query refused: %s" % badq, parse(idx(proj(icon=IMAGE_HOST + "icons/coords_hud.png" + badq)))["projects"][0]["icon"] is None)
     mirror = {"mirror_base": MIRROR_BASE, "generated_at": "2026-12-03", "skipped_revoked": ["twilightforest"], "mods": [{
         "id": "additional_lights", "kind": "mod", "name": "Additional Lights", "license": "MIT", "summary": "lamps",
         "version": "3.1.4", "game": "26.3", "file": "additional_lights.hmod",
@@ -222,6 +292,18 @@ def offline():
     mx = parse(json.dumps(mirror).encode())
     check("the mirror catalogue parses as one installable project", len(mx["projects"]) == 1 and mx["projects"][0]["support"] == "installable" and mx["projects"][0]["versions"][0]["file"]["url"].startswith(MIRROR_FILE_HOST))
     check("a skipped_revoked id revokes that project", revocation(parse(json.dumps(dict(mirror, mods=[dict(mirror["mods"][0], id="twilightforest", file="twilightforest.hmod")], skipped_revoked=["twilightforest"])).encode()), "twilightforest", "a" * 64) is not None)
+    # The mirror record is flat. key (the project's minisign public key) and signature (the file's
+    # minisign text) have to survive conversion, or a signed mod is installed and recorded as Unsigned.
+    signed = dict(mirror, mods=[dict(mirror["mods"][0], key="RWQ", signature="untrusted comment: sig")])
+    try:
+        sx = parse(json.dumps(signed).encode())
+        sf = sx["projects"][0]["versions"][0]["file"]
+        kept = sx["projects"][0]["key"] == "RWQ" and sf.get("signature") == "untrusted comment: sig"
+    except Bad:
+        kept = False
+    check("a mirror project keeps its key and its signature", kept)
+    check("a mirror key without a signature is refused", refused(json.dumps(dict(mirror, mods=[dict(mirror["mods"][0], key="RWQ")])).encode()))
+    check("a mirror signature without a key is refused", refused(json.dumps(dict(mirror, mods=[dict(mirror["mods"][0], signature="untrusted comment: sig")])).encode()))
     check("a non-https icon fails the index", refused(idx(proj(icon="http://x/i.png"))))
     check("icon with .. or a query is dropped", parse(idx(proj(icon=IMAGE_HOST + "../i.png")))["projects"][0]["icon"] is None and parse(idx(proj(icon=IMAGE_HOST + "i.png?x=1")))["projects"][0]["icon"] is None)
     check("an icon that is not png/jpg is dropped", parse(idx(proj(icon=IMAGE_HOST + "icons/x.svg")))["projects"][0]["icon"] is None)
@@ -250,49 +332,112 @@ def offline():
     ix = parse(idx(p))
     check("newest version first is chosen", installable_version(ix, ix["projects"][0], "26.3")["version"] == "0.2.0")
 
-def live():
-    req = urllib.request.Request(INDEX_URL, headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
-    raw = urllib.request.urlopen(req, timeout=40).read()
+def envelope(obj, sigs=("c2ln",)):
+    payload = base64.b64encode(json.dumps(obj).encode()).decode()
+    return json.dumps({"payload": payload, "signatures": list(sigs)}).encode()
+def sample_list(**kw):
+    d = {"bases": ["https://dl.playhorizon.dev/mods/{tag}/{file}"], "format": 2, "role": "registry",
+         "index": {"sha256": "ab" * 32, "size": 100}, "epoch": 1, "seq": 1}
+    d.update(kw); return d
+def pins():
+    pin = registry_pin(envelope(sample_list()))
+    sha = "ab" * 32
+    check("a signed registry list pins objects/<sha256> on dl.playhorizon.dev", pin["urls"] == ["https://dl.playhorizon.dev/mods/objects/" + sha] and pin["sha256"] == sha and pin["size"] == 100)
+    two = sample_list(bases=["https://dl.playhorizon.dev/mods/{tag}/{file}", "https://dl.playhorizon.dev/{tag}/{file}"])
+    got = registry_pin(envelope(two))["urls"]
+    check("every allowed base is filled, in order", got == ["https://dl.playhorizon.dev/mods/objects/" + sha, "https://dl.playhorizon.dev/objects/" + sha])
+    check("one base off the mirror host refuses the list", refused_pin(sample_list(bases=["https://dl.playhorizon.dev/mods/{tag}/{file}", "https://evil.example/{tag}/{file}"])))
+    for bad in ("https://dl.playhorizon.dev.evil/mods/{tag}/{file}", "http://dl.playhorizon.dev/mods/{tag}/{file}",
+                "https://dl.playhorizon.dev/mods/{tag}/{file}?x=1", "https://dl.playhorizon.dev/mods/../{tag}/{file}",
+                "https://user@dl.playhorizon.dev/mods/{tag}/{file}", "https://dl.playhorizon.dev/mods/{tag}",
+                "https://dl.playhorizon.dev/mods/{tag}/{tag}/{file}"):
+        check("registry base refused: %s" % bad.split("/")[2], refused_pin(sample_list(bases=[bad])))
+    check("a releases list is not a registry list", refused_pin(sample_list(role="releases")))
+    check("registry list format 3 is newer", refused_pin(sample_list(format=3)))
+    check("registry list format 1 is refused", refused_pin(sample_list(format=1)))
+    check("a pin that is not lowercase hex is refused", refused_pin(sample_list(index={"sha256": "AB" * 32, "size": 100})))
+    check("a pin larger than 16 MiB is refused", refused_pin(sample_list(index={"sha256": sha, "size": MAX_INDEX + 1})))
+    check("a zero-size pin is refused", refused_pin(sample_list(index={"sha256": sha, "size": 0})))
+    check("an unsigned envelope is refused", refused_pin(sample_list(), sigs=[]))
+    check("a list over 4 MiB is refused", refused_pin_bytes(b'{"payload":"' + b"x" * (MAX_LIST + 1) + b'"}'))
+    body = b'{"schema":1,"projects":[]}'
+    check("bytes match a pin only at that size and SHA-256", matches_pin(body, hashlib.sha256(body).hexdigest(), len(body)) and not matches_pin(body, "ab" * 32, len(body)) and not matches_pin(body, hashlib.sha256(body).hexdigest(), len(body) - 1))
+def refused_pin(obj, sigs=("c2ln",)):
+    try: registry_pin(envelope(obj, sigs)); return False
+    except Bad: return True
+def refused_pin_bytes(data):
+    try: registry_pin(data); return False
+    except Bad: return True
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.status, r.read()
+def live_index(name, raw, image_host):
     ix = parse(raw)
     n = len(ix["projects"])
-    check("live: the mirror catalogue parses (%d projects, %.0f KB)" % (n, len(raw) / 1000), n > 100)
+    check("live %s: parses (%d projects, %.0f KB)" % (name, n, len(raw) / 1000), n > 100)
     by = {}
     for p in ix["projects"]: by[p["support"]] = by.get(p["support"], 0) + 1
-    check("live: native mods are listed as needs-desktop and installable kinds as installable", by.get("needs-desktop", 0) > 0 and by.get("installable", 0) > 0, by)
-    print("     support: %s; revoked entries: %d" % (by, len(ix["revoked"])))
+    check("live %s: native mods are needs-desktop and installable kinds are installable" % name, by.get("needs-desktop", 0) > 0 and by.get("installable", 0) > 0, by)
+    print("     %s support: %s; revoked entries: %d" % (name, by, len(ix["revoked"])))
     inst = [p for p in ix["projects"] if p["support"] == "installable"]
-    check("live: every installable file is on the mirror release host with a plain name", all(registry_file_url(v["file"]["url"]) and plain_name(v["file"]["name"]) for p in inst for v in p["versions"]))
+    check("live %s: every installable file is on a registry release host" % name, all(registry_file_url(v["file"]["url"]) and plain_name(v["file"]["name"]) for p in inst for v in p["versions"]))
     ok_v = [p for p in inst if installable_version(ix, p, "26.3")]
-    print("     installable on 26.3 after revocations: %d of %d" % (len(ok_v), len(inst)))
-    check("live: at least one installable project has a usable 26.3 version", len(ok_v) > 0)
-    check("live: every project icon is on the mirror pages host", all(p["icon"] and p["icon"].startswith(MIRROR_IMAGE_HOST) for p in ix["projects"]))
-    t = json.loads(raw); t["mods"][0]["sha256"] = t["mods"][0]["sha256"].upper()
-    check("live: an upper-cased hash in the real catalogue is refused", refused(json.dumps(t).encode()))
-    t = json.loads(raw); t["mirror_base"] = "https://evil.example/mods"
-    check("live: a catalogue from another mirror base is refused", refused(json.dumps(t).encode()))
+    print("     %s installable on 26.3 after revocations: %d of %d" % (name, len(ok_v), len(inst)))
+    check("live %s: at least one installable project has a usable 26.3 version" % name, len(ok_v) > 0)
+    root = json.loads(raw)
+    kept = all(rp.get("icon") == pp["icon"] and pp["icon"] and registry_image_url(pp["icon"]) and pp["icon"].startswith(image_host) for rp, pp in zip(root["projects"], ix["projects"]))
+    check("live %s: every icon is kept, including its ?v= cache buster" % name, kept and any("?v=" in p["icon"] for p in ix["projects"]))
+def live():
+    status, env = fetch(REGISTRY_LIST_URL)
+    pin = registry_pin(env)
+    check("live: the signed registry list answers 200 and pins one index", status == 200 and len(pin["urls"]) >= 1 and pin["urls"][0] == "https://dl.playhorizon.dev/mods/objects/" + pin["sha256"])
+    status, body = fetch(pin["urls"][0])
+    check("live: the pinned index matches its size and SHA-256", status == 200 and matches_pin(body, pin["sha256"], pin["size"]))
+    live_index("signed", body, MIRROR_IMAGE_HOST)
+    status, pages = fetch(PAGES_INDEX_URL)
+    check("live: GitHub Pages answers 200", status == 200)
+    live_index("pages", pages, IMAGE_HOST)
+    t = json.loads(pages)
+    t["projects"][0]["versions"][0]["file"]["sha256"] = t["projects"][0]["versions"][0]["file"]["sha256"].upper()
+    check("live: an upper-cased hash in the real index is refused", refused(json.dumps(t).encode()))
+    listed = json.loads(base64.b64decode(json.loads(env)["payload"]))
+    listed["bases"] = ["https://evil.example/mods/{tag}/{file}"]
+    moved = json.dumps({"payload": base64.b64encode(json.dumps(listed).encode()).decode(), "signatures": json.loads(env)["signatures"]}).encode()
+    check("live: a registry list whose base is another host is refused", refused_pin_bytes(moved))
 
 # --- MarketClient.m: which copy is trusted --------------------------------------------------------
 FRESH = 600
-def decide(cached_age, force, net):
+def decide(cached_age, force, attempts):
     """cached_age: seconds since the cache was written, or None for no (valid) cache.
-    net: ('ok', valid_index_bool) | ('error',). Returns (source, replaced_cache)."""
+    attempts: sources in order, each ('ok', valid_index_bool) or ('error',). The first valid
+    index wins. Returns (source, replaced_cache)."""
     if cached_age is not None and not force and 0 <= cached_age < FRESH: return ("cached", False)
-    if net[0] == "ok" and net[1]: return ("fresh", True)
+    for net in attempts:
+        if net[0] == "ok" and net[1]: return ("fresh", True)
     if cached_age is not None: return ("offline", False)
     return ("error", False)
 
 def client():
-    check("cache younger than 10 minutes is used without the network", decide(30, False, ("ok", True)) == ("cached", False))
-    check("cache exactly 10 minutes old is refreshed", decide(600, False, ("ok", True)) == ("fresh", True))
-    check("force refresh skips a young cache", decide(30, True, ("ok", True)) == ("fresh", True))
-    check("a cache dated in the future is not trusted as fresh", decide(-5, False, ("ok", True)) == ("fresh", True))
-    check("no cache and a good answer: fresh, cache written", decide(None, False, ("ok", True)) == ("fresh", True))
-    check("no network with a cache: the old copy, flagged offline, cache untouched", decide(9999, False, ("error",)) == ("offline", False))
-    check("a hostile or broken answer never replaces a good cache", decide(9999, False, ("ok", False)) == ("offline", False))
-    check("no network and no cache is an error", decide(None, False, ("error",)) == ("error", False))
-    check("a broken answer and no cache is an error, nothing written", decide(None, False, ("ok", False)) == ("error", False))
+    one = lambda net: [net]
+    check("cache younger than 10 minutes is used without the network", decide(30, False, one(("ok", True))) == ("cached", False))
+    check("cache exactly 10 minutes old is refreshed", decide(600, False, one(("ok", True))) == ("fresh", True))
+    check("force refresh skips a young cache", decide(30, True, one(("ok", True))) == ("fresh", True))
+    check("a cache dated in the future is not trusted as fresh", decide(-5, False, one(("ok", True))) == ("fresh", True))
+    check("no cache and a good answer: fresh, cache written", decide(None, False, one(("ok", True))) == ("fresh", True))
+    check("no network with a cache: the old copy, flagged offline, cache untouched", decide(9999, False, one(("error",))) == ("offline", False))
+    check("a hostile or broken answer never replaces a good cache", decide(9999, False, one(("ok", False))) == ("offline", False))
+    check("no network and no cache is an error", decide(None, False, one(("error",))) == ("error", False))
+    check("a broken answer and no cache is an error, nothing written", decide(None, False, one(("ok", False))) == ("error", False))
+    check("a good signed list is used without needing the fallback", decide(None, False, [("ok", True), ("error",)]) == ("fresh", True))
+    check("the signed list failing still uses a good GitHub Pages index", decide(None, False, [("error",), ("ok", True)]) == ("fresh", True))
+    check("a signed list that does not parse falls through to the other source", decide(None, False, [("ok", False), ("ok", True)]) == ("fresh", True))
+    check("both sources failing with a cache keeps the cache", decide(9999, False, [("error",), ("error",)]) == ("offline", False))
+    check("both sources failing with no cache is an error", decide(None, False, [("error",), ("ok", False)]) == ("error", False))
 
 offline()
+pins()
 client()
 if "--live" in sys.argv: live()
 print("\n%s" % ("all checks passed" if not fails else "%d FAILED" % fails))

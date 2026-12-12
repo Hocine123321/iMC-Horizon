@@ -6,7 +6,7 @@ The rules follow launcher/src/browser/horizon.rs (install_version_guarded) and c
   python3 platform/ios/tests/market_install_check.py           offline
   python3 platform/ios/tests/market_install_check.py --live    also installs real files from the registry into a temp folder
 """
-import hashlib, json, os, re, shutil, sys, tempfile, urllib.request, zipfile
+import base64, hashlib, json, os, re, shutil, sys, tempfile, urllib.request, zipfile
 
 FILE_HOST = "https://github.com/horizon-rust/horizon-mods/releases/download/"
 MAX_FILE = 64 << 20
@@ -124,6 +124,18 @@ def project(kind="mod", pid="demo", name="demo.hmod", key=None, data=None, url=N
     if key: p["key"] = key
     v = {"version": "1.0.0", "file": {"name": name, "url": url or (FILE_HOST + f"{pid}-1.0.0/" + name), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}}
     return p, v
+def mirror_mod(m):
+    """One flat mirror record as the project the installer judges. key and signature must survive:
+    dropping them installs a signed file and records it as Unsigned."""
+    pid, ver, fname = m["id"], m["version"], m["file"]
+    file = {"name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}", "sha256": m["sha256"], "size": m["size"]}
+    sig = m.get("signature")
+    if isinstance(sig, str) and sig: file["signature"] = sig
+    p = {"id": pid, "kind": m["kind"], "name": m["name"],
+         "versions": [{"version": ver, "game": m.get("game", ""), "file": file}]}
+    key = m.get("key")
+    if isinstance(key, str) and key: p["key"] = key
+    return p
 
 def tmpdir():
     d = tempfile.mkdtemp(); return d
@@ -135,6 +147,17 @@ check("a native mod is refused", refusal(project("native-mod", "n", "n.hnmod")[0
 check("a modpack is refused (no folder yet)", refusal({"id": "m", "kind": "modpack", "name": "M"}, v) == "kind")
 check("a signed project is refused, never installed unchecked", refusal(project(key="RWQ...")[0], v) == "signed")
 check("a signed version is refused", refusal(p, {**v, "file": {**v["file"], "signature": "sig"}}) == "signed")
+def mirror_row(**kw):
+    row = {"id": "demo", "kind": "mod", "name": "Demo", "version": "1.0.0", "game": "26.3",
+           "file": "demo.hmod", "sha256": "a" * 64, "size": 4}
+    row.update(kw); return row
+sp = mirror_mod(mirror_row(key="RWQ", signature="sig"))
+check("mirror conversion keeps the key and the signature", sp.get("key") == "RWQ" and sp["versions"][0]["file"].get("signature") == "sig")
+check("a signed mirror mod is refused", refusal(sp, sp["versions"][0]) == "signed")
+up = mirror_mod(mirror_row())
+check("an unsigned mirror mod keeps neither signature field", "key" not in up and "signature" not in up["versions"][0]["file"] and refusal(up, up["versions"][0]) is None)
+kp = mirror_mod(mirror_row(key="RWQ"))
+check("a mirror key without a signature is still refused", refusal(kp, kp["versions"][0]) == "signed")
 check("a revoked hash is refused", refusal(p, v, [{"project": "demo", "sha256": v["file"]["sha256"]}]) == "revoked")
 check("a whole-project revocation is refused", refusal(p, v, [{"project": "demo", "sha256": None}]) == "revoked")
 check("another project's revocation does not matter", refusal(p, v, [{"project": "other", "sha256": None}]) is None)
@@ -227,22 +250,37 @@ os.makedirs(os.path.join(d, "outside")); open(os.path.join(d, "outside/precious"
 os.symlink(os.path.join(d, "outside/precious"), os.path.join(d, "shaderpacks/link.hshader"))
 es = h.raw(); es.append({"source": "horizon", "project": "lnk", "file": "shaderpacks/link.hshader", "kind": "shader", "title": "L"}); h.save(es)
 check("remove: a planted symlink is removed as a link, target kept", h.remove("lnk") is None and open(os.path.join(d, "outside/precious")).read() == "keep")
+zsig = make_zip(os.path.join(d, "dlsig.part"), b"sig"); dsig = open(zsig, "rb").read()
+ps = mirror_mod({"id": "signedmod", "kind": "mod", "name": "Signed", "version": "1.0.0", "game": "26.3",
+                 "file": "signedmod.hmod", "sha256": hashlib.sha256(dsig).hexdigest(), "size": len(dsig),
+                 "key": "RWQ", "signature": "untrusted comment: sig"})
+check("place: a signed mirror mod is refused and not recorded as Unsigned",
+      h.place(zsig, ps, ps["versions"][0]) == "signed" and all(e.get("project") != "signedmod" for e in h.raw()))
+zun = make_zip(os.path.join(d, "dlun.part"), b"un"); dun = open(zun, "rb").read()
+pu = mirror_mod({"id": "plainmod", "kind": "mod", "name": "Plain", "version": "1.0.0", "game": "26.3",
+                 "file": "plainmod.hmod", "sha256": hashlib.sha256(dun).hexdigest(), "size": len(dun)})
+check("place: an unsigned mirror mod is recorded Unsigned",
+      h.place(zun, pu, pu["versions"][0]) is None and next(e["verdict"] for e in h.raw() if e["project"] == "plainmod") == "Unsigned")
 shutil.rmtree(d)
 
 # ---------- live
 if "--live" in sys.argv:
-    req = urllib.request.Request("https://dl.playhorizon.dev/mods/index.json", headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
-    raw = json.load(urllib.request.urlopen(req, timeout=60))
-    projects = []
-    for m in raw["mods"]:
-        pid, ver, fname = m["id"], m["version"], m["file"]
-        projects.append({
-            "id": pid, "kind": m["kind"], "name": m["name"], "key": None,
-            "versions": [{"version": ver, "game": m.get("game", ""), "file": {
-                "name": fname, "url": f"{MIRROR_FILE_HOST}{pid}-{ver}/{fname}",
-                "sha256": m["sha256"], "size": m["size"]}}],
-        })
-    revoked = [{"project": rid, "sha256": None} for rid in raw.get("skipped_revoked", [])]
+    # The index the signed registry list pins (schema 1). The old flat catalogue at
+    # dl.playhorizon.dev/mods/index.json answers 404.
+    req = urllib.request.Request("https://dl.playhorizon.dev/dist/registry.json", headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
+    env = json.load(urllib.request.urlopen(req, timeout=60))
+    payload = json.loads(base64.b64decode(env["payload"]))
+    sha, size = payload["index"]["sha256"], payload["index"]["size"]
+    req = urllib.request.Request("https://dl.playhorizon.dev/mods/objects/" + sha, headers={"User-Agent": "iMC-Horizon-iOS (github.com/Hocine123321/iMC-Horizon)"})
+    blob = urllib.request.urlopen(req, timeout=60).read()
+    check("live: the pinned index matches the registry list", len(blob) == size and hashlib.sha256(blob).hexdigest() == sha)
+    raw = json.loads(blob)
+    projects = raw["projects"]
+    revoked = []
+    for entry in raw.get("revoked") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]:
+            digest = entry.get("sha256") if isinstance(entry.get("sha256"), str) else None
+            revoked.append({"project": entry["id"], "sha256": digest})
     idx = {"projects": projects}
     ok = []; refused = {}
     for pr in idx["projects"]:

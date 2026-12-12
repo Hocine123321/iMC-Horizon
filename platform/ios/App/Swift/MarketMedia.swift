@@ -58,10 +58,10 @@ struct MediaSection: View {
                 Text("Preview").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
-                        ForEach(images) { image in
+                        ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
                             Button { Haptics.select(); viewing = image } label: { thumbnail(image) }
                                 .buttonStyle(.press)
-                                .accessibilityLabel(image.title.isEmpty ? "Picture \(image.id + 1) of \(images.count)" : image.title)
+                                .accessibilityLabel(image.title.isEmpty ? "Picture \(index + 1) of \(images.count)" : image.title)
                                 .accessibilityHint("Opens it full screen")
                         }
                     }
