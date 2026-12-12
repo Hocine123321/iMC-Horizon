@@ -74,6 +74,19 @@ pub fn cancel() {
     }
 }
 
+static LOOP_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The loading screen's loop counts each turn here, so a watchdog on another thread can say whether the main
+/// thread is still turning while a load seems stuck.
+pub fn note_loop_turn() {
+    LOOP_TICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How many turns [`note_loop_turn`] counted.
+pub fn loop_turns() -> u64 {
+    LOOP_TICKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The current state, for the shell's display.
 pub fn state() -> State {
     *lock()

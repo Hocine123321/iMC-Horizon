@@ -400,6 +400,44 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("Box<dyn Any>")
 }
 
+/// Ends the loader's watchdog (iOS) when the loader returns, however it returns.
+#[cfg(target_os = "ios")]
+struct LoaderWatch(std::sync::Arc<std::sync::atomic::AtomicBool>);
+#[cfg(target_os = "ios")]
+impl Drop for LoaderWatch {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// iMC (iOS): starts the loader's watchdog; the returned guard stops it when dropped.
+#[cfg(target_os = "ios")]
+fn ios_loader_watch(progress: Progress, started: Instant) -> LoaderWatch {
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = done.clone();
+    let _ = std::thread::Builder::new()
+        .name("loader-watch".into())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
+                    continue;
+                }
+                log::info!(
+                    "Horizon: loader at {} ms: {} (main thread turns so far: {})",
+                    started.elapsed().as_millis(),
+                    progress.line(),
+                    horizon_client_input::ios_hold::loop_turns(),
+                );
+            }
+        });
+    LoaderWatch(done)
+}
+
 /// Each generation has its own channel and progress. Pack changes wait for the
 /// old tail before starting another generation, including cache/global writes.
 pub(super) fn spawn_loader(
@@ -416,10 +454,17 @@ pub(super) fn spawn_loader(
     let mut mod_sources = options.mods.clone();
     mod_sources.capture_code_switches(&settings.mods.disabled);
     let world = launch_world(options).map(str::to_owned);
+    // iMC (iOS): a watchdog on its own thread logs every 5 s where the loader is and whether the main thread still
+    // turns (a stalled load left no line after the menu bundle, and the main thread's own watchdog cannot speak
+    // if that thread is the one that stopped).
+    #[cfg(target_os = "ios")]
+    let watch = ios_loader_watch(progress.clone(), started);
     let progress = progress.clone();
     let handle = horizon_guest_stack::builder()
         .name("resource-loader".into())
         .spawn(move || {
+            #[cfg(target_os = "ios")]
+            let _watch = watch;
             // iMC (iOS, Play without closing the app): when the shell armed the hold, the engine is up
             // with its window but does not read any game file until Play (docs/IN_PROCESS_PLAY_DESIGN.md).
             // Unarmed, which is every other build and run, this returns at once. If the app is leaving,
@@ -428,6 +473,11 @@ pub(super) fn spawn_loader(
                 let _ = sender.send(LoaderMsg::Done(Err("the app closed before Play".into())));
                 return;
             }
+            #[cfg(target_os = "ios")]
+            log::info!(
+                "Horizon: the loader is released after {} ms",
+                started.elapsed().as_millis()
+            );
             let mut pack_error = None;
             let root =
                 packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
