@@ -1,8 +1,6 @@
 [workspace]
 exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "tools/fixtures/paper-trace-mod"]
 members = [
-    # The iOS app's static library (platform/ios-bridge): one C entry point into horizon-client.
-    "platform/ios-bridge",
     "crates/horizon-guest-stack",
     "crates/horizon-mod-vocab",
     "crates/horizon-game-discovery",
@@ -14,7 +12,10 @@ members = [
     "crates/horizon-official",
     "crates/horizon-heartbeat",
     "crates/horizon-name-tag",
+    "crates/horizon-pregen",
+
     "crates/horizon-core",
+    "crates/horizon-simd",
     "crates/horizon-platform",
     "crates/horizon-addresses",
     "crates/horizon-mod-runtime",
@@ -25,6 +26,7 @@ members = [
     "crates/horizon-threads",
     "crates/horizon-hdr",
     "crates/horizon-world",
+    "crates/horizon-chunk-store",
     "crates/horizon-client",
     "crates/horizon-engine-slots",
     "crates/horizon-mod-points",
@@ -40,7 +42,9 @@ members = [
     "crates/horizon-server-files",
     "crates/horizon-java-properties",
     "crates/horizon-anticheat",
+    "crates/horizon-antidupe",
     "crates/horizon-chat-filter",
+    "crates/horizon-chunk-codec",
     # The Model Context Protocol, shared by horizon-ctl, horizon-server and the launcher.
     "crates/horizon-mcp",
     "crates/horizon-server",

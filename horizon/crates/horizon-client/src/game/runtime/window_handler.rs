@@ -514,8 +514,6 @@ impl Game<'_> {
         if self.pending_save.is_some() {
             return;
         }
-        self.touch_frame(event_loop);
-        self.auto_performance_frame();
         self.input_frame();
         horizon_client::spans::time("pads", || self.poll_pads(event_loop));
         self.settle_after_run(event_loop);
@@ -581,14 +579,6 @@ impl Game<'_> {
 }
 
 impl ApplicationHandler for Game<'_> {
-    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-        self.app_suspended(event_loop);
-    }
-
-    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
-        self.app_memory_warning();
-    }
-
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -612,14 +602,9 @@ impl ApplicationHandler for Game<'_> {
         self.unclaimed_window = agent_started && !self.options.offscreen;
         // `--offscreen` renders into a texture: its window would only show white.
         let window_step = startup::step("window.create");
-        let attributes = match horizon_client::window::creation_size(
-            winit::dpi::LogicalSize::new(size[0], size[1]),
-        ) {
-            Some(size) => attributes.with_inner_size(size),
-            None => attributes,
-        };
         let window = match event_loop.create_window(
             attributes
+                .with_inner_size(winit::dpi::LogicalSize::new(size[0], size[1]))
                 .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                 .with_visible(!self.options.offscreen)
                 .with_active(!agent_started),
@@ -641,6 +626,7 @@ impl ApplicationHandler for Game<'_> {
             Ok(r) => {
                 self.renderer = Some(r);
                 self.world_renderer_ready = true;
+                self.apply_first_launch_preset();
             }
             Err(e) => {
                 self.error = Some(e);
@@ -678,8 +664,7 @@ impl ApplicationHandler for Game<'_> {
                 PhysicalKey::Code(code) => horizon_client::keybinds::key_name(code),
                 PhysicalKey::Unidentified(_) => None,
             };
-            // iMC: iOS has no `key_without_modifiers` either; it takes Android's logical-key fallback.
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            #[cfg(not(target_os = "android"))]
             let layout_key = {
                 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
                 horizon_client::keybinds::layout_key_name(
@@ -687,7 +672,7 @@ impl ApplicationHandler for Game<'_> {
                     &event.key_without_modifiers(),
                 )
             };
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(target_os = "android")]
             let layout_key =
                 horizon_client::keybinds::layout_key_name(event.physical_key, &event.logical_key);
             let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);

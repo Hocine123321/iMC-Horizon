@@ -71,10 +71,6 @@ pub(super) struct Pads {
     devices: hardware::Devices,
     /// The virtual pad of `horizon-ctl pad`.
     injected: PadState,
-    /// What the fingers on a touch screen hold (`game/touch.rs`). Kept apart from `injected` so
-    /// that touch plays the game without making the pad "in use": the controller guide, the
-    /// button glyphs and the menus' controller focus are for a controller, not for a finger.
-    touched: PadState,
     /// The virtual pad was in use at the last poll.
     virtual_input: bool,
     /// Buttons a `pad ... tap` releases at the next poll.
@@ -147,6 +143,19 @@ pub(super) struct Pads {
     guide_facts: Option<(u64, horizon_client::gameplay_guide::Facts)>,
     /// The guide's rows as last drawn.
     pub(super) guide_shown: Vec<guide::Shown>,
+    /// What the last gameplay tick took from the stick; `None` since a context or a player
+    /// change, when the stick starts from rest.
+    stick_sample: std::cell::Cell<Option<StickSample>>,
+}
+
+/// The movement keys a gameplay tick took from the stick.
+#[derive(Clone, Copy)]
+struct StickSample {
+    keys: [bool; 4],
+    /// The stock stick's own, which the next tick keeps within a margin so a stick resting on an
+    /// edge doesn't flicker them (`gamepad::eight_direction_keys_held`); a mod's
+    /// `ControllerMove` answer has none to keep.
+    stock: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -305,11 +314,7 @@ impl Pads {
 
     /// A replay's pad button, in place of `pad`'s line.
     pub(super) fn inject_button(&mut self, button: Button, down: bool) {
-        self.touched.set_pressed(button, down);
-    }
-    /// Touch's steering stick, on the virtual controller's left stick.
-    pub(super) fn set_injected_left(&mut self, stick: [f32; 2]) {
-        self.touched.left = stick;
+        self.injected.set(button, down);
     }
     /// Splitscreen: this player's pad state, from `source`. Another pad, or
     /// none: the old one's A going away isn't a release.
@@ -348,7 +353,6 @@ impl Pads {
         self.radial.cancel();
         self.menu.stop_craft();
         self.injected = PadState::default();
-        self.touched = PadState::default();
     }
 
     /// Whether a held button's press went to `action`, including releases delayed until the next
@@ -367,6 +371,7 @@ impl Pads {
     /// The radial menu closes with it, in `Game::pad_player_replaced`.
     pub(super) fn player_replaced(&mut self) {
         self.health.forget();
+        self.stick_sample.set(None);
     }
 
     /// The active pad is a Nintendo one going by its letters.
@@ -405,8 +410,7 @@ impl Game<'_> {
 
     /// Once per loop iteration: read the pads and act on button changes.
     pub(super) fn poll_pads(&mut self, event_loop: &dyn EventLoopCtl) {
-        self.pad.virtual_input = self.pad.injected != PadState::default()
-            || self.pad.touched != PadState::default();
+        self.pad.virtual_input = self.pad.injected != PadState::default();
         let context = self.pad_context();
         if let Some(old) = self.pad.context.filter(|old| *old != context) {
             if old.screen != context.screen {
@@ -466,7 +470,7 @@ impl Game<'_> {
         }
         self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
         self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
-        let state = hardware.merge(&self.pad.injected);
+        let mut state = hardware.merge(&self.pad.injected);
         for button in std::mem::take(&mut self.pad.taps) {
             self.pad.injected.set(button, false);
         }
@@ -486,9 +490,7 @@ impl Game<'_> {
             }
             return;
         }
-        // A finger is not a controller: only a pad, or a script's, makes the pad "in use".
         let activity = self.pad.activity.observe(&state, &self.settings.controller);
-        let mut state = state.merge(&self.pad.touched);
         for (i, (stick, deadzone)) in [
             (&mut state.left, self.settings.controller.move_deadzone),
             (&mut state.right, self.settings.controller.look_deadzone),
@@ -590,7 +592,7 @@ impl Game<'_> {
     }
 
     /// End held actions and captures before another context receives input.
-    pub(super) fn pad_cancel_inputs(&mut self, event_loop: &dyn EventLoopCtl) {
+    fn pad_cancel_inputs(&mut self, event_loop: &dyn EventLoopCtl) {
         // Before the releases below: a cancelled press must not click, a cancelled trigger
         // change the recipe book's category as it comes up, nor a cancelled radial menu
         // commit when its opener comes up.
@@ -615,6 +617,7 @@ impl Game<'_> {
         }
         self.pad.state.left = [0.0; 2];
         self.pad.state.right = [0.0; 2];
+        self.pad.stick_sample.set(None);
         self.pad.late_releases.clear();
         for (button, down) in self.pad.edges.cancel() {
             self.pad_button_logged(event_loop, button, down);
@@ -897,10 +900,13 @@ impl Game<'_> {
         Some(self.pad.state.left)
     }
 
-    /// Read only at the gameplay movement tick, not when a HUD or tutorial observes keys.
-    pub(super) fn pad_move_for_tick(&self, external_server: bool) -> (Option<[f32; 2]>, bool) {
+    /// Read only at the gameplay movement tick, not when a HUD or tutorial observes keys. The
+    /// move vector, the one-tick square-movement opt-out, and the keys a stock stick holds (none
+    /// when a mod's `ControllerMove` answered).
+    pub(super) fn pad_move_for_tick(&self, external_server: bool) -> super::play_input::TickMove {
         let Some(axes) = self.pad_move_axes() else {
-            return (None, false);
+            self.pad.stick_sample.set(None);
+            return (None, false, None);
         };
         let deadzone = self.settings.controller.move_deadzone;
         if self.riding.is_none()
@@ -919,13 +925,52 @@ impl Game<'_> {
             if let Some(movement) = movement
                 && let Some(direction) = bounded_move_override(movement.direction)
             {
+                self.pad.stick_sample.set(Some(StickSample {
+                    keys: horizon_client::sprint::axis_keys(direction),
+                    stock: false,
+                }));
                 return (
                     (direction != [0.0; 2]).then_some(direction),
                     movement.bypass_square_movement,
+                    None,
                 );
             }
         }
-        (gamepad::move_vector(axes, deadzone), false)
+        let stick = gamepad::move_vector(axes, deadzone);
+        let previous = self.pad.stick_sample.get().filter(|sample| sample.stock);
+        let keys = stick.map_or([false; 4], |v| {
+            gamepad::eight_direction_keys_held(v, previous.map_or([false; 4], |s| s.keys))
+        });
+        self.pad
+            .stick_sample
+            .set(Some(StickSample { keys, stock: true }));
+        // On a server the stick moves as the keys it holds (`tick.rs`), which a margin keeps
+        // steady: the tick gets their heading, whose keys are exactly those.
+        let held = stick.map(|_| keys);
+        if external_server {
+            return (gamepad::heading(keys), false, held.filter(|k| *k != [false; 4]));
+        }
+        (stick, false, held)
+    }
+
+    /// A gameplay tick another context owns (a screen, a loading level): the stick starts from
+    /// rest at the next one it plays.
+    pub(super) fn pad_stick_rest(&self) {
+        self.pad.stick_sample.set(None);
+    }
+
+    /// The movement keys the stick holds: those the last gameplay tick moved and sent, none of
+    /// them included, or the raw stick's from rest while no tick has read it.
+    pub(super) fn pad_movement_keys(&self) -> [bool; 4] {
+        if self.pad_move_axes().is_none() {
+            return [false; 4];
+        }
+        match self.pad.stick_sample.get() {
+            Some(sample) => sample.keys,
+            None => self
+                .pad_move()
+                .map_or([false; 4], gamepad::eight_direction_keys),
+        }
     }
 
     /// The right stick turns the view, once per frame (`Entity.turn`).

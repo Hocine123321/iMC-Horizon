@@ -869,13 +869,13 @@ impl Game<'_> {
 
     pub(super) fn begin_export_drain(&mut self, state: &'static str) {
         if let Some(session) = &mut self.export {
-            session.begin_drain(state, self.renderer.as_deref_mut());
+            session.begin_drain(state, self.renderer.as_mut());
         }
     }
 
     pub(super) fn interrupt_export_for_world_exit(&mut self, reason: &'static str) {
         if let Some(session) = &mut self.export {
-            session.interrupt_for_world_exit(reason, self.renderer.as_deref_mut());
+            session.interrupt_for_world_exit(reason, self.renderer.as_mut());
         }
     }
 
@@ -1365,7 +1365,8 @@ fn check_export_server_command(blocked: bool, words: &[&str]) -> Result<()> {
     if local_query
         || matches!(
             words,
-            ["look" | "turn" | "tp" | "fly" | "disconnect", ..] | ["server-hold", "on" | "off"]
+            ["look" | "turn" | "tp" | "fly" | "camera" | "disconnect", ..]
+                | ["server-hold", "on" | "off"]
         )
     {
         Ok(())
@@ -1467,7 +1468,7 @@ mod tests {
     use horizon_protocol::{buf::Reader, packets::play};
 
     #[test]
-    fn outstanding_export_turn_rejects_server_queries_but_accepts_stop_and_status() {
+    fn outstanding_export_turn_rejects_server_queries_but_accepts_camera_stop_and_status() {
         for query in [
             &["getblock", "0", "64", "0"][..],
             &["container", "0", "64", "0"],
@@ -1481,11 +1482,12 @@ mod tests {
             assert!(check_export_server_command(false, query).is_ok());
         }
         for command in [
-            ["export", "stop"],
-            ["export", "status"],
-            ["server-hold", "off"],
+            &["export", "stop"][..],
+            &["export", "status"],
+            &["server-hold", "off"],
+            &["camera", "pose", "0", "64", "0", "0", "0"],
         ] {
-            assert!(check_export_server_command(true, &command).is_ok());
+            assert!(check_export_server_command(true, command).is_ok());
         }
     }
 

@@ -210,7 +210,7 @@ impl LimiterClock for SystemClock {
             end,
             || self.nanos(),
             |step| {
-                std::thread::sleep(std::time::Duration::from_nanos(step as u64));
+                horizon_threads::sleep_high_res(std::time::Duration::from_nanos(step as u64));
             },
         );
     }
@@ -250,7 +250,7 @@ impl LimiterClock for SleepingClock {
         self.0.park(nanos);
     }
     fn spin(&mut self) {
-        std::thread::sleep(std::time::Duration::from_micros(50));
+        horizon_threads::sleep_high_res(std::time::Duration::from_micros(50));
     }
 }
 
@@ -624,13 +624,6 @@ pub fn borderless_fullscreen(window: &winit::window::Window) -> winit::window::F
     )
 }
 
-/// The size to ask a new window for. On iOS winit takes `inner_size` as the frame of the
-/// `UIWindow`, from the screen's corner, so a desktop-sized request (1040x700 points) makes a
-/// window larger than the phone and hangs it off the edges; with no size it fills the screen.
-pub fn creation_size(size: winit::dpi::LogicalSize<f64>) -> Option<winit::dpi::LogicalSize<f64>> {
-    (!cfg!(target_os = "ios")).then_some(size)
-}
-
 /// A window created fullscreen that the system also marked maximized enters it again
 /// unmaximized ([`enter_fullscreen`]); only Windows does that.
 pub fn settle_created_fullscreen(window: &winit::window::Window, fullscreen: bool) {
@@ -722,19 +715,6 @@ pub fn with_icon(attributes: winit::window::WindowAttributes) -> winit::window::
     #[cfg(target_os = "windows")]
     let attributes =
         winit::platform::windows::WindowAttributesExtWindows::with_taskbar_icon(attributes, icon);
-    // iMC (iOS): the app's Info.plist allows portrait for the launcher, so the game window says it is
-    // landscape only. winit's default would let the game turn upright.
-    // While the app waits for Play (crate::ios_hold) the window is portrait, like the launcher over it, so the
-    // app does not start in landscape and turn; Play switches it to landscape (`Loading::about_to_wait`).
-    #[cfg(target_os = "ios")]
-    let attributes = winit::platform::ios::WindowAttributesExtIOS::with_valid_orientations(
-        attributes,
-        if crate::ios_hold::window_starts_portrait() {
-            winit::platform::ios::ValidOrientations::Portrait
-        } else {
-            winit::platform::ios::ValidOrientations::Landscape
-        },
-    );
     attributes
 }
 
@@ -774,15 +754,6 @@ pub fn display(window: &winit::window::Window) -> Option<Display> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_new_window_asks_for_its_size_except_on_ios() {
-        let size = winit::dpi::LogicalSize::new(1040.0, 700.0);
-        assert_eq!(
-            creation_size(size),
-            if cfg!(target_os = "ios") { None } else { Some(size) }
-        );
-    }
 
     #[test]
     fn shared_gui_size_applies_unicode_and_rounds_up() {
@@ -1225,5 +1196,21 @@ mod icon_tests {
         assert!(super::decode_icon(&one_pixel_png(6)).is_some());
         assert!(super::decode_icon(&one_pixel_png(3)).is_some());
         assert!(super::decode_icon(b"not a png").is_none());
+    }
+
+    #[test]
+    fn system_and_sleeping_clocks_park_and_spin_cleanly() {
+        use super::LimiterClock;
+        let mut sys = super::SystemClock::default();
+        let t0 = sys.nanos();
+        sys.park(1_000_000);
+        assert!(sys.nanos() >= t0);
+        sys.spin();
+
+        let mut sleeping = super::SleepingClock(super::SystemClock::default());
+        let t1 = sleeping.nanos();
+        sleeping.park(1_000_000);
+        sleeping.spin();
+        assert!(sleeping.nanos() >= t1);
     }
 }

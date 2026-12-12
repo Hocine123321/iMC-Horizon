@@ -28,13 +28,13 @@ impl Game<'_> {
         window: Arc<Window>,
         pack: &PackResources,
         gui: &UiResources,
-    ) -> Result<Box<Renderer>> {
+    ) -> Result<Renderer> {
         build_renderer(
             window,
             self.options.offscreen,
             pack,
             gui,
-            self.renderer.as_deref(),
+            self.renderer.as_ref(),
             None,
             self.settings.horizon.effective_api(),
             self.settings.horizon.translucent_batching,
@@ -68,7 +68,7 @@ impl Game<'_> {
         // without them, the renderer is made again once.
         if self
             .renderer
-            .as_deref_mut()
+            .as_mut()
             .is_some_and(Renderer::take_msaa_rebuild)
         {
             if let Err(e) = self.rebuild_renderer() {
@@ -167,9 +167,13 @@ impl Game<'_> {
         // LocalPlayer.refreshChatAbilities: the chat shows what the Chat option allows.
         let abilities = self.chat_abilities();
         self.ui.chat.set_abilities(&self.gui.atlas.font, abilities);
+        let old_radius = self.streaming.radius;
         // The streaming sweep and LOD plan resize their views around resident terrain.
         self.streaming.radius =
             self.streaming_render_distance(self.remote.as_ref().map(|remote| remote.view_distance));
+        // Measured on the effective radius, not on the setting: a server's view distance can cap
+        // it, and then lowering the setting changes nothing that is resident (#19332).
+        let render_distance_changed = old_radius != self.streaming.radius;
         // These settings change the mesh itself, so resident sections need rebuilding.
         let leaf_culling = self.effective_leaf_culling();
         let (s, st) = (&self.settings, &self.streaming);
@@ -197,6 +201,15 @@ impl Game<'_> {
         if reload {
             self.all_sections_changed();
         }
+        // A render distance that went down frees the peak view's sections and
+        // meshes: ask every thread's heap to give the memory back now, and
+        // again once the smaller view has settled (`update_world`, #19332).
+        if render_distance_changed && self.settings.render_distance < old_radius {
+            self.release_when_settled = true;
+            // Armed afresh: only the unloads this shrink causes count (`update_world`).
+            self.release_last_unload = None;
+            horizon_threads::release_everywhere();
+        }
         self.audio.master = self.settings.master_volume;
         if self.settings.sound_device != self.audio.device() {
             let _ = self.audio.set_device(&self.settings.sound_device);
@@ -218,13 +231,9 @@ impl Game<'_> {
     pub(super) fn far_terrain_choice(&self) -> (u32, bool) {
         let g = &self.settings.horizon;
         let reduced = g.far_detail == horizon_client::graphics::FarDetail::Reduced;
-        let wanted = horizon_client_input::auto_performance::capped(
-            g.lod_distance,
-            self.auto_performance.caps.lod_distance,
-        );
         let distance = match self.server_far_terrain() {
-            Some(offer) => wanted.min(offer.distance),
-            None => wanted,
+            Some(offer) => g.lod_distance.min(offer.distance),
+            None => g.lod_distance,
         };
         (distance, reduced)
     }
@@ -256,8 +265,7 @@ impl Game<'_> {
 
     /// The client streams to its chosen distance within the server's one-chunk margin.
     pub(super) fn streaming_render_distance(&self, server_distance: Option<i32>) -> i32 {
-        // iMC: Auto Performance holds the radius to its cap; the saved setting stays the player's.
-        let distance = self.capped_render_distance();
+        let distance = self.settings.render_distance;
         server_distance.map_or(distance, |server| {
             distance.min(server.saturating_add(1)).max(2)
         })
@@ -292,20 +300,39 @@ impl Game<'_> {
         horizon_client::ui_theme::reset_atlas();
     }
 
-    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Box<Renderer>> {
+    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {
         self.renderer_for(window, &self.pack, &self.gui)
     }
 
     /// A renderer made again from the resources loaded takes over: what named the old one's
     /// atlas slots is forgotten, the world is meshed again, and the shader pack and the
     /// settings are applied again.
-    pub(super) fn adopt_renderer(&mut self, renderer: Box<Renderer>) {
+    pub(super) fn adopt_renderer(&mut self, renderer: Renderer) {
         self.adopt(renderer, false);
+    }
+
+    /// First launch only (`options.txt` was absent at startup): pick the safe
+    /// initial preset for this machine's hardware tier. Called where startup
+    /// installs the first renderer, before `apply_settings`, so the preset is
+    /// the settings the session starts with; never from `adopt`, where a later
+    /// renderer rebuild would overwrite choices the player already made. The
+    /// pending flag is consumed here every time, override or not.
+    pub(super) fn apply_first_launch_preset(&mut self) {
+        if !crate::game::take_first_launch() || self.options.distance_override.is_some() {
+            return;
+        }
+        if let Some(r) = self.renderer.as_ref() {
+            horizon_client::graphics::apply_first_launch_tier(
+                r.hardware_tier(),
+                &mut self.settings,
+            );
+            self.settings.save(&Self::options_path());
+        }
     }
 
     /// `adopt_renderer`; with `world_kept`, a renderer that took the old one's sections and far
     /// tiles (`Renderer::take_world`): they and the meshes on their way stay.
-    fn adopt(&mut self, mut renderer: Box<Renderer>, world_kept: bool) {
+    fn adopt(&mut self, mut renderer: Renderer, world_kept: bool) {
         if !world_kept {
             // A new renderer starts with the vanilla column.
             renderer.clear_sections(self.world.layout());

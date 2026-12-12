@@ -2,6 +2,8 @@
 //! (a Bluetooth report can take milliseconds), so the game only hands over what the pad should
 //! do.
 use crate::dualshock;
+#[cfg(not(target_os = "ios"))]
+use crate::retry::{RETRY_INTERVAL, RetryBudget};
 #[cfg(windows)]
 use crate::xbox::wgi;
 use crate::xbox::{Motors, Target};
@@ -422,7 +424,7 @@ fn send_bluetooth<E: std::fmt::Display>(
 }
 
 /// Everywhere else the interrupt-out pipe is the path hidapi and SDL take, and it delivers.
-#[cfg(not(any(windows, target_os = "ios")))]
+#[cfg(not(windows))]
 fn write_bluetooth(device: &HidDevice, report: &[u8]) -> std::result::Result<(), HidError> {
     device.write(report).map(|_| ())
 }
@@ -499,7 +501,6 @@ fn probe_write(
 /// carries output. A DualShock 4 on Bluetooth also gets a line naming the pad, whether it lists a
 /// serial, and which report it was given: that is the question a "no vibration over Bluetooth"
 /// report turns on.
-#[cfg(not(target_os = "ios"))]
 fn log_open(info: &hidapi::DeviceInfo, frame: Frame, transport: Transport, report: Report) {
     if std::env::var_os("HORIZON_CONTROLLER_LOG").is_none() {
         return;
@@ -548,7 +549,6 @@ fn log_open(info: &hidapi::DeviceInfo, frame: Frame, transport: Transport, repor
 /// pads list theirs. A pad that lists none is one of the clones that only know the USB report,
 /// which is where Windows lists it as a generic "HID-compliant game controller". A pad that
 /// copies a serial too is why `HORIZON_CONTROLLER_REPORT` exists.
-#[cfg_attr(target_os = "ios", allow(dead_code))]
 fn is_sonys_dualshock(serial: Option<&str>) -> bool {
     serial.is_some_and(|serial| {
         let digits: Vec<char> = serial.chars().filter(char::is_ascii_hexdigit).collect();
@@ -670,6 +670,7 @@ struct Writer {
     /// The DualShock 4 lightbar's colour, once the game set one: every report carries it, and a
     /// pad that comes back gets it again.
     light: Option<[u8; 3]>,
+    retry_budget: RetryBudget,
     scans_left: u32,
     next_scan: Instant,
 }
@@ -700,6 +701,7 @@ impl Writer {
             step_end: None,
             sent: None,
             light: None,
+            retry_budget: RetryBudget::default(),
             scans_left: 1,
             next_scan: Instant::now(),
         }
@@ -730,6 +732,7 @@ impl Writer {
                 }
                 Ok(Message::Light(colour)) => self.set_light(colour),
                 Ok(Message::Scan) => {
+                    self.retry_budget.reset();
                     // A pad that was unplugged while idle is found again by a write that fails;
                     // a hidapi zero-timeout read is not a liveness check on Windows (its overlapped
                     // read reports ERROR_BUSY instead of "no report yet"), so keep the handle and
@@ -753,7 +756,7 @@ impl Writer {
 
     fn scan(&mut self) {
         self.scans_left -= 1;
-        self.next_scan = Instant::now() + Duration::from_secs(1);
+        self.next_scan = Instant::now() + RETRY_INTERVAL;
         let api = match self.api.as_mut() {
             Some(api) => api.refresh_devices().map(|()| &*api),
             None => HidApi::new().map(|api| &*self.api.insert(api)),
@@ -771,6 +774,7 @@ impl Writer {
                 self.open
                     .store(1 + pad.transport() as u8, Ordering::Relaxed);
                 self.pad = Some(Box::new(pad));
+                self.retry_budget.opened(Instant::now());
                 self.sent = None;
                 self.scans_left = 0;
                 self.flush();
@@ -843,15 +847,19 @@ impl Writer {
     }
     /// Drop a handle that hidapi failed on, and look for the pad again: one that slept or was
     /// unplugged may come back. Nothing is written through the old handle. The scan waits a second
-    /// like every other one: a pad that refuses every report would otherwise be opened, written to
-    /// and dropped thousands of times a second.
+    /// like every other one. Repeated rapid failures stop recovery until a connection change.
     fn lost(&mut self, why: &str) {
         log::info!("Xbox output closed: {why}");
         self.pad = None;
         self.sent = None;
         self.open.store(0, Ordering::Relaxed);
-        self.scans_left = SCAN_TRIES;
-        self.next_scan = Instant::now() + Duration::from_secs(1);
+        let now = Instant::now();
+        if let Some(next_scan) = self.retry_budget.reopen_at(now, RETRY_INTERVAL) {
+            self.scans_left = SCAN_TRIES;
+            self.next_scan = next_scan;
+        } else {
+            self.scans_left = 0;
+        }
     }
 }
 

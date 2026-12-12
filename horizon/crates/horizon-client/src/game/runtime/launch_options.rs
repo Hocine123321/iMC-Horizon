@@ -13,6 +13,8 @@ pub(crate) struct Options {
     pub(super) test_terrain: bool,
     /// `--pregen`: enable the command even when the saved Extras switch is off.
     pub(super) pregen: bool,
+    /// `--warm-cache`: load what a start loads, write its cache files and quit.
+    pub(super) prepare_caches: bool,
     pub(super) frames: Option<u64>,
     /// A splitscreen player: the split window paces every player's frames, not each its own.
     pub(super) paced_by_split: bool,
@@ -85,24 +87,6 @@ pub(crate) struct Options {
 }
 
 impl Options {
-    /// iMC (iOS, hold armed): reads the session file now, after Play. Same rules as the start's read; a
-    /// bad or missing file leaves the game offline. Does nothing when there is no file to read.
-    pub(super) fn apply_late_session(&mut self) {
-        let Some(path) = self.session_file.take().filter(|p| !p.is_empty()) else {
-            return;
-        };
-        if !std::path::Path::new(&path).exists() {
-            return;
-        }
-        match horizon_client::auth::AuthSession::load(path.as_ref()) {
-            Ok(session) => {
-                self.player_name = Some(session.name.clone());
-                horizon_client::auth::set_current(session);
-                horizon_client::auth::prepare_chat_keys(true);
-            }
-            Err(e) => eprintln!("Horizon: not signed in: {e}"),
-        }
-    }
     /// Whether this `Game` is the process's client start: not a dedicated server, and not
     /// a splitscreen guest, whose `run` is another local player joining the same process.
     pub(super) fn is_client_start(&self) -> bool {
@@ -133,11 +117,7 @@ impl Options {
         }
         // The launcher's account: online-mode servers need it. A bad file
         // only leaves the game offline.
-        // iMC (iOS): with the hold armed the account is read after Play (`Options::apply_late_session`),
-        // because the launcher writes the file at Play and the engine refuses a file older than 2 minutes.
         let session = if o.developer_single_player {
-            Ok(None)
-        } else if horizon_client_input::ios_hold::armed() && o.session_file.is_some() {
             Ok(None)
         } else if o.session_stdin {
             let mut text = String::new();
@@ -226,6 +206,7 @@ impl Options {
             creative: false,
             test_terrain: false,
             pregen: false,
+            prepare_caches: false,
             frames: None,
             paced_by_split: false,
             split_guest: false,
@@ -275,9 +256,13 @@ impl Options {
                 Argument::Switch(arg) => match arg.as_str() {
                     "--help" | "-h" => {
                         println!(
-                            "Horizon — Minecraft Java Edition {} in Rust\n\n  --resources PATH        Prepared resources (horizon-prepare)\n  --render-distance N     Chunks, 2..128 (default 12)\n  --world NAME            World folder under saves/ (default \"New World\")\n  --seed N                World seed for new worlds (default 0)\n  --width N, --height N   Window size (default 1280 x 720)\n  --creative              Creative mode (default survival)\n  --test-terrain          Simple test terrain instead of vanilla generation\n  --game-tests            Enable test-only mod content (or HORIZON_GAME_TESTS=1/true)\n  --frames N              Exit after N frames (testing)\n  --world-frames N        Exit after N frames drawn in the world (testing)\n  --smoke-report PATH     Write a JSON report on exit\n  --benchmark SCENARIO    Run a benchmark (standard, village, forest, ocean, mountain, travel, ab:SWITCH), write its report to benchmarks/ and quit\n  --profile               With --benchmark: also write a performance capture that embeds the report\n  --benchmark-set S=V     With --benchmark travel: set gpu-culling, section-cull, section-sides or section-draws\n  --control               Accept horizon-ctl commands on a local socket\n  --control-socket PATH   Control socket path (default $XDG_RUNTIME_DIR/horizon-control.sock)\n  --server HOST[:PORT]    Join a multiplayer server (offline mode) at start\n  --quickPlaySingleplayer WORLD  Open this world of saves/ at start, only if it exists (vanilla's)\n  --quickPlayMultiplayer HOST[:PORT]  The same as --server (vanilla's name)\n  --name NAME             Player name for multiplayer (default: generated once, kept in horizon-player.txt)\n  --session-file PATH     Signed-in account from the launcher (read once, then deleted)\n  --session-stdin         The same account as JSON on standard input\n  --game-dir DIR          Game folder: saves, options.txt, packs, mods (default: the working directory)\n  --home DIR              Logs and crash reports (default $HORIZON_HOME, else the platform data folder)\n  --player-dir DIR        This player's own files when several play in one game folder: options.txt, logs, horizon-player.txt, servers.dat, screenshots\n  --fullscreen            Open the window fullscreen\n  --launch-api            Print the Launch API version and options as JSON (docs/api/launch.md)\n  --dev-mod PATH          A content mod (.hmod or folder) to develop: always on\n  --pregen                Add Horizon's /pregen command (docs/pregeneration.md)\n\nControls: mouse look, WASD move, Space jump, Left Shift sneak, Left Ctrl sprint,\nleft click break, right click place/use, 1-9/scroll hotbar, E inventory,\nQ drop, F3 debug, Esc pause.",
+                            "Horizon — Minecraft Java Edition {} in Rust\n\n  --resources PATH        Prepared resources (horizon-prepare)\n  --render-distance N     Chunks, 2..128 (default 12)\n  --world NAME            World folder under saves/ (default \"New World\")\n  --seed N                World seed for new worlds (default 0)\n  --width N, --height N   Window size (default 1280 x 720)\n  --creative              Creative mode (default survival)\n  --test-terrain          Simple test terrain instead of vanilla generation\n  --game-tests            Enable test-only mod content (or HORIZON_GAME_TESTS=1/true)\n  --frames N              Exit after N frames (testing)\n  --world-frames N        Exit after N frames drawn in the world (testing)\n  --smoke-report PATH     Write a JSON report on exit\n  --benchmark SCENARIO    Run a benchmark (standard, village, forest, ocean, mountain, travel, ab:SWITCH), write its report to benchmarks/ and quit\n  --profile               With --benchmark: also write a performance capture that embeds the report\n  --benchmark-set S=V     With --benchmark travel: set gpu-culling, section-cull, section-sides or section-draws\n  --control               Accept horizon-ctl commands on a local socket\n  --control-socket PATH   Control socket path (default $XDG_RUNTIME_DIR/horizon-control.sock)\n  --server HOST[:PORT]    Join a multiplayer server (offline mode) at start\n  --quickPlaySingleplayer WORLD  Open this world of saves/ at start, only if it exists (vanilla's)\n  --quickPlayMultiplayer HOST[:PORT]  The same as --server (vanilla's name)\n  --name NAME             Player name for multiplayer (default: generated once, kept in horizon-player.txt)\n  --session-file PATH     Signed-in account from the launcher (read once, then deleted)\n  --session-stdin         The same account as JSON on standard input\n  --game-dir DIR          Game folder: saves, options.txt, packs, mods (default: the working directory)\n  --home DIR              Logs and crash reports (default $HORIZON_HOME, else the platform data folder)\n  --player-dir DIR        This player's own files when several play in one game folder: options.txt, logs, horizon-player.txt, servers.dat, screenshots\n  --fullscreen            Open the window fullscreen\n  --launch-api            Print the Launch API version and options as JSON (docs/api/launch.md)\n  --gpu-diag              Print GPU/backend diagnostics as JSON and exit\n  --dev-mod PATH          A content mod (.hmod or folder) to develop: always on\n  --pregen                Add Horizon's /pregen command (docs/pregeneration.md)\n  --warm-cache        Write the startup caches in the game folder (.horizon-cache) and quit\n\nControls: mouse look, WASD move, Space jump, Left Shift sneak, Left Ctrl sprint,\nleft click break, right click place/use, 1-9/scroll hotbar, E inventory,\nQ drop, F3 debug, Esc pause.",
                             horizon_core::VANILLA_VERSION
                         );
+                        return Ok(None);
+                    }
+                    "--gpu-diag" => {
+                        println!("{}", horizon_client::gfx::gpu_diag_json());
                         return Ok(None);
                     }
                     "--launch-api" => {
@@ -306,6 +291,12 @@ impl Options {
                     // Horizon's own commands (/pregen), off by default as on vanilla.
                     "--pregen" => {
                         o.pregen = true;
+                    }
+                    // The launcher's, after an install or an update: no window, no account.
+                    "--warm-cache" => {
+                        o.prepare_caches = true;
+                        o.headless = true;
+                        o.offscreen = true;
                     }
                     _ => return Err(format!("{arg}: unknown option").into()),
                 },

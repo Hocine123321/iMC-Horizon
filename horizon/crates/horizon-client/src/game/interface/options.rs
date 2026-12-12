@@ -17,7 +17,7 @@ pub(super) const ACCESSIBILITY_HELP_LINK: &str = "https://aka.ms/MinecraftJavaAc
 
 pub(super) const CONTROL_HELP: &[&str] = &[
     "options-get [KEY...]           options.txt values by key, with their type, range or choices",
-    "options-set KEY VALUE          set an option (enums by name, keys as key.keyboard.w, lists as JSON), apply and save it",
+    "options-set KEY VALUE          set an option (enums by name, keys as key.keyboard.w, lists as JSON; pickedShaderPack: a pack file or id; horizon-graphics.txt keys as that file writes them), apply and save it",
 ];
 
 impl Game<'_> {
@@ -57,6 +57,31 @@ impl Game<'_> {
                 }
                 Ok(Some(json!({ "options": options })))
             }
+            // The picked shader pack is horizon-graphics.txt's, not options.txt's: set it through
+            // the Shader Packs screen's path (a file in shaderpacks/, a pack id, or empty for none).
+            "options-set" if words.get(1) == Some(&"pickedShaderPack") => {
+                // From the line, as the value below: a file's name keeps its spaces.
+                let picked = line
+                    .trim_start()
+                    .strip_prefix("options-set")
+                    .and_then(|rest| rest.trim_start().strip_prefix("pickedShaderPack"))
+                    .map_or("", str::trim)
+                    .to_owned();
+                let (key, _) =
+                    horizon_client::shader_pack_list::resolve(&Self::shader_packs_dir(), &picked);
+                let events = self
+                    .ui
+                    .options
+                    .pick_shader_pack(&mut self.settings, key.clone());
+                self.handle_option_events(events)?;
+                self.ui_wait.clicked();
+                Ok(Some(json!({
+                    "ok": true,
+                    "key": "pickedShaderPack",
+                    "option": key,
+                    "file": horizon_client::graphics::FILE,
+                })))
+            }
             "options-set" => {
                 let key = words.get(1).ok_or("options-set KEY VALUE")?;
                 // The value runs to the end of the line (lists, server names).
@@ -67,6 +92,9 @@ impl Game<'_> {
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
                     .ok_or("options-set KEY VALUE: missing the value")?;
+                if !horizon_client::options_file::keys().contains(key) {
+                    return self.set_graphics_option(key, value).map(Some);
+                }
                 let narrator = self.settings.narrator();
                 let reduced = self.settings.reduced_debug_info;
                 self.settings = self.settings.with_option(key, value)?;
@@ -92,6 +120,20 @@ impl Game<'_> {
             }
             _ => Ok(None),
         }
+    }
+    /// `options-set` for a key options.txt doesn't have: Horizon's own graphics settings
+    /// (`horizon-graphics.txt`), routed through the Graphics settings screen's side effects
+    /// (`graphics_ui::set_key`) and `Event::Changed`.
+    fn set_graphics_option(&mut self, key: &str, value: &str) -> Result<Value> {
+        horizon_client::graphics_ui::set_key(&mut self.settings, key, value)?;
+        self.handle_option_events(vec![Event::Changed])?;
+        self.ui_wait.clicked();
+        Ok(json!({
+            "ok": true,
+            "key": key,
+            "option": value,
+            "file": horizon_client::graphics::FILE,
+        }))
     }
     /// This player's `options.txt`: in the game folder, or in `--player-dir` when several
     /// players share one (`logging::set_player_dir`).
@@ -401,7 +443,6 @@ impl Game<'_> {
                     self.sync_pregen_option();
                     self.sync_agent_control();
                     self.ui.options.agent_status = self.agent_status_lines();
-                    self.ui.options.perf_status = self.auto_performance_status();
                 }
                 Event::SliderDrag => {
                     self.apply_settings();
@@ -546,8 +587,6 @@ impl Game<'_> {
                 Event::NativeSetting(i, j) => self.native_setting_event(i, j),
                 Event::Credits => self.open_win_screen(false, super::win::Finish::Options),
                 Event::HudEditor => self.open_hud_editor(true),
-                Event::TouchEditor => self.open_touch_editor(true),
-                Event::TouchCalibrate => self.open_touch_calibration(),
                 // AccessibilityOptionsScreen's link button: ConfirmLinkScreen
                 // back to the options screen.
                 Event::AccessibilityHelp => {
@@ -618,8 +657,6 @@ impl Game<'_> {
             self.reload_packs();
         }
         self.apply_fullscreen();
-        // Auto Performance's cap, worked out before `renderer` is borrowed.
-        let resolution_scale = self.capped_resolution_scale();
         // A failed HDR start that named no driver becomes the window's driver's, and another
         // driver's is dropped, so HDR output is tried again.
         if let Some(driver) = self.renderer.as_ref().and_then(|r| r.hdr_driver())
@@ -646,8 +683,7 @@ impl Game<'_> {
             if !s.horizon.dynamic_resolution {
                 self.dynamic_resolution.reset();
             }
-            let scale = super::frame_autotune::world_scale(&s.horizon, &self.dynamic_resolution)
-                .min(resolution_scale);
+            let scale = super::frame_autotune::world_scale(&s.horizon, &self.dynamic_resolution);
             super::frame_autotune::apply_world_post(r, &s.horizon, scale);
             r.set_frame_generation(
                 s.horizon.frame_generation != horizon_client::graphics::FrameGeneration::Off,
