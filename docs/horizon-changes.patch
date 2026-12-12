@@ -12731,7 +12731,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..cd836af1 100644
+index 81e2d62a..dc08feb8 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -54,7 +54,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
@@ -12809,10 +12809,32 @@ index 81e2d62a..cd836af1 100644
                  // The GPU holds the atlas now: keep its copy compressed until the world
                  // renderer reads it at the handoff, as the game does after its first frame.
                  if let Some(gui) = &mut self.gui {
-@@ -268,12 +280,32 @@ impl Loading {
+@@ -268,12 +280,54 @@ impl Loading {
              event_loop.exit();
              return;
          }
++        // iMC (iOS): while the loader works, the log says every 5 s which stage it is at, so a load that
++        // stops moving names where (the stall seen on a phone left no line after the menu bundle).
++        #[cfg(target_os = "ios")]
++        {
++            thread_local! {
++                static LAST: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
++            }
++            if horizon_client_input::ios_hold::state() != horizon_client_input::ios_hold::State::Waiting {
++                LAST.with(|last| {
++                    if last.get().is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(5)) {
++                        last.set(Some(Instant::now()));
++                        log::info!(
++                            "Horizon: still loading after {} ms: {} (ui {}, loader {})",
++                            self.started.elapsed().as_millis(),
++                            self.progress.line(),
++                            if self.gui.is_some() { "ready" } else { "not yet" },
++                            if self.loaded.is_some() { "done" } else { "running" },
++                        );
++                    }
++                });
++            }
++        }
 +        // iMC (iOS): the window waited for Play as a portrait window; the game is landscape (ios_hold).
 +        #[cfg(target_os = "ios")]
 +        if horizon_client_input::ios_hold::take_landscape_switch()
@@ -12842,7 +12864,7 @@ index 81e2d62a..cd836af1 100644
          if self.title_drawn
              && self
                  .options
-@@ -299,6 +331,10 @@ impl Loading {
+@@ -299,6 +353,10 @@ impl Loading {
          event_loop.set_control_flow(ControlFlow::Poll);
      }
      pub(super) fn draw(&mut self) {
@@ -12853,7 +12875,7 @@ index 81e2d62a..cd836af1 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +368,24 @@ impl Loading {
+@@ -332,12 +390,24 @@ impl Loading {
              );
          }
      }
@@ -12879,7 +12901,7 @@ index 81e2d62a..cd836af1 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,13 +403,14 @@ impl Loading {
+@@ -355,13 +425,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -12895,7 +12917,7 @@ index 81e2d62a..cd836af1 100644
                  loaded.renderer_cpu,
                  self.settings.horizon.effective_api(),
                  self.settings.horizon.translucent_batching,
-@@ -382,7 +431,40 @@ impl Loading {
+@@ -382,7 +453,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -12936,7 +12958,7 @@ index 81e2d62a..cd836af1 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +481,20 @@ impl Loading {
+@@ -399,10 +503,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -12959,7 +12981,7 @@ index 81e2d62a..cd836af1 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +508,34 @@ impl Loading {
+@@ -416,12 +530,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -12997,7 +13019,7 @@ index 81e2d62a..cd836af1 100644
          game.renderer = Some(renderer);
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
          game.window = Some(window);
-@@ -446,27 +560,154 @@ impl Loading {
+@@ -446,27 +582,154 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -13062,7 +13084,7 @@ index 81e2d62a..cd836af1 100644
 +    /// `Loading` exactly as a first start does. Never entered unless the shell allowed it (`ios_hold`), so every
 +    /// other build and run only ever has the two states above (docs/IN_PROCESS_PLAY_DESIGN.md).
 +    Idle,
- }
++}
 +
 +/// What a new `Loading` needs, kept from the first start of an armed (in-process) run, so Quit Game can come back
 +/// here and the next Play can start over. The main thread owns it (winit's loop), hence a thread-local.
@@ -13125,7 +13147,7 @@ index 81e2d62a..cd836af1 100644
 +            event_loop.exit();
 +        }
 +    }
-+}
+ }
 +
  impl ApplicationHandler for App {
      fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -13153,7 +13175,7 @@ index 81e2d62a..cd836af1 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -480,11 +721,31 @@ impl ApplicationHandler for App {
+@@ -480,11 +743,31 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -13186,7 +13208,7 @@ index 81e2d62a..cd836af1 100644
              }
              App::Loading(loading) => {
                  loading.about_to_wait(event_loop);
-@@ -492,22 +753,28 @@ impl ApplicationHandler for App {
+@@ -492,22 +775,28 @@ impl ApplicationHandler for App {
                      event_loop.exit();
                      return;
                  }
@@ -13520,6 +13542,20 @@ index 81404e45..aceddc19 100644
              let layout_key =
                  horizon_client::keybinds::layout_key_name(event.physical_key, &event.logical_key);
              let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);
+diff --git a/horizon/crates/horizon-client/src/game/world/integrated.rs b/horizon/crates/horizon-client/src/game/world/integrated.rs
+index a49c1ed8..69da1689 100644
+--- a/horizon/crates/horizon-client/src/game/world/integrated.rs
++++ b/horizon/crates/horizon-client/src/game/world/integrated.rs
+@@ -55,8 +55,7 @@ pub(super) const NO_ANSWER: &str =
+ 
+ /// The server thread holds its `Game` by value and runs every tick on it.
+ /// It reserves the same guest limit and host headroom as the main thread.
+-const SERVER_THREAD_STACK: usize =
+-    horizon_guest_stack::GUEST_STACK_BYTES + horizon_guest_stack::HOST_HEADROOM;
++const SERVER_THREAD_STACK: usize = horizon_guest_stack::thread_stack_bytes();
+ 
+ /// `horizon_threads::server_core::take`, told in the log: the server thread keeps one physical
+ /// core while cooperating workers avoid it, until the hold drops as the thread ends.
 diff --git a/horizon/crates/horizon-client/src/game/world/packs/mod.rs b/horizon/crates/horizon-client/src/game/world/packs/mod.rs
 index 12ae49da..319d9c57 100644
 --- a/horizon/crates/horizon-client/src/game/world/packs/mod.rs
@@ -13588,6 +13624,30 @@ index d3ae6209..f0cac864 100644
  fn is_sonys_dualshock(serial: Option<&str>) -> bool {
      serial.is_some_and(|serial| {
          let digits: Vec<char> = serial.chars().filter(char::is_ascii_hexdigit).collect();
+diff --git a/horizon/crates/horizon-guest-stack/src/lib.rs b/horizon/crates/horizon-guest-stack/src/lib.rs
+index 89d2fbf1..83514c6d 100644
+--- a/horizon/crates/horizon-guest-stack/src/lib.rs
++++ b/horizon/crates/horizon-guest-stack/src/lib.rs
+@@ -6,7 +6,18 @@ pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};
+ 
+ /// Spawn guarantees the reservation even on platforms without a stack-size query.
+ pub fn builder() -> std::thread::Builder {
+-    std::thread::Builder::new().stack_size(GUEST_STACK_BYTES + HOST_HEADROOM)
++    std::thread::Builder::new().stack_size(thread_stack_bytes())
++}
++
++/// The stack of a thread [`builder`] makes. iMC (iOS): mods cannot run on iOS, so no thread there
++/// ever enters a guest, and the 136 MiB reservation per worker (dozens of threads) is only a risk
++/// on a phone; 16 MiB is eight times what the old snapshot's threads had.
++pub const fn thread_stack_bytes() -> usize {
++    if cfg!(target_os = "ios") {
++        16 * 1024 * 1024
++    } else {
++        GUEST_STACK_BYTES + HOST_HEADROOM
++    }
+ }
+ 
+ /// Starts a thread that may enter a guest: guest-sized and named `name`, and in debug builds it
 diff --git a/horizon/crates/horizon-hdr/Cargo.toml b/horizon/crates/horizon-hdr/Cargo.toml
 index bd16669b..b610a8ff 100644
 --- a/horizon/crates/horizon-hdr/Cargo.toml
