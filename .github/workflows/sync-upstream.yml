@@ -1,0 +1,48 @@
+name: Sync upstream Horizon
+
+# horizon/ is a vendored snapshot of upstream Horizon, not a git fork. Weekly (or on demand) this
+# three-way merges upstream's new commits into horizon/ on the `upstream-sync` branch and opens a PR.
+# Nothing reaches main until you merge that PR. See tools/sync_upstream.sh.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    if: github.repository == 'Hocine123321/iMC-Horizon'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # Optional PAT secret: lets CI (ios-build, public-tree) run on the sync PR.
+          # Pushes and PRs made with the default token do not trigger other workflows.
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Skip if a sync PR is already open
+        id: open
+        run: echo "count=$(gh pr list --head upstream-sync --base main --state open --json number -q length)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the sync branch
+        id: sync
+        if: steps.open.outputs.count == '0'
+        run: |
+          git config user.name "upstream-sync[bot]"
+          git config user.email "upstream-sync@users.noreply.github.com"
+          tools/sync_upstream.sh
+
+      - name: Open the PR
+        if: steps.sync.outputs.changed == 'true'
+        run: |
+          draft=""; [ "${{ steps.sync.outputs.conflicts }}" = "true" ] && draft="--draft"
+          gh pr create --base main --head upstream-sync $draft \
+            --title "Sync horizon/ with upstream Horizon" \
+            --body-file /tmp/sync_pr_body.md
