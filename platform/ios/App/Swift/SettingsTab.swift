@@ -383,6 +383,9 @@ struct GameSettingsPage: View {
                 ToggleRow(symbol: "arrow.down.app.fill", title: "Check for updates",
                           detail: "Asks GitHub for new versions when the launcher opens. Nothing about you is sent.",
                           isOn: $prefs.checkUpdates)
+                ToggleRow(symbol: "testtube.2", title: "Include beta and alpha builds",
+                          detail: "Test builds can break the game. Leave this off to be offered only full releases.",
+                          isOn: $prefs.includeTestBuilds)
             }
             SectionLabel("Downloads")
             GlassGroup {

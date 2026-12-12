@@ -9,6 +9,8 @@ struct AppRelease: Identifiable, Equatable {
     let page: URL
     let ipa: URL?
     let published: Date?
+    /// "alpha" or "beta" for a build published as a test build, nil for a full release.
+    let channel: String?
     var id: String { tag }
 }
 
@@ -91,7 +93,9 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func finish(_ releases: [AppRelease], installed: Int) {
-        newer = Array(releases.filter { $0.minor > installed }.prefix(5))
+        // Test builds (alpha, beta) are offered only to a person who turned them on; everyone else sees full releases.
+        let testBuilds = Prefs.shared.includeTestBuilds
+        newer = Array(releases.filter { $0.minor > installed && (testBuilds || $0.channel == nil) }.prefix(5))
         state = newer.isEmpty ? .upToDate : .available
         checkedAt = Date()
     }
@@ -137,8 +141,15 @@ enum ReleaseParsing {
                     break
                 }
             }
+            // A prerelease is a test build: "alpha" unless its title says beta. A full release has no channel.
+            var channel: String? = nil
+            if (item["prerelease"] as? Bool) == true {
+                let title = ((item["name"] as? String) ?? "").lowercased()
+                channel = title.contains("beta") ? "beta" : "alpha"
+            }
             out.append(AppRelease(tag: tag, minor: minor, notes: (item["body"] as? String) ?? "", page: page, ipa: ipa,
-                                  published: (item["published_at"] as? String).flatMap { iso.date(from: $0) }))
+                                  published: (item["published_at"] as? String).flatMap { iso.date(from: $0) },
+                                  channel: channel))
         }
         return out.sorted { $0.minor > $1.minor }
     }
@@ -244,6 +255,10 @@ struct UpdatePage: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(r.tag).font(.title3.weight(.bold))
+                if let c = r.channel {
+                    Text(c.uppercased()).font(.caption2.weight(.bold)).padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Capsule().fill(Color.orange.opacity(0.25))).foregroundStyle(.orange)
+                }
                 Spacer(minLength: 8)
                 if let d = r.published { Text(d, style: .date).font(.caption).foregroundStyle(.secondary) }
             }

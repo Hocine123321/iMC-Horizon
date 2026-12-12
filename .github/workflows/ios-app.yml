@@ -277,14 +277,31 @@ jobs:
             fi
           fi
           [ -n "$LOG" ] || LOG="- $SUBJECT"
-          NOTES=$(printf "What's new\n%s\n\nUnsigned IPA for iPhone (sideload with AltStore, SideStore, Sideloadly or similar).\nCommit %s, workflow run %s." "$LOG" "$SHORT" "$RUN")
+          # The channel of this build, from docs/RELEASE_CHANNEL (alpha, beta or stable). A missing or unknown value is
+          # alpha: a build is never published as a plain release by accident. Only "stable" is a full release (and the
+          # repository's Latest); alpha and beta are GitHub prereleases whose title says so, and the launcher offers
+          # them only to a person who turned on "Include beta and alpha builds".
+          CHANNEL=$(tr -d '[:space:]' < ../../docs/RELEASE_CHANNEL 2>/dev/null | tr 'A-Z' 'a-z')
+          case "$CHANNEL" in alpha|beta|stable) ;; *) CHANNEL=alpha ;; esac
+          TITLE="iMC Horizon ${TAG}"
+          FLAGS="--latest=true"
+          WARNING=""
+          if [ "$CHANNEL" != stable ]; then
+            TITLE="iMC Horizon ${TAG} (${CHANNEL})"
+            FLAGS="--prerelease --latest=false"
+            WARNING="This is an ${CHANNEL} build: it contains work that has not been tested on a phone and may not start. Use the latest release without a label unless you are testing."
+          fi
+          NOTES=$(printf "%s\nWhat's new\n%s\n\nUnsigned IPA for iPhone (sideload with AltStore, SideStore, Sideloadly or similar).\nCommit %s, workflow run %s." "$WARNING" "$LOG" "$SHORT" "$RUN")
           cp Horizon-unsigned.ipa "iMC-Horizon-${TAG}.ipa"
           gh release create "$TAG" "iMC-Horizon-${TAG}.ipa" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "iMC Horizon ${TAG}" --notes "$NOTES" --prerelease
-          echo "published $TAG"
+            --title "$TITLE" --notes "$NOTES" $FLAGS
+          echo "published $TAG as $CHANNEL"
           # Keep the newest 15 releases named v3.N. v3.0 is never pruned: it is the only build made with the iOS 27 SDK,
           # which makes it the only one that supports iPhone Duo (README).
+          # The newest full (non-pre) release is never pruned either: it is what people are told to install.
+          STABLE=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isPrerelease \
+            --jq '[.[] | select(.isPrerelease == false) | select(.tagName | test("^v3\\.[0-9]+$"))] | sort_by(.tagName | ltrimstr("v3.") | tonumber) | last | .tagName // ""')
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
-            --jq '[.[] | select(.tagName | test("^v3\\.[0-9]+$")) | select(.tagName != "v3.0")] | sort_by(.tagName | ltrimstr("v3.") | tonumber) | reverse | .[15:] | .[].tagName' \
+            --jq '[.[] | select(.tagName | test("^v3\\.[0-9]+$")) | select(.tagName != "v3.0" and .tagName != "'"$STABLE"'")] | sort_by(.tagName | ltrimstr("v3.") | tonumber) | reverse | .[15:] | .[].tagName' \
             | while read -r OLD; do echo "pruning $OLD"; gh release delete "$OLD" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done

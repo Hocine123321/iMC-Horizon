@@ -79,6 +79,8 @@ final class Prefs: ObservableObject {
     @Published var inProcessPlay: Bool { didSet { HZLauncherModel.shared()!.inProcessPlay = inProcessPlay } }
     /// Ask GitHub's releases for a newer version when the launcher opens (UpdateChecker.swift).
     @Published var checkUpdates: Bool { didSet { LauncherFile.set("checkUpdates", String(checkUpdates)) } }
+    /// Offer alpha and beta builds in the update check (off: only full releases).
+    @Published var includeTestBuilds: Bool { didSet { LauncherFile.set("includeTestBuilds", String(includeTestBuilds)) } }
     @Published var confirmPlay: Bool { didSet { LauncherFile.set("confirmPlay", String(confirmPlay)) } }
     @Published var keepAwake: Bool { didSet { LauncherFile.set("keepAwake", String(keepAwake)) } }
 
@@ -131,6 +133,7 @@ final class Prefs: ObservableObject {
         opensGameDirectly = HZLauncherModel.shared()!.opensGameDirectly
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
         checkUpdates = LauncherFile.flag("checkUpdates", default: true)
+        includeTestBuilds = LauncherFile.flag("includeTestBuilds", default: false)
         confirmPlay = LauncherFile.flag("confirmPlay", default: true)
         devMode = LauncherFile.flag("devMode", default: false)
         keepAwake = LauncherFile.flag("keepAwake", default: true)
@@ -160,6 +163,7 @@ final class Prefs: ObservableObject {
         opensGameDirectly = false
         inProcessPlay = true
         checkUpdates = true
+        includeTestBuilds = false
         useModrinth = true
         showMods = false
         showShaders = false

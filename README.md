@@ -90,7 +90,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 Every push to `main` that touches the paths in [`.github/workflows/ios-app.yml`](.github/workflows/ios-app.yml) runs the **iOS app**
 workflow on a macOS 26 runner (Xcode 26; **do not** build with the iOS 27 SDK yet): it builds the Rust static library with `cargo build --locked`, generates the Xcode project
 with XcodeGen, builds an unsigned `Horizon.app`, checks the startup stack budget, and publishes the IPA under Releases as
-*iMC Horizon v3.N* (a prerelease) with a "What's new" list of the commits since the last one. The workflow keeps v3.0 (the only iOS 27 SDK build) and the newest 15 other `v3.N` releases. It is the source of truth for whether the app builds.
+*iMC Horizon v3.N* with a "What's new" list of the commits since the last one. The build's channel is the word in [`docs/RELEASE_CHANNEL`](docs/RELEASE_CHANNEL): `alpha` or `beta` publish a prerelease titled *iMC Horizon v3.N (alpha)* / *(beta)* with a warning in its notes, and `stable` publishes a full release (the repository's Latest). A missing or unknown word means `alpha`. Set the file to `stable` only for a tree that has been run on a phone; the launcher offers alpha and beta builds only to someone who turned on Settings > Include beta and alpha builds. To promote a build that is already published, edit its release on GitHub (untick "pre-release", set it as the latest, drop the label from the title). The workflow keeps v3.0 (the only iOS 27 SDK build) and the newest 15 other `v3.N` releases. It is the source of truth for whether the app builds.
 
 On a Mac, the script matches that Rust step (locked release build, device and simulator) and copies each library where `project.yml` looks:
 
