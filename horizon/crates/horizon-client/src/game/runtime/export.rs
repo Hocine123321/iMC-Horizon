@@ -869,13 +869,13 @@ impl Game<'_> {
 
     pub(super) fn begin_export_drain(&mut self, state: &'static str) {
         if let Some(session) = &mut self.export {
-            session.begin_drain(state, self.renderer.as_mut());
+            session.begin_drain(state, self.renderer.as_deref_mut());
         }
     }
 
     pub(super) fn interrupt_export_for_world_exit(&mut self, reason: &'static str) {
         if let Some(session) = &mut self.export {
-            session.interrupt_for_world_exit(reason, self.renderer.as_mut());
+            session.interrupt_for_world_exit(reason, self.renderer.as_deref_mut());
         }
     }
 

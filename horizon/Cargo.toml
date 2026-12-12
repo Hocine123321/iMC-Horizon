@@ -1,6 +1,8 @@
 [workspace]
 exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "tools/fixtures/paper-trace-mod"]
 members = [
+    # The iOS app's static library (platform/ios-bridge): one C entry point into horizon-client.
+    "platform/ios-bridge",
     "crates/horizon-guest-stack",
     "crates/horizon-mod-vocab",
     "crates/horizon-game-discovery",
@@ -12,8 +14,11 @@ members = [
     "crates/horizon-official",
     "crates/horizon-heartbeat",
     "crates/horizon-name-tag",
+<<<<<<< 2087a9d9cf17ec7e99274f9c84d9f20065fe816c
+=======
     "crates/horizon-pregen",
 
+>>>>>>> c06e2aae13c724062c13cc0580ebb7d3389afeb4
     "crates/horizon-core",
     "crates/horizon-simd",
     "crates/horizon-platform",

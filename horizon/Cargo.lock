@@ -2839,6 +2839,15 @@ name = "horizon-internals"
 version = "0.1.0"
 
 [[package]]
+name = "horizon-ios-bridge"
+version = "0.1.0"
+dependencies = [
+ "horizon-client",
+ "horizon-game",
+ "horizon-mod-host",
+]
+
+[[package]]
 name = "horizon-items"
 version = "0.1.0"
 dependencies = [

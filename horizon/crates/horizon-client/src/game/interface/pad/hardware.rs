@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 mod face_buttons;
 mod hid_layout;
+#[cfg(target_os = "ios")]
+mod ios_pad;
 mod sdl_row;
 mod trigger_effects;
 mod triggers;
@@ -57,6 +59,11 @@ pub(super) struct Devices {
     routed: Option<Vec<Value>>,
     /// While `PadRouter` has the reader and isn't lending it: vibrations it hasn't played yet.
     routed_rumbles: Vec<gamepad::Pulse>,
+    /// iOS: the generation of the shell's controller at the last read (`ios_pad.rs`), and whether it was connected.
+    #[cfg(target_os = "ios")]
+    ios_seen: Option<u64>,
+    #[cfg(target_os = "ios")]
+    ios_connected: bool,
 }
 
 /// `pad status`'s line for a controller. `uuid` is the id an SDL mapping row starts with, so a
@@ -100,8 +107,19 @@ impl Devices {
             (None, Some(routed)) => routed.clone(),
             (None, None) => Vec::new(),
         };
+        #[cfg(target_os = "ios")]
+        let (pads, ios) = {
+            let ios = horizon_client_input::ios_pad::peek();
+            let mut pads = pads;
+            if self.gilrs.is_none() && ios.connected {
+                pads.push(json!({ "name": ios.name, "family": format!("{:?}", ios.family), "mapping_source": "ios", "active": true }));
+            }
+            (pads, true)
+        };
+        #[cfg(not(target_os = "ios"))]
+        let ios = false;
         json!({
-            "backend": self.gilrs.is_some() || self.routed.is_some(),
+            "backend": self.gilrs.is_some() || self.routed.is_some() || ios,
             "controllers": pads,
             "dualsense_output": self.output.as_ref().and_then(|o| o.open()).map(|t| format!("{t:?}")),
             "pad_output": self.xbox_output.as_ref().and_then(|o| o.open()).map(|t| format!("{t:?}")),
@@ -344,6 +362,11 @@ impl Pads {
     /// Drain gilrs' events and read the active pad (opening gilrs the first time).
     pub(super) fn read(&mut self) -> PadState {
         self.start();
+        // iOS has no gilrs backend: the shell's GameController reader is the controller (`ios_pad.rs`).
+        #[cfg(target_os = "ios")]
+        if self.devices.gilrs.is_none() {
+            return self.read_ios();
+        }
         let Some(gilrs) = self.devices.gilrs.as_mut() else {
             return PadState::default();
         };
@@ -1068,6 +1091,12 @@ impl Game<'_> {
                 vibration,
                 impulse,
             ));
+            return;
+        }
+        // iOS: the shell plays the steps with Core Haptics on the controller (`GameController.m`).
+        #[cfg(target_os = "ios")]
+        if self.pad.devices.gilrs.is_none() {
+            self.pad_vibrate_ios(rumble);
             return;
         }
         // Splitscreen's router holds the only reader, and plays this after the player's turn.

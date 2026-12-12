@@ -2604,11 +2604,21 @@ impl Game<'_> {
                 .loading_chunks(|g| super::game_mode::loads_chunks(rule, g.spectator()))
                 .next()
         });
+<<<<<<< 2087a9d9cf17ec7e99274f9c84d9f20065fe816c
+        if self.is_dedicated_server() {
+            self.streaming.radius = if guest.is_some() {
+                self.capped_render_distance()
+            } else {
+                -1
+            };
+        }
+=======
         self.streaming.radius = streaming_radius(
             self.is_dedicated_server(),
             guest.is_some(),
             self.settings.render_distance,
         );
+>>>>>>> c06e2aae13c724062c13cc0580ebb7d3389afeb4
         let spawn = self
             .spawn
             .map(|s| ((s.x.floor() as i32) >> 4, (s.z.floor() as i32) >> 4));

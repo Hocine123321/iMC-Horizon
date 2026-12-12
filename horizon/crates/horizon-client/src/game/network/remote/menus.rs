@@ -330,6 +330,7 @@ impl Game<'_> {
             | Screen::ConfirmLink
             | Screen::DialogWarning
             | Screen::DemoIntro
+            | Screen::TouchEditor
             | Screen::Studio => {}
         }
         if self.screen == Screen::Playing {
