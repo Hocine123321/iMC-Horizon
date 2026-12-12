@@ -6,7 +6,18 @@ pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};
 
 /// Spawn guarantees the reservation even on platforms without a stack-size query.
 pub fn builder() -> std::thread::Builder {
-    std::thread::Builder::new().stack_size(GUEST_STACK_BYTES + HOST_HEADROOM)
+    std::thread::Builder::new().stack_size(thread_stack_bytes())
+}
+
+/// The stack of a thread [`builder`] makes. iMC (iOS): mods cannot run on iOS, so no thread there
+/// ever enters a guest, and the 136 MiB reservation per worker (dozens of threads) is only a risk
+/// on a phone; 16 MiB is eight times what the old snapshot's threads had.
+pub const fn thread_stack_bytes() -> usize {
+    if cfg!(target_os = "ios") {
+        16 * 1024 * 1024
+    } else {
+        GUEST_STACK_BYTES + HOST_HEADROOM
+    }
 }
 
 /// Starts a thread that may enter a guest: guest-sized and named `name`, and in debug builds it

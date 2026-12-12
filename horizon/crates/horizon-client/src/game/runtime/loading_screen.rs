@@ -280,6 +280,28 @@ impl Loading {
             event_loop.exit();
             return;
         }
+        // iMC (iOS): while the loader works, the log says every 5 s which stage it is at, so a load that
+        // stops moving names where (the stall seen on a phone left no line after the menu bundle).
+        #[cfg(target_os = "ios")]
+        {
+            thread_local! {
+                static LAST: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+            }
+            if horizon_client_input::ios_hold::state() != horizon_client_input::ios_hold::State::Waiting {
+                LAST.with(|last| {
+                    if last.get().is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(5)) {
+                        last.set(Some(Instant::now()));
+                        log::info!(
+                            "Horizon: still loading after {} ms: {} (ui {}, loader {})",
+                            self.started.elapsed().as_millis(),
+                            self.progress.line(),
+                            if self.gui.is_some() { "ready" } else { "not yet" },
+                            if self.loaded.is_some() { "done" } else { "running" },
+                        );
+                    }
+                });
+            }
+        }
         // iMC (iOS): the window waited for Play as a portrait window; the game is landscape (ios_hold).
         #[cfg(target_os = "ios")]
         if horizon_client_input::ios_hold::take_landscape_switch()
