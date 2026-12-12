@@ -14,6 +14,7 @@
 #import "LauncherModel.h"
 #import "EngineOverlay.h"
 #import "ControllerBridge.h"
+#import "Horizon-Swift.h"
 #include <crt_externs.h>   // _NSGetArgc / _NSGetArgv (iOS 13 SDK and later)
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,10 @@ int main(int argc, char *argv[]) {
         // "Open straight into the game" is decided first: it reads the last run's crash report,
         // which the crash reporter below replaces.
         BOOL skipLauncher = [[HZLauncherModel shared] shouldSkipLauncher];
+
+        // Keep the previous run's game log, session log and crash report (Documents/Horizon/runs) before this run
+        // replaces them: the crash reporter, the session log and the engine each overwrite their file at launch.
+        [HZRunArchive archiveLastRunAt:root];
 
         // Before anything else can fail: a native crash writes Documents/Horizon/crash.txt.
         HorizonInstallCrashReporter(root);

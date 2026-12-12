@@ -523,29 +523,15 @@ enum DiagnosticsSuite {
             let recent = Date().timeIntervalSince(c.date) < 7 * 86_400
             return Outcome(status: recent ? .warn : .info, detail: "\(c.headline), \(age). \(c.detail)", advice: recent ? c.advice : nil)
         }
-        add("session", "Last run", "Memory and heat during the last session", "chart.xyaxis.line") {
-            guard let s = SessionStats.read(path: DiagFiles.path("session-log.csv")) else { return Outcome(status: .info, detail: "No session log yet. It is written while the app runs.") }
-            var parts: [String] = ["\(Int(s.duration / 60)) min recorded"]
-            if let p = s.peakFootprint { parts.append("peak use \(Int(p)) MB") }
-            if let m = s.minAvailable { parts.append("lowest room left \(Int(m)) MB") }
-            let thermalNames = ["normal", "warm", "hot", "very hot"]
-            parts.append("hottest: \(thermalNames[min(max(s.maxThermal, 0), 3)])")
-            if s.lowPowerSeen { parts.append("Low Power Mode was on") }
-            let detail = parts.joined(separator: ", ") + "."
-            if let m = s.minAvailable, m < 300 { return Outcome(status: .warn, detail: detail, advice: "The session came close to the memory limit. Lower the render distance or turn on Auto Performance.") }
-            if s.maxThermal >= 2 { return Outcome(status: .warn, detail: detail, advice: "The phone got hot during the session; performance drops when it does.") }
-            return Outcome(status: .pass, detail: detail)
-        }
-        add("log", "Last run", "Game log", "text.alignleft") {
-            let p = DiagFiles.path("home", "logs", "latest.log")
-            guard let t = DiagFiles.tail(p) else { return Outcome(status: .info, detail: "No game log yet. It appears after the game has run once.") }
-            let lines = t.components(separatedBy: "\n")
-            let errors = lines.filter { let l = $0.lowercased(); return l.contains("error") || l.contains("panicked") }
-            let warns = lines.filter { $0.lowercased().contains("warn") }
-            if errors.isEmpty { return Outcome(status: .pass, detail: "\(lines.count) lines, \(warns.count) warning\(warns.count == 1 ? "" : "s"), no errors.") }
-            let last = errors.suffix(2).map { String($0.trimmingCharacters(in: .whitespaces).prefix(140)) }.joined(separator: " | ")
-            return Outcome(status: .warn, detail: "\(errors.count) error line\(errors.count == 1 ? "" : "s"), \(warns.count) warning\(warns.count == 1 ? "" : "s"). Latest: \(last)",
-                           advice: "Open the Logs tab, choose Game log and filter by Errors.")
+        add("lastrun", "Last run", "How the last run went", "clock.arrow.circlepath") {
+            guard let run = RunArchive.runs().first else { return Outcome(status: .info, detail: "No finished run is kept yet. One is kept each time the app starts again.") }
+            let v = RunReading.verdict(run)
+            let detail = ([v.headline + "."] + v.lines).joined(separator: " ")
+            switch v.kind {
+            case .fine: return Outcome(status: .pass, detail: detail)
+            case .ended: return Outcome(status: .warn, detail: detail, advice: v.advice)
+            default: return Outcome(status: .fail, detail: detail, advice: (v.advice ?? "") + " Open Logs for the details.")
+            }
         }
 
         // ---- Signing and JIT
