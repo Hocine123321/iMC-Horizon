@@ -485,7 +485,7 @@ impl Game<'_> {
                     self.options.offscreen,
                     &pack,
                     &gui,
-                    self.renderer.as_ref(),
+                    self.renderer.as_deref(),
                     Some(textures),
                     self.settings.horizon.effective_api(),
                     self.settings.horizon.translucent_batching,

@@ -77,3 +77,11 @@ startup path then holds a `Game` by value.
 
 `tools/check_stack_budget.py` reads the frame sizes of the chain from the built binary and fails
 the CI run when the total passes 760 KB, so a build that would crash is not published.
+
+## After the move to upstream 6e51d03 (2026-12-12)
+
+The same chain measured 941 KB (675 KB before): `Renderer` is 70 KB and was held by value in `Game`,
+`Loading` and `Handoff`, so `Game::new_boxed` (412 KB, the `Game` is built on its frame and moved to
+the box), `Loading::finish`, `finish_game` and `run_with` all carried it. `Game.renderer`,
+`Loading.renderer`, `Handoff.renderer` and `build_renderer`'s result are now `Box<Renderer>`.
+Rule for new fields: anything over ~10 KB that `Game` or `Loading` holds goes in a `Box`.

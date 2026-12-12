@@ -54,7 +54,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
 /// The loading screen's state while the worker loads the resources.
 pub(super) struct Loading {
     pub(super) window: Option<Arc<Window>>,
-    pub(super) renderer: Option<Renderer>,
+    // Boxed: a `Renderer` is 70 KB and `Loading` lives in `run_with`'s frame (docs/IOS_CRASH_STACK.md).
+    pub(super) renderer: Option<Box<Renderer>>,
     /// The boot screen's atlas, until the pack's GUI atlas replaces it.
     pub(super) boot: horizon_client::hud::HudAtlas,
     pub(super) gui: Option<UiResources>,
@@ -176,7 +177,7 @@ impl Loading {
             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
             self.settings.horizon.ray_tracing,
         ) {
-            Ok(r) => self.renderer = Some(r),
+            Ok(r) => self.renderer = Some(Box::new(r)),
             Err(e) => {
                 #[cfg(target_os = "windows")]
                 if let Some(stop) = &boot_paint_stop {
@@ -248,14 +249,14 @@ impl Loading {
             offscreen,
             Some(&bundle.atlas),
             Some(&bundle.panorama),
-            self.renderer.as_ref(),
+            self.renderer.as_deref(),
             self.settings.horizon.effective_api(),
             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
             self.settings.horizon.ray_tracing,
         ) {
             Ok(r) => {
                 horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
-                self.renderer = Some(r);
+                self.renderer = Some(Box::new(r));
                 // The GPU holds the atlas now: keep its copy compressed until the world
                 // renderer reads it at the handoff, as the game does after its first frame.
                 if let Some(gui) = &mut self.gui {
@@ -409,7 +410,7 @@ impl Loading {
                 options.offscreen,
                 &loaded.pack,
                 &gui,
-                previous.as_ref(),
+                previous.as_deref(),
                 loaded.renderer_cpu,
                 self.settings.horizon.effective_api(),
                 self.settings.horizon.translucent_batching,
@@ -530,7 +531,7 @@ impl Loading {
         &mut self,
         mut game: Box<Game<'static>>,
         window: Arc<Window>,
-        renderer: Renderer,
+        renderer: Box<Renderer>,
         handoff_at: Instant,
         renderer_ms: u128,
         game_ms: u128,
@@ -604,7 +605,7 @@ struct Handoff {
     options: Options,
     gui: UiResources,
     window: Arc<Window>,
-    renderer: Renderer,
+    renderer: Box<Renderer>,
     handoff_at: Instant,
     renderer_ms: u128,
 }

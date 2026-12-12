@@ -985,7 +985,7 @@ impl Game<'_> {
         let packets = driver.packet_count();
         if let Some(previous) = self
             .replay
-            .take_replaced_recording(self.export.as_mut(), self.renderer.as_mut())
+            .take_replaced_recording(self.export.as_mut(), self.renderer.as_deref_mut())
         {
             // A replay opened over another: mods hear the old one close before the new one opens.
             // The kept synthetic session isn't made anew, so what the old recording set outside
@@ -1073,7 +1073,7 @@ impl Game<'_> {
     /// The session it played on is left as it is. False when no replay was installed.
     pub(super) fn end_studio_replay(&mut self) -> bool {
         if let Some(export) = &mut self.export {
-            export.interrupt_for_replay_close(self.renderer.as_mut());
+            export.interrupt_for_replay_close(self.renderer.as_deref_mut());
         }
         self.studio_replay_closing();
         if self.replay.driver.take().is_none() {

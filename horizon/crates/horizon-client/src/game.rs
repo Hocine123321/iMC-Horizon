@@ -1193,7 +1193,8 @@ struct Game<'a> {
     window: Option<Arc<Window>>,
     /// What `window_resize` last reported: the physical size and the GUI settings behind the scaled size.
     resize_state: Option<ResizeState>,
-    renderer: Option<Renderer>,
+    // Boxed: a `Renderer` is 70 KB, and this struct is built on an iOS main thread (docs/IOS_CRASH_STACK.md).
+    renderer: Option<Box<Renderer>>,
     /// Avoid an endless rebuild loop if the new device is lost as well.
     last_device_recovery: Option<Instant>,
     /// Whether this run wrote a device-loss marker, and when it may go (`gfx::safe_start`).
@@ -7718,7 +7719,7 @@ impl Game<'_> {
     }
     /// Rebuild GPU-owned state after the backend reports device loss.
     fn recover_device(&mut self) -> Result<()> {
-        if !self.renderer.as_ref().is_some_and(Renderer::device_lost) {
+        if !self.renderer.as_deref().is_some_and(Renderer::device_lost) {
             return Ok(());
         }
         self.abort_export(Some("the graphics device was lost".into()));
@@ -8496,7 +8497,7 @@ impl Game<'_> {
         let rendered = match self.render() {
             // The callback can fire during this frame; rebuild on
             // the next redraw rather than exiting on its error.
-            Err(_) if self.renderer.as_ref().is_some_and(Renderer::device_lost) => false,
+            Err(_) if self.renderer.as_deref().is_some_and(Renderer::device_lost) => false,
             result => result?,
         };
         self.finish_render_frame(elapsed);

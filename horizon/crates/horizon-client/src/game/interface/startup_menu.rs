@@ -1421,11 +1421,6 @@ impl Loading {
             let pack = (self.renderer.as_ref()).and_then(|r| r.native_pack_name());
             if self.settings.running_pack.as_deref() != pack {
                 self.settings.running_pack = pack.map(str::to_owned);
-        // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
-        // Not over a world that was picked and is loading: that has its own loading screen.
-        if cfg!(target_os = "ios") && self.menu.pending.is_none() {
-            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
-        }
             }
             self.menu.options.set_shader_pack_loading(
                 self.renderer
@@ -1478,6 +1473,11 @@ impl Loading {
             && self.menu.win.is_none()
         {
             key_focus::draw_outline(&gui.atlas, batch, focus);
+        }
+        // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
+        // Not over a world that was picked and is loading: that has its own loading screen.
+        if cfg!(target_os = "ios") && self.menu.pending.is_none() {
+            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
         }
         // No ClientHost exists while resources load. Toast candidates are
         // admitted on handoff to Game, before their first animation or sound.

@@ -513,7 +513,7 @@ impl Split<'_> {
             true,
             &guest.pack,
             &guest.gui,
-            host.renderer.as_ref(),
+            host.renderer.as_deref(),
             None,
             host.settings.horizon.effective_api(),
             host.settings.horizon.translucent_batching,

@@ -28,13 +28,13 @@ impl Game<'_> {
         window: Arc<Window>,
         pack: &PackResources,
         gui: &UiResources,
-    ) -> Result<Renderer> {
+    ) -> Result<Box<Renderer>> {
         build_renderer(
             window,
             self.options.offscreen,
             pack,
             gui,
-            self.renderer.as_ref(),
+            self.renderer.as_deref(),
             None,
             self.settings.horizon.effective_api(),
             self.settings.horizon.translucent_batching,
@@ -68,7 +68,7 @@ impl Game<'_> {
         // without them, the renderer is made again once.
         if self
             .renderer
-            .as_mut()
+            .as_deref_mut()
             .is_some_and(Renderer::take_msaa_rebuild)
         {
             if let Err(e) = self.rebuild_renderer() {
@@ -292,20 +292,20 @@ impl Game<'_> {
         horizon_client::ui_theme::reset_atlas();
     }
 
-    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {
+    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Box<Renderer>> {
         self.renderer_for(window, &self.pack, &self.gui)
     }
 
     /// A renderer made again from the resources loaded takes over: what named the old one's
     /// atlas slots is forgotten, the world is meshed again, and the shader pack and the
     /// settings are applied again.
-    pub(super) fn adopt_renderer(&mut self, renderer: Renderer) {
+    pub(super) fn adopt_renderer(&mut self, renderer: Box<Renderer>) {
         self.adopt(renderer, false);
     }
 
     /// `adopt_renderer`; with `world_kept`, a renderer that took the old one's sections and far
     /// tiles (`Renderer::take_world`): they and the meshes on their way stay.
-    fn adopt(&mut self, mut renderer: Renderer, world_kept: bool) {
+    fn adopt(&mut self, mut renderer: Box<Renderer>, world_kept: bool) {
         if !world_kept {
             // A new renderer starts with the vanilla column.
             renderer.clear_sections(self.world.layout());

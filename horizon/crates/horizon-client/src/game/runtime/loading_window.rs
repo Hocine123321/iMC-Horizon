@@ -39,7 +39,7 @@ pub(super) fn build_renderer(
     shader_pack: shader_packs::PickedPack,
     display: horizon_client::gfx::DisplayReading,
     filtering: (i32, i32),
-) -> Result<Renderer> {
+) -> Result<Box<Renderer>> {
     let assets = &pack.render;
     let atlas = &gui.atlas;
     // The new renderer's atlas texture starts from `HudAtlas.pixels`, which
@@ -141,7 +141,7 @@ pub(super) fn build_renderer(
             ],
         )
     });
-    Ok(renderer)
+    Ok(Box::new(renderer))
 }
 
 /// The loading screen's renderer: one atlas (the boot screen's until the

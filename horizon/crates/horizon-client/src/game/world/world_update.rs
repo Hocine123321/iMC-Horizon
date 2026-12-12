@@ -180,7 +180,7 @@ impl Game<'_> {
         // (`shader_pack_inputs` would otherwise mesh them all again for the looks).
         if self
             .renderer
-            .as_mut()
+            .as_deref_mut()
             .is_some_and(Renderer::take_dropped_sections)
         {
             let r = self.renderer.as_ref();
