@@ -9116,7 +9116,7 @@ index b785c9dc..ae657978 100644
  pub use horizon_client_input::keybinds;
  pub use horizon_client_input::keymapping;
 diff --git a/horizon/crates/horizon-client/src/game.rs b/horizon/crates/horizon-client/src/game.rs
-index 1b0811b8..a1ade111 100644
+index 1b0811b8..698727df 100644
 --- a/horizon/crates/horizon-client/src/game.rs
 +++ b/horizon/crates/horizon-client/src/game.rs
 @@ -94,7 +94,7 @@ use loading_window::{
@@ -9156,7 +9156,17 @@ index 1b0811b8..a1ade111 100644
      /// The candidate window's area last given to the window, in pixels.
      ime_area: Option<[i32; 4]>,
      /// When the window lost focus, while it is still without
-@@ -1461,6 +1468,14 @@ struct Game<'a> {
+@@ -1186,7 +1193,8 @@ struct Game<'a> {
+     window: Option<Arc<Window>>,
+     /// What `window_resize` last reported: the physical size and the GUI settings behind the scaled size.
+     resize_state: Option<ResizeState>,
+-    renderer: Option<Renderer>,
++    // Boxed: a `Renderer` is 70 KB, and this struct is built on an iOS main thread (docs/IOS_CRASH_STACK.md).
++    renderer: Option<Box<Renderer>>,
+     /// Avoid an endless rebuild loop if the new device is lost as well.
+     last_device_recovery: Option<Instant>,
+     /// Whether this run wrote a device-loss marker, and when it may go (`gfx::safe_start`).
+@@ -1461,6 +1469,14 @@ struct Game<'a> {
      /// `MinecraftServer.ticksUntilAutosave`: the ticks left before the next
      /// autosave, counted down a tick at a time.
      ticks_until_autosave: i64,
@@ -9171,7 +9181,7 @@ index 1b0811b8..a1ade111 100644
      applied_modifiers: Vec<(String, String)>,
      experience: Experience,
      orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
-@@ -5065,6 +5080,7 @@ impl Game<'_> {
+@@ -5065,6 +5081,7 @@ impl Game<'_> {
          self.frame_graph
              .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
          self.draw_pad_over_hud(batch);
@@ -9179,7 +9189,7 @@ index 1b0811b8..a1ade111 100644
      }
      #[cfg(test)]
      fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
-@@ -5575,6 +5591,7 @@ impl Game<'_> {
+@@ -5575,6 +5592,7 @@ impl Game<'_> {
              Screen::BlockEditor => self.draw_block_editor(batch),
              Screen::DebugOptions => self.draw_debug_options(batch),
              Screen::HudEditor => self.draw_hud_editor(batch),
@@ -9187,7 +9197,25 @@ index 1b0811b8..a1ade111 100644
              Screen::Studio => {
                  self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
                  self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
-@@ -9593,6 +9610,11 @@ impl Game<'_> {
+@@ -7701,7 +7719,7 @@ impl Game<'_> {
+     }
+     /// Rebuild GPU-owned state after the backend reports device loss.
+     fn recover_device(&mut self) -> Result<()> {
+-        if !self.renderer.as_ref().is_some_and(Renderer::device_lost) {
++        if !self.renderer.as_deref().is_some_and(Renderer::device_lost) {
+             return Ok(());
+         }
+         self.abort_export(Some("the graphics device was lost".into()));
+@@ -8479,7 +8497,7 @@ impl Game<'_> {
+         let rendered = match self.render() {
+             // The callback can fire during this frame; rebuild on
+             // the next redraw rather than exiting on its error.
+-            Err(_) if self.renderer.as_ref().is_some_and(Renderer::device_lost) => false,
++            Err(_) if self.renderer.as_deref().is_some_and(Renderer::device_lost) => false,
+             result => result?,
+         };
+         self.finish_render_frame(elapsed);
+@@ -9593,6 +9611,11 @@ impl Game<'_> {
      /// it a handler both can call and a `gamepad::Route` (screenshot and fullscreen do this). A
      /// screen's own raw keys, text and mods' key hooks stay raw on purpose.
      fn handle_window_event_inner(&mut self, event_loop: &dyn EventLoopCtl, mut event: WindowEvent) {
@@ -9199,7 +9227,7 @@ index 1b0811b8..a1ade111 100644
          let pressed = match &event {
              WindowEvent::KeyboardInput { event, .. } => {
                  event.state == ElementState::Pressed && !event.repeat
-@@ -10129,6 +10151,9 @@ impl Game<'_> {
+@@ -10129,6 +10152,9 @@ impl Game<'_> {
                          if self.screen == Screen::HudEditor {
                              self.hud_editor_drag();
                          }
@@ -9209,7 +9237,7 @@ index 1b0811b8..a1ade111 100644
                          if self.screen == Screen::WorldOptions {
                              self.world_options_drag();
                          }
-@@ -10568,6 +10593,12 @@ impl Game<'_> {
+@@ -10568,6 +10594,12 @@ impl Game<'_> {
                          Screen::HudEditor if button == MouseButton::Left => {
                              self.hud_editor_release()
                          }
@@ -9222,7 +9250,7 @@ index 1b0811b8..a1ade111 100644
                          Screen::ConfirmLink if pressed && button == MouseButton::Left => {
                              self.confirm_link_click()
                          }
-@@ -10681,6 +10712,16 @@ impl Game<'_> {
+@@ -10681,6 +10713,16 @@ impl Game<'_> {
                          } else {
                              self.keys.remove(&key);
                          }
@@ -9239,7 +9267,7 @@ index 1b0811b8..a1ade111 100644
                      }
                  }
                  WindowEvent::KeyboardInput { event, .. }
-@@ -11105,11 +11146,16 @@ impl Game<'_> {
+@@ -11105,11 +11147,16 @@ impl Game<'_> {
                      }
                      if let Some(server) = &self.integrated {
                          server.set_paused(self.pause);
@@ -9261,7 +9289,7 @@ index 1b0811b8..a1ade111 100644
                          server.set_legacy_rules(self.settings.extras.pvp.combat.rules);
                      }
                      self.clock.end_frame(self.pause);
-@@ -11169,6 +11215,8 @@ impl Game<'_> {
+@@ -11169,6 +11216,8 @@ impl Game<'_> {
                              self.record_frame_allocs();
                          }
                          self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
@@ -9270,7 +9298,7 @@ index 1b0811b8..a1ade111 100644
                          if self.frames == 0 {
                              // The launcher times Play to this line (launcher/src/perf.rs).
                              log::info!(
-@@ -11281,6 +11329,24 @@ impl<'a> Game<'a> {
+@@ -11281,6 +11330,24 @@ impl<'a> Game<'a> {
          audio: Audio,
          prepared: Option<GameCpuResources>,
      ) -> Result<Self> {
@@ -9295,7 +9323,7 @@ index 1b0811b8..a1ade111 100644
          let phase = match Self::mod_phase_for_construction() {
              mod_api::__private::ModPhase::Packages if cfg!(test) => {
                  mod_api::__private::ModPhase::World
-@@ -11337,7 +11403,7 @@ impl<'a> Game<'a> {
+@@ -11337,7 +11404,7 @@ impl<'a> Game<'a> {
              &gui.atlas.translucent,
          );
          let resource_source = pack.source.clone();
@@ -9304,7 +9332,7 @@ index 1b0811b8..a1ade111 100644
              structure_spawns: horizon_client::mobs::spawn_selection::StructureSpawns::load(
                  &options.resources,
              ),
-@@ -11448,6 +11514,8 @@ impl<'a> Game<'a> {
+@@ -11448,6 +11515,8 @@ impl<'a> Game<'a> {
              unclaimed_modifiers: None,
              focus_after_run: None,
              ime_allowed: false,
@@ -9313,7 +9341,7 @@ index 1b0811b8..a1ade111 100644
              ime_area: None,
              focus_lost: None,
              modifiers: winit::keyboard::ModifiersState::empty(),
-@@ -11612,6 +11680,10 @@ impl<'a> Game<'a> {
+@@ -11612,6 +11681,10 @@ impl<'a> Game<'a> {
              autosaving: false,
              // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
              ticks_until_autosave: 6000,
@@ -9324,7 +9352,7 @@ index 1b0811b8..a1ade111 100644
              applied_modifiers: Vec::new(),
              experience: Experience::default(),
              orbs: Default::default(),
-@@ -11981,7 +12053,7 @@ impl<'a> Game<'a> {
+@@ -11981,7 +12054,7 @@ impl<'a> Game<'a> {
              requested_camera_type: Default::default(),
              fangs: Default::default(),
              player_model: None,
@@ -9333,7 +9361,7 @@ index 1b0811b8..a1ade111 100644
          game.reset_entity_residency();
          Ok(game)
      }
-@@ -12081,7 +12153,12 @@ pub(crate) fn run_with(
+@@ -12081,7 +12154,12 @@ pub(crate) fn run_with(
      horizon_world::datafix::set_resources(
          &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
      );
@@ -9347,7 +9375,7 @@ index 1b0811b8..a1ade111 100644
          // The game build started by hand (the release's zip), not by the
          // launcher: a window says where to get it. Scripts and servers get
          // the error.
-@@ -12207,6 +12284,21 @@ pub(crate) fn run_with(
+@@ -12207,6 +12285,21 @@ pub(crate) fn run_with(
      if !synchronous_startup(&options) {
          return run_loading(options, early_settings, vanilla_root, None, started);
      }
@@ -9369,7 +9397,7 @@ index 1b0811b8..a1ade111 100644
      let mut pack_error = None;
      let selected_root = packs::startup_root(
          &vanilla_root,
-@@ -12263,7 +12355,7 @@ pub(crate) fn run_with(
+@@ -12263,7 +12356,7 @@ pub(crate) fn run_with(
              );
              game.settings.save(&Game::options_path());
          }
@@ -9434,6 +9462,19 @@ index 1feb95bd..6dea49a4 100644
              } else {
                  -1
              };
+diff --git a/horizon/crates/horizon-client/src/game/interface/entity_culling/mod.rs b/horizon/crates/horizon-client/src/game/interface/entity_culling/mod.rs
+index 0089e236..e9804a97 100644
+--- a/horizon/crates/horizon-client/src/game/interface/entity_culling/mod.rs
++++ b/horizon/crates/horizon-client/src/game/interface/entity_culling/mod.rs
+@@ -54,7 +54,7 @@ impl Game<'_> {
+         // The mods' render hooks: whether any listens this frame, and no entity canceled yet.
+         super::native_mob_draw::begin_entity_frame();
+         self.occlusion
+-            .prepare_shadow_casters(self.renderer.as_ref(), self.pack_ids.is_some());
++            .prepare_shadow_casters(self.renderer.as_deref(), self.pack_ids.is_some());
+     }
+ 
+     pub(super) fn cull_entity_vertices(&self, vertices: &mut Vec<Vertex>, start: usize) -> bool {
 diff --git a/horizon/crates/horizon-client/src/game/interface/ime.rs b/horizon/crates/horizon-client/src/game/interface/ime.rs
 index 19e500db..26c711b7 100644
 --- a/horizon/crates/horizon-client/src/game/interface/ime.rs
@@ -9841,6 +9882,19 @@ index d99a383c..f773b51c 100644
                  | Screen::Inventory
                  | Screen::Creative
                  | Screen::Stats
+diff --git a/horizon/crates/horizon-client/src/game/interface/particle_culling.rs b/horizon/crates/horizon-client/src/game/interface/particle_culling.rs
+index 13e0eba2..2c6b828d 100644
+--- a/horizon/crates/horizon-client/src/game/interface/particle_culling.rs
++++ b/horizon/crates/horizon-client/src/game/interface/particle_culling.rs
+@@ -12,7 +12,7 @@ macro_rules! section_scene {
+         horizon_client_gameplay::section_scene::SectionScene {
+             world: &$game.world,
+             facts: $game.res.facts(),
+-            renderer: $game.renderer.as_ref(),
++            renderer: $game.renderer.as_deref(),
+             streaming: &$game.streaming,
+             pending_uploads: &$game.pending_uploads,
+         }
 diff --git a/horizon/crates/horizon-client/src/game/interface/play_keys.rs b/horizon/crates/horizon-client/src/game/interface/play_keys.rs
 index e7fe9018..777605c5 100644
 --- a/horizon/crates/horizon-client/src/game/interface/play_keys.rs
@@ -9853,10 +9907,57 @@ index e7fe9018..777605c5 100644
              },
              // `checkHotbarKeyPressed`: the keys the controls bind to the off
              // hand and the hotbar slots, so a rebound key swaps instead of
+diff --git a/horizon/crates/horizon-client/src/game/interface/profile_capture.rs b/horizon/crates/horizon-client/src/game/interface/profile_capture.rs
+index 40325f7b..7d6d4c22 100644
+--- a/horizon/crates/horizon-client/src/game/interface/profile_capture.rs
++++ b/horizon/crates/horizon-client/src/game/interface/profile_capture.rs
+@@ -690,7 +690,7 @@ impl Game<'_> {
+ 
+     /// The pass timings the running capture asked for, as the renderer shows them now.
+     fn gpu_readout(&self) -> Option<horizon_client::gfx::pack_timing::GpuReadout> {
+-        gpu_readout(self.profile.gpu, self.renderer.as_ref())
++        gpu_readout(self.profile.gpu, self.renderer.as_deref())
+     }
+ 
+     /// `/profiler start|stop|status|mark`: the requests of `horizon-ctl profile`, answered in chat.
+@@ -996,7 +996,7 @@ impl Game<'_> {
+             .as_ref()
+             .and_then(|r| r.session.counters.lock().unwrap().clone());
+         self.profile.perf.set_connection(connection);
+-        let (wanted, renderer) = (self.profile.gpu, self.renderer.as_ref());
++        let (wanted, renderer) = (self.profile.gpu, self.renderer.as_deref());
+         let entities = self.perf_entity_count() as u32;
+         self.profile.perf.frame_with_gpu(
+             t,
 diff --git a/horizon/crates/horizon-client/src/game/interface/render_settings.rs b/horizon/crates/horizon-client/src/game/interface/render_settings.rs
-index c0bbc278..a3615260 100644
+index c0bbc278..91d87cd6 100644
 --- a/horizon/crates/horizon-client/src/game/interface/render_settings.rs
 +++ b/horizon/crates/horizon-client/src/game/interface/render_settings.rs
+@@ -28,13 +28,13 @@ impl Game<'_> {
+         window: Arc<Window>,
+         pack: &PackResources,
+         gui: &UiResources,
+-    ) -> Result<Renderer> {
++    ) -> Result<Box<Renderer>> {
+         build_renderer(
+             window,
+             self.options.offscreen,
+             pack,
+             gui,
+-            self.renderer.as_ref(),
++            self.renderer.as_deref(),
+             None,
+             self.settings.horizon.effective_api(),
+             self.settings.horizon.translucent_batching,
+@@ -68,7 +68,7 @@ impl Game<'_> {
+         // without them, the renderer is made again once.
+         if self
+             .renderer
+-            .as_mut()
++            .as_deref_mut()
+             .is_some_and(Renderer::take_msaa_rebuild)
+         {
+             if let Err(e) = self.rebuild_renderer() {
 @@ -218,9 +218,13 @@ impl Game<'_> {
      pub(super) fn far_terrain_choice(&self) -> (u32, bool) {
          let g = &self.settings.horizon;
@@ -9883,6 +9984,30 @@ index c0bbc278..a3615260 100644
          server_distance.map_or(distance, |server| {
              distance.min(server.saturating_add(1)).max(2)
          })
+@@ -287,20 +292,20 @@ impl Game<'_> {
+         horizon_client::ui_theme::reset_atlas();
+     }
+ 
+-    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {
++    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Box<Renderer>> {
+         self.renderer_for(window, &self.pack, &self.gui)
+     }
+ 
+     /// A renderer made again from the resources loaded takes over: what named the old one's
+     /// atlas slots is forgotten, the world is meshed again, and the shader pack and the
+     /// settings are applied again.
+-    pub(super) fn adopt_renderer(&mut self, renderer: Renderer) {
++    pub(super) fn adopt_renderer(&mut self, renderer: Box<Renderer>) {
+         self.adopt(renderer, false);
+     }
+ 
+     /// `adopt_renderer`; with `world_kept`, a renderer that took the old one's sections and far
+     /// tiles (`Renderer::take_world`): they and the meshes on their way stay.
+-    fn adopt(&mut self, mut renderer: Renderer, world_kept: bool) {
++    fn adopt(&mut self, mut renderer: Box<Renderer>, world_kept: bool) {
+         if !world_kept {
+             // A new renderer starts with the vanilla column.
+             renderer.clear_sections(self.world.layout());
 diff --git a/horizon/crates/horizon-client/src/game/interface/screens.rs b/horizon/crates/horizon-client/src/game/interface/screens.rs
 index 8c12b2f5..2d9472f8 100644
 --- a/horizon/crates/horizon-client/src/game/interface/screens.rs
@@ -9906,7 +10031,7 @@ index 8c12b2f5..2d9472f8 100644
              // WinScreen.extractBackground: the poem fills the screen with the End portal, the
              // credits alone blur. Game::menu_blur knows which one rolls.
 diff --git a/horizon/crates/horizon-client/src/game/interface/startup_menu.rs b/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
-index d88543aa..ec4df9fc 100644
+index d88543aa..893ff433 100644
 --- a/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
 +++ b/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
 @@ -420,6 +420,14 @@ pub(super) fn spawn_loader(
@@ -9955,18 +10080,18 @@ index d88543aa..ec4df9fc 100644
              Action::Quit => event_loop.exit(),
              Action::Options => self.open_menu_options(Page::Main),
              Action::Accessibility => self.open_menu_options(Page::Accessibility),
-@@ -1405,6 +1421,11 @@ impl Loading {
-             let pack = (self.renderer.as_ref()).and_then(|r| r.native_pack_name());
-             if self.settings.running_pack.as_deref() != pack {
-                 self.settings.running_pack = pack.map(str::to_owned);
+@@ -1458,6 +1474,11 @@ impl Loading {
+         {
+             key_focus::draw_outline(&gui.atlas, batch, focus);
+         }
 +        // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
 +        // Not over a world that was picked and is loading: that has its own loading screen.
 +        if cfg!(target_os = "ios") && self.menu.pending.is_none() {
 +            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
 +        }
-             }
-             self.menu.options.set_shader_pack_loading(
-                 self.renderer
+         // No ClientHost exists while resources load. Toast candidates are
+         // admitted on handoff to Game, before their first animation or sound.
+     }
 diff --git a/horizon/crates/horizon-client/src/game/interface/touch.rs b/horizon/crates/horizon-client/src/game/interface/touch.rs
 new file mode 100644
 index 00000000..ecac34a4
@@ -12399,6 +12524,26 @@ index 33b03ad7..cb26db91 100644
              Screen::Studio => "studio",
              Screen::EmoteWheel => "emote-wheel",
          }
+diff --git a/horizon/crates/horizon-client/src/game/runtime/export.rs b/horizon/crates/horizon-client/src/game/runtime/export.rs
+index 27e53c43..44acbc60 100644
+--- a/horizon/crates/horizon-client/src/game/runtime/export.rs
++++ b/horizon/crates/horizon-client/src/game/runtime/export.rs
+@@ -869,13 +869,13 @@ impl Game<'_> {
+ 
+     pub(super) fn begin_export_drain(&mut self, state: &'static str) {
+         if let Some(session) = &mut self.export {
+-            session.begin_drain(state, self.renderer.as_mut());
++            session.begin_drain(state, self.renderer.as_deref_mut());
+         }
+     }
+ 
+     pub(super) fn interrupt_export_for_world_exit(&mut self, reason: &'static str) {
+         if let Some(session) = &mut self.export {
+-            session.interrupt_for_world_exit(reason, self.renderer.as_mut());
++            session.interrupt_for_world_exit(reason, self.renderer.as_deref_mut());
+         }
+     }
+ 
 diff --git a/horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs b/horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs
 new file mode 100644
 index 00000000..fbfd633d
@@ -12586,10 +12731,20 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..0fb9bee6 100644
+index 81e2d62a..cd836af1 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-@@ -115,9 +115,14 @@ impl Loading {
+@@ -54,7 +54,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
+ /// The loading screen's state while the worker loads the resources.
+ pub(super) struct Loading {
+     pub(super) window: Option<Arc<Window>>,
+-    pub(super) renderer: Option<Renderer>,
++    // Boxed: a `Renderer` is 70 KB and `Loading` lives in `run_with`'s frame (docs/IOS_CRASH_STACK.md).
++    pub(super) renderer: Option<Box<Renderer>>,
+     /// The boot screen's atlas, until the pack's GUI atlas replaces it.
+     pub(super) boot: horizon_client::hud::HudAtlas,
+     pub(super) gui: Option<UiResources>,
+@@ -115,9 +116,14 @@ impl Loading {
          );
          // `--offscreen` renders into a texture: its window would only show white.
          let window_step = startup::step("window.create");
@@ -12605,7 +12760,16 @@ index 81e2d62a..0fb9bee6 100644
                  .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                  .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
          ) {
-@@ -209,11 +214,15 @@ impl Loading {
+@@ -171,7 +177,7 @@ impl Loading {
+             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
+             self.settings.horizon.ray_tracing,
+         ) {
+-            Ok(r) => self.renderer = Some(r),
++            Ok(r) => self.renderer = Some(Box::new(r)),
+             Err(e) => {
+                 #[cfg(target_os = "windows")]
+                 if let Some(stop) = &boot_paint_stop {
+@@ -209,11 +215,15 @@ impl Loading {
      }
      /// The menu bundle arrived: rebuild the loading screen with the real atlas
      /// and title panorama.
@@ -12621,7 +12785,7 @@ index 81e2d62a..0fb9bee6 100644
          let additional = self
              .options
              .as_ref()
-@@ -232,6 +241,7 @@ impl Loading {
+@@ -232,19 +242,21 @@ impl Loading {
              renderer.release_surface();
          }
          let bundle = self.gui.as_ref().expect("the menu bundle was just set");
@@ -12629,15 +12793,23 @@ index 81e2d62a..0fb9bee6 100644
          let _step = startup::step("renderer.title_artwork");
          match loading_renderer(
              window,
-@@ -244,6 +254,7 @@ impl Loading {
+             offscreen,
+             Some(&bundle.atlas),
+             Some(&bundle.panorama),
+-            self.renderer.as_ref(),
++            self.renderer.as_deref(),
+             self.settings.horizon.effective_api(),
+             shader_packs::picked_pack_shape(&self.settings).ray_tracing,
              self.settings.horizon.ray_tracing,
          ) {
              Ok(r) => {
+-                self.renderer = Some(r);
 +                horizon_client::gfx::breadcrumb("set_ui: title renderer ready");
-                 self.renderer = Some(r);
++                self.renderer = Some(Box::new(r));
                  // The GPU holds the atlas now: keep its copy compressed until the world
                  // renderer reads it at the handoff, as the game does after its first frame.
-@@ -268,12 +279,32 @@ impl Loading {
+                 if let Some(gui) = &mut self.gui {
+@@ -268,12 +280,32 @@ impl Loading {
              event_loop.exit();
              return;
          }
@@ -12670,7 +12842,7 @@ index 81e2d62a..0fb9bee6 100644
          if self.title_drawn
              && self
                  .options
-@@ -299,6 +330,10 @@ impl Loading {
+@@ -299,6 +331,10 @@ impl Loading {
          event_loop.set_control_flow(ControlFlow::Poll);
      }
      pub(super) fn draw(&mut self) {
@@ -12681,7 +12853,7 @@ index 81e2d62a..0fb9bee6 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +367,24 @@ impl Loading {
+@@ -332,12 +368,24 @@ impl Loading {
              );
          }
      }
@@ -12707,7 +12879,7 @@ index 81e2d62a..0fb9bee6 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,6 +402,7 @@ impl Loading {
+@@ -355,13 +403,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -12715,7 +12887,15 @@ index 81e2d62a..0fb9bee6 100644
          let renderer = startup::time("renderer.world", || {
              build_renderer(
                  window.clone(),
-@@ -382,7 +430,40 @@ impl Loading {
+                 options.offscreen,
+                 &loaded.pack,
+                 &gui,
+-                previous.as_ref(),
++                previous.as_deref(),
+                 loaded.renderer_cpu,
+                 self.settings.horizon.effective_api(),
+                 self.settings.horizon.translucent_batching,
+@@ -382,7 +431,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -12756,7 +12936,7 @@ index 81e2d62a..0fb9bee6 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +480,20 @@ impl Loading {
+@@ -399,10 +481,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -12779,7 +12959,7 @@ index 81e2d62a..0fb9bee6 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +507,34 @@ impl Loading {
+@@ -416,12 +508,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -12809,7 +12989,7 @@ index 81e2d62a..0fb9bee6 100644
 +        &mut self,
 +        mut game: Box<Game<'static>>,
 +        window: Arc<Window>,
-+        renderer: Renderer,
++        renderer: Box<Renderer>,
 +        handoff_at: Instant,
 +        renderer_ms: u128,
 +        game_ms: u128,
@@ -12817,7 +12997,7 @@ index 81e2d62a..0fb9bee6 100644
          game.renderer = Some(renderer);
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
          game.window = Some(window);
-@@ -446,27 +559,154 @@ impl Loading {
+@@ -446,27 +560,154 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -12867,7 +13047,7 @@ index 81e2d62a..0fb9bee6 100644
 +    options: Options,
 +    gui: UiResources,
 +    window: Arc<Window>,
-+    renderer: Renderer,
++    renderer: Box<Renderer>,
 +    handoff_at: Instant,
 +    renderer_ms: u128,
 +}
@@ -12973,7 +13153,7 @@ index 81e2d62a..0fb9bee6 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -480,11 +720,31 @@ impl ApplicationHandler for App {
+@@ -480,11 +721,31 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -13006,7 +13186,7 @@ index 81e2d62a..0fb9bee6 100644
              }
              App::Loading(loading) => {
                  loading.about_to_wait(event_loop);
-@@ -492,22 +752,28 @@ impl ApplicationHandler for App {
+@@ -492,22 +753,28 @@ impl ApplicationHandler for App {
                      event_loop.exit();
                      return;
                  }
@@ -13067,10 +13247,26 @@ index 13c9c7f2..ae5f27d0 100644
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_window.rs b/horizon/crates/horizon-client/src/game/runtime/loading_window.rs
-index 026f15a1..10df11d5 100644
+index 026f15a1..e38d5aa1 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_window.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/loading_window.rs
-@@ -147,6 +147,8 @@ pub(super) fn build_renderer(
+@@ -39,7 +39,7 @@ pub(super) fn build_renderer(
+     shader_pack: shader_packs::PickedPack,
+     display: horizon_client::gfx::DisplayReading,
+     filtering: (i32, i32),
+-) -> Result<Renderer> {
++) -> Result<Box<Renderer>> {
+     let assets = &pack.render;
+     let atlas = &gui.atlas;
+     // The new renderer's atlas texture starts from `HudAtlas.pixels`, which
+@@ -141,12 +141,14 @@ pub(super) fn build_renderer(
+             ],
+         )
+     });
+-    Ok(renderer)
++    Ok(Box::new(renderer))
+ }
+ 
  /// The loading screen's renderer: one atlas (the boot screen's until the
  /// pack's GUI atlas is ready) over one opaque white block-sprite layer, an
  /// empty border texture and the title panorama once the menu bundle is ready.
@@ -13120,6 +13316,28 @@ index dfb8aa90..6afb5b7d 100644
          let made = event_loop
              .create_window(attributes)
              .map_err(Into::into)
+diff --git a/horizon/crates/horizon-client/src/game/runtime/replay.rs b/horizon/crates/horizon-client/src/game/runtime/replay.rs
+index d1ea93d2..54d0a9a0 100644
+--- a/horizon/crates/horizon-client/src/game/runtime/replay.rs
++++ b/horizon/crates/horizon-client/src/game/runtime/replay.rs
+@@ -985,7 +985,7 @@ impl Game<'_> {
+         let packets = driver.packet_count();
+         if let Some(previous) = self
+             .replay
+-            .take_replaced_recording(self.export.as_mut(), self.renderer.as_mut())
++            .take_replaced_recording(self.export.as_mut(), self.renderer.as_deref_mut())
+         {
+             // A replay opened over another: mods hear the old one close before the new one opens.
+             // The kept synthetic session isn't made anew, so what the old recording set outside
+@@ -1073,7 +1073,7 @@ impl Game<'_> {
+     /// The session it played on is left as it is. False when no replay was installed.
+     pub(super) fn end_studio_replay(&mut self) -> bool {
+         if let Some(export) = &mut self.export {
+-            export.interrupt_for_replay_close(self.renderer.as_mut());
++            export.interrupt_for_replay_close(self.renderer.as_deref_mut());
+         }
+         self.studio_replay_closing();
+         if self.replay.driver.take().is_none() {
 diff --git a/horizon/crates/horizon-client/src/game/runtime/resource_loader.rs b/horizon/crates/horizon-client/src/game/runtime/resource_loader.rs
 index a8d8c5aa..c3f82e3a 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/resource_loader.rs
@@ -13208,7 +13426,7 @@ index cd8920f9..ca5a213d 100644
          if self.surfaces.is_empty() {
              return self.host.window_event(event_loop, id, event);
 diff --git a/horizon/crates/horizon-client/src/game/runtime/split/players.rs b/horizon/crates/horizon-client/src/game/runtime/split/players.rs
-index 9d02e1dd..e8ae1f68 100644
+index 9d02e1dd..b4bf2c01 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/split/players.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/split/players.rs
 @@ -73,12 +73,14 @@ fn turned_away(game: &Game<'_>) -> Option<String> {
@@ -13230,6 +13448,15 @@ index 9d02e1dd..e8ae1f68 100644
          Ok(None) => Err("the player's game did not start".into()),
          Err(e) => Err(e),
      }
+@@ -511,7 +513,7 @@ impl Split<'_> {
+             true,
+             &guest.pack,
+             &guest.gui,
+-            host.renderer.as_ref(),
++            host.renderer.as_deref(),
+             None,
+             host.settings.horizon.effective_api(),
+             host.settings.horizon.translucent_batching,
 diff --git a/horizon/crates/horizon-client/src/game/runtime/window_handler.rs b/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
 index 81404e45..aceddc19 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/window_handler.rs
@@ -13293,6 +13520,19 @@ index 81404e45..aceddc19 100644
              let layout_key =
                  horizon_client::keybinds::layout_key_name(event.physical_key, &event.logical_key);
              let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);
+diff --git a/horizon/crates/horizon-client/src/game/world/packs/mod.rs b/horizon/crates/horizon-client/src/game/world/packs/mod.rs
+index 12ae49da..319d9c57 100644
+--- a/horizon/crates/horizon-client/src/game/world/packs/mod.rs
++++ b/horizon/crates/horizon-client/src/game/world/packs/mod.rs
+@@ -485,7 +485,7 @@ impl Game<'_> {
+                     self.options.offscreen,
+                     &pack,
+                     &gui,
+-                    self.renderer.as_ref(),
++                    self.renderer.as_deref(),
+                     Some(textures),
+                     self.settings.horizon.effective_api(),
+                     self.settings.horizon.translucent_batching,
 diff --git a/horizon/crates/horizon-client/src/game/world/world_session.rs b/horizon/crates/horizon-client/src/game/world/world_session.rs
 index bdfd3e19..fda6da84 100644
 --- a/horizon/crates/horizon-client/src/game/world/world_session.rs
@@ -13306,6 +13546,19 @@ index bdfd3e19..fda6da84 100644
              // A splitscreen player's title never ends the process (P1's does).
              Action::Quit if self.options.split_guest => {}
              Action::Quit => {
+diff --git a/horizon/crates/horizon-client/src/game/world/world_update.rs b/horizon/crates/horizon-client/src/game/world/world_update.rs
+index 54f61445..61876119 100644
+--- a/horizon/crates/horizon-client/src/game/world/world_update.rs
++++ b/horizon/crates/horizon-client/src/game/world/world_update.rs
+@@ -180,7 +180,7 @@ impl Game<'_> {
+         // (`shader_pack_inputs` would otherwise mesh them all again for the looks).
+         if self
+             .renderer
+-            .as_mut()
++            .as_deref_mut()
+             .is_some_and(Renderer::take_dropped_sections)
+         {
+             let r = self.renderer.as_ref();
 diff --git a/horizon/crates/horizon-dualsense/src/xbox/device.rs b/horizon/crates/horizon-dualsense/src/xbox/device.rs
 index d3ae6209..f0cac864 100644
 --- a/horizon/crates/horizon-dualsense/src/xbox/device.rs
