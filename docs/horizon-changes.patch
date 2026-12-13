@@ -1996,10 +1996,10 @@ index 00000000..341ec59a
 +}
 diff --git a/horizon/crates/horizon-client-input/src/ios_hold.rs b/horizon/crates/horizon-client-input/src/ios_hold.rs
 new file mode 100644
-index 00000000..635bb308
+index 00000000..e045385b
 --- /dev/null
 +++ b/horizon/crates/horizon-client-input/src/ios_hold.rs
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,374 @@
 +//! The iOS app's "hold": the engine starts with the app, but waits for Play before it loads.
 +//!
 +//! Today Play on iOS relaunches the app (the launcher is one run, the game another). The in-process
@@ -2074,6 +2074,25 @@ index 00000000..635bb308
 +        *state = State::Cancelled;
 +        CHANGED.notify_all();
 +    }
++}
++
++static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
++
++/// Records why the game could not start (the first reason only) and returns whether it was the first. The loading
++/// screen then stays up and shows it: on iOS nothing ends the app when the event loop is asked to exit, so a failed
++/// start used to leave the last frame frozen on the screen with no word of why.
++pub fn note_failure(reason: String) -> bool {
++    let mut slot = FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
++    if slot.is_some() {
++        return false;
++    }
++    *slot = Some(reason);
++    true
++}
++
++/// The reason [`note_failure`] recorded, if the start failed.
++pub fn failure() -> Option<String> {
++    FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 +}
 +
 +static LOOP_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -10044,7 +10063,7 @@ index 8c12b2f5..2d9472f8 100644
              // WinScreen.extractBackground: the poem fills the screen with the End portal, the
              // credits alone blur. Game::menu_blur knows which one rolls.
 diff --git a/horizon/crates/horizon-client/src/game/interface/startup_menu.rs b/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
-index d88543aa..5401cbd1 100644
+index d88543aa..cfce03b8 100644
 --- a/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
 +++ b/horizon/crates/horizon-client/src/game/interface/startup_menu.rs
 @@ -400,6 +400,44 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
@@ -10154,14 +10173,18 @@ index d88543aa..5401cbd1 100644
              Action::Quit => event_loop.exit(),
              Action::Options => self.open_menu_options(Page::Main),
              Action::Accessibility => self.open_menu_options(Page::Accessibility),
-@@ -1458,6 +1524,11 @@ impl Loading {
+@@ -1458,6 +1524,15 @@ impl Loading {
          {
              key_focus::draw_outline(&gui.atlas, batch, focus);
          }
 +        // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
 +        // Not over a world that was picked and is loading: that has its own loading screen.
 +        if cfg!(target_os = "ios") && self.menu.pending.is_none() {
-+            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
++            if let Some(reason) = horizon_client_input::ios_hold::failure() {
++                super::ios_loading_veil::draw_failure(batch, &gui.atlas, &reason);
++            } else {
++                super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
++            }
 +        }
          // No ClientHost exists while resources load. Toast candidates are
          // admitted on handoff to Game, before their first animation or sound.
@@ -12620,10 +12643,10 @@ index 27e53c43..44acbc60 100644
  
 diff --git a/horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs b/horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs
 new file mode 100644
-index 00000000..fbfd633d
+index 00000000..1e3e0c5a
 --- /dev/null
 +++ b/horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,125 @@
 +//! iMC (iOS): the title menu while the game files are still loading.
 +//!
 +//! The startup menu is drawn as soon as its artwork arrives, but a finger does nothing on it until the game
@@ -12682,6 +12705,46 @@ index 00000000..fbfd633d
 +    let x = centre.0 - RING_RADIUS - DOT_SIDE - 6.0 - width;
 +    let y = centre.1 - 4.0;
 +    batch.text(atlas, &shown, x, y, 0xFFFF_FFFF, true);
++}
++
++/// Splits `text` into lines no wider than `max` GUI pixels (a word wider than that keeps a line of its own).
++fn wrap(atlas: &HudAtlas, text: &str, max: f32) -> Vec<String> {
++    let mut lines: Vec<String> = Vec::new();
++    let mut line = String::new();
++    for word in text.split_whitespace() {
++        let next = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
++        if !line.is_empty() && HudBatch::text_width(atlas, &next) > max {
++            lines.push(std::mem::take(&mut line));
++            line = word.to_owned();
++        } else {
++            line = next;
++        }
++    }
++    if !line.is_empty() {
++        lines.push(line);
++    }
++    lines
++}
++
++/// The screen when the game could not start: the reason, and what to do. Replaces the veil (a load that failed is
++/// not loading, and the ring must not keep turning over it).
++pub(super) fn draw_failure(batch: &mut HudBatch, atlas: &HudAtlas, reason: &str) {
++    let (w, h) = (batch.width, batch.height);
++    batch.fill(atlas, 0.0, 0.0, w, h, 0xE000_0000);
++    let max = (w - 2.0 * MARGIN * 2.0).max(40.0);
++    let mut y = (h * 0.18).max(MARGIN);
++    batch.text(atlas, "The game could not start", MARGIN * 2.0, y, 0xFFFF_5555, true);
++    y += 16.0;
++    for line in wrap(atlas, reason, max).into_iter().take(10) {
++        batch.text(atlas, &line, MARGIN * 2.0, y, 0xFFFF_FFFF, true);
++        y += 11.0;
++    }
++    y += 8.0;
++    let advice = "Close the app and open it again. Settings > Diagnostics > Share the last run has the details.";
++    for line in wrap(atlas, advice, max) {
++        batch.text(atlas, &line, MARGIN * 2.0, y, 0xFFAA_AAAA, true);
++        y += 11.0;
++    }
 +}
 +
 +#[cfg(test)]
@@ -12805,10 +12868,33 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..16f3c5ea 100644
+index 81e2d62a..82ea581d 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-@@ -54,7 +54,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
+@@ -22,6 +22,22 @@ pub(super) fn leave_fullscreen_after(
+     }
+ }
+ 
++/// iMC (iOS): a start that failed stays on the screen with its reason (the loop is not asked to exit: nothing ends the
++/// app on iOS, so exiting used to leave the last frame frozen and the reason unsaid). Logs and records it once.
++#[cfg(target_os = "ios")]
++fn ios_hold_failure(reason: String, window: Option<&Arc<Window>>, event_loop: &ActiveEventLoop) {
++    if horizon_client_input::ios_hold::note_failure(reason.clone()) {
++        log::error!("Horizon: the game could not start: {reason}");
++    }
++    // A slow redraw is enough for a still message; the loop must not spin on it.
++    event_loop.set_control_flow(ControlFlow::WaitUntil(
++        Instant::now() + std::time::Duration::from_millis(500),
++    ));
++    if let Some(w) = window {
++        w.request_redraw();
++    }
++}
++
+ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
+     if game.options.headless {
+         // No display to open winit's loop on: the game's own loop.
+@@ -54,7 +70,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
  /// The loading screen's state while the worker loads the resources.
  pub(super) struct Loading {
      pub(super) window: Option<Arc<Window>>,
@@ -12818,7 +12904,7 @@ index 81e2d62a..16f3c5ea 100644
      /// The boot screen's atlas, until the pack's GUI atlas replaces it.
      pub(super) boot: horizon_client::hud::HudAtlas,
      pub(super) gui: Option<UiResources>,
-@@ -115,9 +116,14 @@ impl Loading {
+@@ -115,9 +132,14 @@ impl Loading {
          );
          // `--offscreen` renders into a texture: its window would only show white.
          let window_step = startup::step("window.create");
@@ -12834,7 +12920,7 @@ index 81e2d62a..16f3c5ea 100644
                  .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                  .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
          ) {
-@@ -171,7 +177,7 @@ impl Loading {
+@@ -171,13 +193,14 @@ impl Loading {
              shader_packs::picked_pack_shape(&self.settings).ray_tracing,
              self.settings.horizon.ray_tracing,
          ) {
@@ -12843,7 +12929,14 @@ index 81e2d62a..16f3c5ea 100644
              Err(e) => {
                  #[cfg(target_os = "windows")]
                  if let Some(stop) = &boot_paint_stop {
-@@ -209,11 +215,15 @@ impl Loading {
+                     stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                 }
+                 self.error = Some(e);
++                #[cfg(not(target_os = "ios"))]
+                 event_loop.exit();
+                 return;
+             }
+@@ -209,11 +232,15 @@ impl Loading {
      }
      /// The menu bundle arrived: rebuild the loading screen with the real atlas
      /// and title panorama.
@@ -12859,7 +12952,7 @@ index 81e2d62a..16f3c5ea 100644
          let additional = self
              .options
              .as_ref()
-@@ -232,19 +242,21 @@ impl Loading {
+@@ -232,19 +259,21 @@ impl Loading {
              renderer.release_surface();
          }
          let bundle = self.gui.as_ref().expect("the menu bundle was just set");
@@ -12883,7 +12976,7 @@ index 81e2d62a..16f3c5ea 100644
                  // The GPU holds the atlas now: keep its copy compressed until the world
                  // renderer reads it at the handoff, as the game does after its first frame.
                  if let Some(gui) = &mut self.gui {
-@@ -257,6 +269,9 @@ impl Loading {
+@@ -257,23 +286,79 @@ impl Loading {
          self.ui_at = Some(Instant::now());
      }
      pub(super) fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -12892,8 +12985,24 @@ index 81e2d62a..16f3c5ea 100644
 +        horizon_client_input::ios_hold::note_loop_turn();
          // The loop may run once more after exit(): keep the first error, the
          // one that ended loading.
-         if self.error.is_some() {
-@@ -268,12 +283,54 @@ impl Loading {
+-        if self.error.is_some() {
+-            event_loop.exit();
+-            return;
++        if let Some(error) = &self.error {
++            #[cfg(target_os = "ios")]
++            {
++                ios_hold_failure(error.to_string(), self.window.as_ref(), event_loop);
++                return;
++            }
++            #[cfg(not(target_os = "ios"))]
++            {
++                let _ = error;
++                event_loop.exit();
++                return;
++            }
+         }
+         if horizon_threads::stop_requests() > 0 {
+             // No world is open yet: nothing to save.
              event_loop.exit();
              return;
          }
@@ -12931,6 +13040,8 @@ index 81e2d62a..16f3c5ea 100644
 +        }
          if let Err(error) = self.poll_menu_resources() {
              self.error = Some(error);
++            // iOS: the next turn shows the reason (the top of this function); exiting would freeze the frame.
++            #[cfg(not(target_os = "ios"))]
              event_loop.exit();
              return;
          }
@@ -12948,7 +13059,7 @@ index 81e2d62a..16f3c5ea 100644
          if self.title_drawn
              && self
                  .options
-@@ -299,6 +356,10 @@ impl Loading {
+@@ -299,6 +384,10 @@ impl Loading {
          event_loop.set_control_flow(ControlFlow::Poll);
      }
      pub(super) fn draw(&mut self) {
@@ -12959,7 +13070,7 @@ index 81e2d62a..16f3c5ea 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +393,24 @@ impl Loading {
+@@ -332,12 +421,24 @@ impl Loading {
              );
          }
      }
@@ -12985,7 +13096,7 @@ index 81e2d62a..16f3c5ea 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,13 +428,14 @@ impl Loading {
+@@ -355,13 +456,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -13001,7 +13112,7 @@ index 81e2d62a..16f3c5ea 100644
                  loaded.renderer_cpu,
                  self.settings.horizon.effective_api(),
                  self.settings.horizon.translucent_batching,
-@@ -382,7 +456,40 @@ impl Loading {
+@@ -382,7 +484,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -13042,7 +13153,7 @@ index 81e2d62a..16f3c5ea 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +506,20 @@ impl Loading {
+@@ -399,10 +534,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -13065,7 +13176,7 @@ index 81e2d62a..16f3c5ea 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +533,34 @@ impl Loading {
+@@ -416,12 +561,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -13103,7 +13214,7 @@ index 81e2d62a..16f3c5ea 100644
          game.renderer = Some(renderer);
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
          game.window = Some(window);
-@@ -446,27 +585,154 @@ impl Loading {
+@@ -446,27 +613,154 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -13181,7 +13292,7 @@ index 81e2d62a..16f3c5ea 100644
 +}
 +thread_local! {
 +    static RELAUNCH: RefCell<Option<Relaunch>> = const { RefCell::new(None) };
-+}
+ }
 +/// Called once by the first start when the hold is armed.
 +pub(super) fn keep_relaunch(relaunch: Relaunch) {
 +    RELAUNCH.with(|slot| *slot.borrow_mut() = Some(relaunch));
@@ -13231,7 +13342,7 @@ index 81e2d62a..16f3c5ea 100644
 +            event_loop.exit();
 +        }
 +    }
- }
++}
 +
  impl ApplicationHandler for App {
      fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -13259,7 +13370,7 @@ index 81e2d62a..16f3c5ea 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -480,11 +746,31 @@ impl ApplicationHandler for App {
+@@ -480,41 +774,76 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -13292,8 +13403,12 @@ index 81e2d62a..16f3c5ea 100644
              }
              App::Loading(loading) => {
                  loading.about_to_wait(event_loop);
-@@ -492,22 +778,28 @@ impl ApplicationHandler for App {
-                     event_loop.exit();
+                 if loading.error.is_some() {
+-                    event_loop.exit();
++                    // iOS: `about_to_wait` above keeps the reason on screen; the loop is not asked to exit.
++                    if !cfg!(target_os = "ios") {
++                        event_loop.exit();
++                    }
                      return;
                  }
 -                match if loading.menu.reload_packs || !loading.ready_for_handoff() {
@@ -13332,6 +13447,19 @@ index 81e2d62a..16f3c5ea 100644
              Step::Waiting => {}
              Step::Ready(game) => *self = App::Ready(game),
              Step::Done => event_loop.exit(),
+             Step::Failed(e) => {
+                 if let App::Loading(loading) = self {
+                     loading.error = Some(e);
++                    // iOS: show the reason now, and keep showing it (`Loading::about_to_wait`).
++                    #[cfg(target_os = "ios")]
++                    if let Some(error) = &loading.error {
++                        ios_hold_failure(error.to_string(), loading.window.as_ref(), event_loop);
++                    }
+                 }
++                #[cfg(not(target_os = "ios"))]
+                 event_loop.exit();
+             }
+         }
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
 index 13c9c7f2..ae5f27d0 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs
@@ -13444,6 +13572,23 @@ index d1ea93d2..54d0a9a0 100644
          }
          self.studio_replay_closing();
          if self.replay.driver.take().is_none() {
+diff --git a/horizon/crates/horizon-client/src/game/runtime/resource_load.rs b/horizon/crates/horizon-client/src/game/runtime/resource_load.rs
+index 1b0e7592..7c9b27a1 100644
+--- a/horizon/crates/horizon-client/src/game/runtime/resource_load.rs
++++ b/horizon/crates/horizon-client/src/game/runtime/resource_load.rs
+@@ -810,7 +810,11 @@ pub(super) fn load_resources(
+                     started,
+                     true,
+                 )
+-                .map_err(|error| error.to_string())?;
++                .map_err(|error| {
++                    // iMC (iOS): the reason reaches the log, and the start's failure screen through the join.
++                    log::error!("Horizon: the world resources failed to load: {error}");
++                    error.to_string()
++                })?;
+                 resources
+                     .rest
+                     .set(rest)
 diff --git a/horizon/crates/horizon-client/src/game/runtime/resource_loader.rs b/horizon/crates/horizon-client/src/game/runtime/resource_loader.rs
 index a8d8c5aa..c3f82e3a 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/resource_loader.rs
