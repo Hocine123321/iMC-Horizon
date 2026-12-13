@@ -287,7 +287,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | File | Screen / job |
 |---|---|
 | `RootView.swift` | the four tabs; flushes settings on resign/background |
-| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift` | Play tab; `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json` |
+| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift` | Play tab (incl. the one-time "prepare your game files again" notice, key `reprepareNotice`); `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json` |
 | `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out while `Features.gameDownload` is false), prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
 | `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |

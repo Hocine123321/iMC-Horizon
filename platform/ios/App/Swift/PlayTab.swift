@@ -13,6 +13,8 @@ struct PlayTab: View {
     @ObservedObject private var updates = UpdateChecker.shared
     @State private var noticeShift = 0
     @State private var confirmPlay = false
+    // One-time advice after an update: game files prepared by an older Horizon should be prepared and imported again.
+    @State private var reprepareDismissed = LauncherFile.get("reprepareNotice") == "seen"
     // The Update banner shows by itself when a newer release exists (UpdateChecker.swift).
 
     var body: some View {
@@ -51,13 +53,14 @@ struct PlayTab: View {
 
     // MARK: one notice at a time
 
-    private enum Notice { case files, crash, update }
+    private enum Notice { case files, crash, reprepare, update }
 
     /// What wants attention, most urgent first: the game files, then a crash report, then a newer release.
     private var notices: [Notice] {
         var list: [Notice] = []
         if state.isReady, filesCardShown { list.append(.files) }
         if state.hasCrash { list.append(.crash) }
+        if state.isReady, !reprepareDismissed { list.append(.reprepare) }
         if updates.hasUpdate { list.append(.update) }
         return list
     }
@@ -70,6 +73,7 @@ struct PlayTab: View {
                 switch list[noticeShift % list.count] {
                 case .files: filesCard.transition(.opacity.combined(with: .scale(scale: 0.97)))
                 case .crash: crashCard
+                case .reprepare: reprepareCard
                 case .update: UpdateBanner { open(.updates) }
                 }
                 if list.count > 1 {
@@ -203,6 +207,37 @@ struct PlayTab: View {
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 24, tint: Palette.warn.opacity(verify.isRunning ? 0 : 0.14))
         .animation(Motion.smooth, value: verify.phase)
+    }
+
+    /// Shown once, to anyone who already has game files: an older preparation can lack data newer versions use.
+    private var reprepareCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                IconTile(symbol: "arrow.triangle.2.circlepath", tone: .brand, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Prepare your game files again").font(.body.weight(.semibold))
+                    Text("If you prepared them a while ago, make a fresh folder on your computer and import it. Older ones can miss data this version needs and may stop the game from starting.")
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 10) {
+                Button { Haptics.tap(); dismissReprepare(); open(.prepare) } label: {
+                    Text("How to prepare").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .primaryAction().tint(brand)
+                Button { Haptics.tap(); dismissReprepare() } label: {
+                    Text("Dismiss").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .secondaryAction()
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), repeated: true)
+    }
+
+    private func dismissReprepare() {
+        LauncherFile.set("reprepareNotice", "seen")
+        withAnimation(Motion.smooth) { reprepareDismissed = true }
     }
 
     private var crashCard: some View {
