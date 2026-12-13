@@ -810,7 +810,11 @@ pub(super) fn load_resources(
                     started,
                     true,
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| {
+                    // iMC (iOS): the reason reaches the log, and the start's failure screen through the join.
+                    log::error!("Horizon: the world resources failed to load: {error}");
+                    error.to_string()
+                })?;
                 resources
                     .rest
                     .set(rest)

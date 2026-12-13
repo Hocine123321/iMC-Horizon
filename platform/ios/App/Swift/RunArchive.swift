@@ -108,7 +108,7 @@ struct RunRecord: Identifiable, Equatable {
 
 /// What a run came to, in words: the first thing the Logs screen shows.
 struct RunVerdict {
-    enum Kind { case fine, stalled, crashed, ended, background }
+    enum Kind { case fine, stalled, crashed, ended, background, failed }
     let kind: Kind
     let headline: String
     let lines: [String]
@@ -134,6 +134,17 @@ enum RunReading {
             return RunVerdict(kind: .crashed, headline: c.headline, lines: [c.detail] + facts, advice: c.advice)
         }
 
+        // v3.17 and later log why a start failed; before that a failed start left only a frozen screen.
+        for l in log.components(separatedBy: "\n").reversed() {
+            for key in ["Horizon: the game could not start: ", "Horizon: the world resources failed to load: "] {
+                if let r = l.range(of: key) {
+                    return RunVerdict(kind: .failed, headline: "The game could not start",
+                                      lines: [String(l[r.upperBound...])] + facts,
+                                      advice: "Share this run so it can be fixed.")
+                }
+            }
+        }
+
         let loaded = log.contains("load pack tables")
         if run.played && !loaded {
             let stage = lastStage(in: log)
@@ -145,6 +156,14 @@ enum RunReading {
             return RunVerdict(kind: away > 0.8 ? .background : .stalled, headline: "Loading did not finish",
                               lines: lines + facts,
                               advice: away > 0.8 ? "Keep the app open on screen while it loads; do not switch to another app." : "Share this run so the step it stopped at can be fixed.")
+        }
+
+        // The files loaded but the game never reported its start: it stopped between the world resources and the title.
+        if run.played && !log.contains("startup handoff") && log.contains("waiting for world resources") {
+            let last = log.components(separatedBy: "\n").last { !$0.isEmpty }.map { "Last line in the game log: \($0)" }
+            return RunVerdict(kind: .stalled, headline: "The game did not finish starting",
+                              lines: ["The game files loaded, but the start never completed (the screen stays on the loading screen)."] + [last].compactMap { $0 } + facts,
+                              advice: "Share this run so the step it stopped at can be fixed.")
         }
 
         if run.endedUncleanly {

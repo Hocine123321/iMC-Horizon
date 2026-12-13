@@ -74,6 +74,25 @@ pub fn cancel() {
     }
 }
 
+static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Records why the game could not start (the first reason only) and returns whether it was the first. The loading
+/// screen then stays up and shows it: on iOS nothing ends the app when the event loop is asked to exit, so a failed
+/// start used to leave the last frame frozen on the screen with no word of why.
+pub fn note_failure(reason: String) -> bool {
+    let mut slot = FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if slot.is_some() {
+        return false;
+    }
+    *slot = Some(reason);
+    true
+}
+
+/// The reason [`note_failure`] recorded, if the start failed.
+pub fn failure() -> Option<String> {
+    FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
 static LOOP_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The loading screen's loop counts each turn here, so a watchdog on another thread can say whether the main

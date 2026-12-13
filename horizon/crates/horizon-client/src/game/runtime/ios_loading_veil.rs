@@ -58,6 +58,46 @@ pub(super) fn draw(batch: &mut HudBatch, atlas: &HudAtlas, secs: f32) {
     batch.text(atlas, &shown, x, y, 0xFFFF_FFFF, true);
 }
 
+/// Splits `text` into lines no wider than `max` GUI pixels (a word wider than that keeps a line of its own).
+fn wrap(atlas: &HudAtlas, text: &str, max: f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let next = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+        if !line.is_empty() && HudBatch::text_width(atlas, &next) > max {
+            lines.push(std::mem::take(&mut line));
+            line = word.to_owned();
+        } else {
+            line = next;
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/// The screen when the game could not start: the reason, and what to do. Replaces the veil (a load that failed is
+/// not loading, and the ring must not keep turning over it).
+pub(super) fn draw_failure(batch: &mut HudBatch, atlas: &HudAtlas, reason: &str) {
+    let (w, h) = (batch.width, batch.height);
+    batch.fill(atlas, 0.0, 0.0, w, h, 0xE000_0000);
+    let max = (w - 2.0 * MARGIN * 2.0).max(40.0);
+    let mut y = (h * 0.18).max(MARGIN);
+    batch.text(atlas, "The game could not start", MARGIN * 2.0, y, 0xFFFF_5555, true);
+    y += 16.0;
+    for line in wrap(atlas, reason, max).into_iter().take(10) {
+        batch.text(atlas, &line, MARGIN * 2.0, y, 0xFFFF_FFFF, true);
+        y += 11.0;
+    }
+    y += 8.0;
+    let advice = "Close the app and open it again. Settings > Diagnostics > Share the last run has the details.";
+    for line in wrap(atlas, advice, max) {
+        batch.text(atlas, &line, MARGIN * 2.0, y, 0xFFAA_AAAA, true);
+        y += 11.0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

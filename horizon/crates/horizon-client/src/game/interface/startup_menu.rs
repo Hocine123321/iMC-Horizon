@@ -1527,7 +1527,11 @@ impl Loading {
         // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
         // Not over a world that was picked and is loading: that has its own loading screen.
         if cfg!(target_os = "ios") && self.menu.pending.is_none() {
-            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
+            if let Some(reason) = horizon_client_input::ios_hold::failure() {
+                super::ios_loading_veil::draw_failure(batch, &gui.atlas, &reason);
+            } else {
+                super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
+            }
         }
         // No ClientHost exists while resources load. Toast candidates are
         // admitted on handoff to Game, before their first animation or sound.

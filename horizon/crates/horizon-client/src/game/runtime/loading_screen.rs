@@ -22,6 +22,22 @@ pub(super) fn leave_fullscreen_after(
     }
 }
 
+/// iMC (iOS): a start that failed stays on the screen with its reason (the loop is not asked to exit: nothing ends the
+/// app on iOS, so exiting used to leave the last frame frozen and the reason unsaid). Logs and records it once.
+#[cfg(target_os = "ios")]
+fn ios_hold_failure(reason: String, window: Option<&Arc<Window>>, event_loop: &ActiveEventLoop) {
+    if horizon_client_input::ios_hold::note_failure(reason.clone()) {
+        log::error!("Horizon: the game could not start: {reason}");
+    }
+    // A slow redraw is enough for a still message; the loop must not spin on it.
+    event_loop.set_control_flow(ControlFlow::WaitUntil(
+        Instant::now() + std::time::Duration::from_millis(500),
+    ));
+    if let Some(w) = window {
+        w.request_redraw();
+    }
+}
+
 pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
     if game.options.headless {
         // No display to open winit's loop on: the game's own loop.
@@ -184,6 +200,7 @@ impl Loading {
                     stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 self.error = Some(e);
+                #[cfg(not(target_os = "ios"))]
                 event_loop.exit();
                 return;
             }
@@ -274,9 +291,18 @@ impl Loading {
         horizon_client_input::ios_hold::note_loop_turn();
         // The loop may run once more after exit(): keep the first error, the
         // one that ended loading.
-        if self.error.is_some() {
-            event_loop.exit();
-            return;
+        if let Some(error) = &self.error {
+            #[cfg(target_os = "ios")]
+            {
+                ios_hold_failure(error.to_string(), self.window.as_ref(), event_loop);
+                return;
+            }
+            #[cfg(not(target_os = "ios"))]
+            {
+                let _ = error;
+                event_loop.exit();
+                return;
+            }
         }
         if horizon_threads::stop_requests() > 0 {
             // No world is open yet: nothing to save.
@@ -317,6 +343,8 @@ impl Loading {
         }
         if let Err(error) = self.poll_menu_resources() {
             self.error = Some(error);
+            // iOS: the next turn shows the reason (the top of this function); exiting would freeze the frame.
+            #[cfg(not(target_os = "ios"))]
             event_loop.exit();
             return;
         }
@@ -775,7 +803,10 @@ impl ApplicationHandler for App {
             App::Loading(loading) => {
                 loading.about_to_wait(event_loop);
                 if loading.error.is_some() {
-                    event_loop.exit();
+                    // iOS: `about_to_wait` above keeps the reason on screen; the loop is not asked to exit.
+                    if !cfg!(target_os = "ios") {
+                        event_loop.exit();
+                    }
                     return;
                 }
                 if horizon_client_input::ios_hold::take_quit_request() {
@@ -806,7 +837,13 @@ impl ApplicationHandler for App {
             Step::Failed(e) => {
                 if let App::Loading(loading) = self {
                     loading.error = Some(e);
+                    // iOS: show the reason now, and keep showing it (`Loading::about_to_wait`).
+                    #[cfg(target_os = "ios")]
+                    if let Some(error) = &loading.error {
+                        ios_hold_failure(error.to_string(), loading.window.as_ref(), event_loop);
+                    }
                 }
+                #[cfg(not(target_os = "ios"))]
                 event_loop.exit();
             }
         }
