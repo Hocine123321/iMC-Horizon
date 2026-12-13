@@ -1996,10 +1996,10 @@ index 00000000..341ec59a
 +}
 diff --git a/crates/horizon-client-input/src/ios_hold.rs b/crates/horizon-client-input/src/ios_hold.rs
 new file mode 100644
-index 00000000..e045385b
+index 00000000..b14a07a3
 --- /dev/null
 +++ b/crates/horizon-client-input/src/ios_hold.rs
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,400 @@
 +//! The iOS app's "hold": the engine starts with the app, but waits for Play before it loads.
 +//!
 +//! Today Play on iOS relaunches the app (the launcher is one run, the game another). The in-process
@@ -2088,6 +2088,32 @@ index 00000000..e045385b
 +    }
 +    *slot = Some(reason);
 +    true
++}
++
++static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++static FAILURE_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// A load begins (the loader was just spawned): the start is not done and no failure of an earlier one stands.
++pub fn begin_start() {
++    STARTED.store(false, std::sync::atomic::Ordering::Relaxed);
++    FAILURE_TAKEN.store(false, std::sync::atomic::Ordering::Relaxed);
++    *FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
++}
++
++/// The game was built and became the application: a start watchdog can stand down.
++pub fn note_started() {
++    STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// Whether [`note_started`] was called since [`begin_start`].
++pub fn started() -> bool {
++    STARTED.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++/// The failure for the shell's alert: the reason once, then nothing (the loading screen still draws it).
++pub fn take_failure() -> Option<String> {
++    let reason = failure()?;
++    (!FAILURE_TAKEN.swap(true, std::sync::atomic::Ordering::Relaxed)).then_some(reason)
 +}
 +
 +/// The reason [`note_failure`] recorded, if the start failed.
@@ -10063,69 +10089,73 @@ index 8c12b2f5..2d9472f8 100644
              // WinScreen.extractBackground: the poem fills the screen with the End portal, the
              // credits alone blur. Game::menu_blur knows which one rolls.
 diff --git a/crates/horizon-client/src/game/interface/startup_menu.rs b/crates/horizon-client/src/game/interface/startup_menu.rs
-index d88543aa..cfce03b8 100644
+index d88543aa..e929ad54 100644
 --- a/crates/horizon-client/src/game/interface/startup_menu.rs
 +++ b/crates/horizon-client/src/game/interface/startup_menu.rs
-@@ -400,6 +400,44 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
+@@ -400,6 +400,52 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
          .unwrap_or("Box<dyn Any>")
  }
  
-+/// Ends the loader's watchdog (iOS) when the loader returns, however it returns.
++/// How long after Play the start may take before the person is told it did not finish (a phone loads in about 20 s).
 +#[cfg(target_os = "ios")]
-+struct LoaderWatch(std::sync::Arc<std::sync::atomic::AtomicBool>);
-+#[cfg(target_os = "ios")]
-+impl Drop for LoaderWatch {
-+    fn drop(&mut self) {
-+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
-+    }
-+}
++const START_DEADLINE: std::time::Duration = std::time::Duration::from_secs(180);
 +
-+/// iMC (iOS): starts the loader's watchdog; the returned guard stops it when dropped.
++/// iMC (iOS): the start's watchdog, on its own thread until the game is built or the start failed. Every 5 s it logs
++/// where the load is and whether the main thread still turns; past `START_DEADLINE` it records a failure, which the
++/// loading screen draws and the shell shows in an alert, so a start that hangs ends in words and not a frozen screen.
 +#[cfg(target_os = "ios")]
-+fn ios_loader_watch(progress: Progress, started: Instant) -> LoaderWatch {
-+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-+    let flag = done.clone();
++fn ios_start_watch(progress: Progress, started: Instant) {
++    use horizon_client_input::ios_hold;
++    ios_hold::begin_start();
 +    let _ = std::thread::Builder::new()
-+        .name("loader-watch".into())
++        .name("start-watch".into())
 +        .stack_size(256 * 1024)
 +        .spawn(move || {
-+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
++            let mut released: Option<Instant> = None;
++            loop {
 +                std::thread::sleep(std::time::Duration::from_secs(5));
-+                if flag.load(std::sync::atomic::Ordering::Relaxed) {
++                if ios_hold::started() || ios_hold::failure().is_some() || ios_hold::state() == ios_hold::State::Cancelled {
 +                    break;
 +                }
-+                if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
++                if ios_hold::state() == ios_hold::State::Waiting {
 +                    continue;
 +                }
++                let since = *released.get_or_insert_with(Instant::now);
 +                log::info!(
-+                    "Horizon: loader at {} ms: {} (main thread turns so far: {})",
++                    "Horizon: start at {} ms: {} (main thread turns so far: {})",
 +                    started.elapsed().as_millis(),
 +                    progress.line(),
-+                    horizon_client_input::ios_hold::loop_turns(),
++                    ios_hold::loop_turns(),
 +                );
++                if since.elapsed() >= START_DEADLINE {
++                    let reason = format!(
++                        "The start did not finish within {} s (stuck at: {}).",
++                        START_DEADLINE.as_secs(),
++                        progress.line()
++                    );
++                    if ios_hold::note_failure(reason.clone()) {
++                        log::error!("Horizon: the game could not start: {reason}");
++                    }
++                    break;
++                }
 +            }
 +        });
-+    LoaderWatch(done)
 +}
 +
  /// Each generation has its own channel and progress. Pack changes wait for the
  /// old tail before starting another generation, including cache/global writes.
  pub(super) fn spawn_loader(
-@@ -416,10 +454,30 @@ pub(super) fn spawn_loader(
+@@ -416,10 +462,26 @@ pub(super) fn spawn_loader(
      let mut mod_sources = options.mods.clone();
      mod_sources.capture_code_switches(&settings.mods.disabled);
      let world = launch_world(options).map(str::to_owned);
-+    // iMC (iOS): a watchdog on its own thread logs every 5 s where the loader is and whether the main thread still
-+    // turns (a stalled load left no line after the menu bundle, and the main thread's own watchdog cannot speak
-+    // if that thread is the one that stopped).
++    // iMC (iOS): the start's watchdog (see `ios_start_watch`).
 +    #[cfg(target_os = "ios")]
-+    let watch = ios_loader_watch(progress.clone(), started);
++    ios_start_watch(progress.clone(), started);
      let progress = progress.clone();
      let handle = horizon_guest_stack::builder()
          .name("resource-loader".into())
          .spawn(move || {
-+            #[cfg(target_os = "ios")]
-+            let _watch = watch;
 +            // iMC (iOS, Play without closing the app): when the shell armed the hold, the engine is up
 +            // with its window but does not read any game file until Play (docs/IN_PROCESS_PLAY_DESIGN.md).
 +            // Unarmed, which is every other build and run, this returns at once. If the app is leaving,
@@ -10142,7 +10172,7 @@ index d88543aa..cfce03b8 100644
              let mut pack_error = None;
              let root =
                  packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
-@@ -455,6 +513,8 @@ pub(super) fn spawn_loader(
+@@ -455,6 +517,8 @@ pub(super) fn spawn_loader(
  }
  
  impl Loading {
@@ -10151,7 +10181,7 @@ index d88543aa..cfce03b8 100644
      pub(super) fn poll_menu_resources(&mut self) -> Result<()> {
          // Once `Done` arrived the generation is over: the caller may have taken
          // its result, and the finished loader's channel is closed.
-@@ -756,7 +816,11 @@ impl Loading {
+@@ -756,7 +820,11 @@ impl Loading {
                  }
                  // Mods' settings pages open only in a running game.
                  // The HUD editor needs a world: its button is inactive here.
@@ -10164,7 +10194,7 @@ index d88543aa..cfce03b8 100644
                  // The startup menu runs before the game opens a control socket,
                  // and before its sound engine (no clicks, no volume previews,
                  // and no music tracks to list or play).
-@@ -858,6 +922,8 @@ impl Loading {
+@@ -858,6 +926,8 @@ impl Loading {
  
      fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
          match action {
@@ -10173,7 +10203,7 @@ index d88543aa..cfce03b8 100644
              Action::Quit => event_loop.exit(),
              Action::Options => self.open_menu_options(Page::Main),
              Action::Accessibility => self.open_menu_options(Page::Accessibility),
-@@ -1458,6 +1524,15 @@ impl Loading {
+@@ -1458,6 +1528,15 @@ impl Loading {
          {
              key_focus::draw_outline(&gui.atlas, batch, focus);
          }
@@ -12868,7 +12898,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81e2d62a..82ea581d 100644
+index 81e2d62a..391372b1 100644
 --- a/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -22,6 +22,22 @@ pub(super) fn leave_fullscreen_after(
@@ -13214,11 +13244,14 @@ index 81e2d62a..82ea581d 100644
          game.renderer = Some(renderer);
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
          game.window = Some(window);
-@@ -446,27 +613,154 @@ impl Loading {
+@@ -446,27 +613,157 @@ impl Loading {
              renderer_ms,
              game_ms
          );
 -        Ok(Some(app_hook::app_for(game)))
++        // iMC (iOS): the start's watchdog stands down.
++        #[cfg(target_os = "ios")]
++        horizon_client_input::ios_hold::note_started();
 +        Ok(Some(app_hook::app_for_boxed(game)))
      }
  }
@@ -13370,7 +13403,7 @@ index 81e2d62a..82ea581d 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -480,41 +774,76 @@ impl ApplicationHandler for App {
+@@ -480,41 +777,76 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -14136,6 +14169,78 @@ index 9ee227a6..2d2d2b2d 100644
      #[test]
      fn touched_memory_counts_as_resident() {
          const SIZE: usize = 256 << 20;
+diff --git a/crates/horizon-world/src/fluid_definitions.rs b/crates/horizon-world/src/fluid_definitions.rs
+index b1ef89ea..5982599f 100644
+--- a/crates/horizon-world/src/fluid_definitions.rs
++++ b/crates/horizon-world/src/fluid_definitions.rs
+@@ -32,10 +32,51 @@ pub struct FluidDefinition {
+     pub default: FluidState,
+ }
+ 
++/// iMC (iOS): the export an older preparation never wrote, rebuilt from vanilla's fluids: each fluid's default state
++/// (a flowing fluid at level 1, a source at 8, not falling) and the values its `falling` and `level` properties take.
++/// Game files are prepared on a computer and carried to the phone, so ones made before this export existed must keep
++/// working; a preparation that has the export is read as always.
++#[cfg(any(target_os = "ios", test))]
++fn legacy_export(fluids: &[&str]) -> Option<serde_json::Value> {
++    use crate::fluid::FluidKind;
++    let mut definitions = serde_json::Map::new();
++    for &id in fluids {
++        let kind = FluidKind::ALL.iter().copied().find(|k| k.name() == id)?;
++        let amount = if matches!(kind, FluidKind::FlowingWater | FluidKind::FlowingLava) { 1 } else { 8 };
++        let default: serde_json::Value = serde_json::from_str(&FluidState::new(kind, amount, false).to_json().ok()?).ok()?;
++        let mut properties = serde_json::Map::new();
++        if let Some(values) = default["properties"].as_object() {
++            properties.insert("falling".into(), serde_json::json!(["false", "true"]));
++            if values.contains_key("level") {
++                properties.insert(
++                    "level".into(),
++                    serde_json::json!((1..=8).map(|i| i.to_string()).collect::<Vec<_>>()),
++                );
++            }
++        }
++        definitions.insert(id.to_owned(), serde_json::json!({ "properties": properties, "default": default }));
++    }
++    Some(serde_json::json!({ "fluid_state_definitions": definitions }))
++}
++
+ /// Decode the full export against the same registry; never publish a partial table.
+ pub fn load(
+     value: &serde_json::Value,
+     fluids: &[&str],
++) -> io::Result<HashMap<String, FluidDefinition>> {
++    #[cfg(target_os = "ios")]
++    if value.get("fluid_state_definitions").is_none()
++        && let Some(legacy) = legacy_export(fluids)
++    {
++        log::warn!("Horizon: these game files predate the fluid export; using vanilla's fluid definitions (prepare them again to silence this)");
++        return load_export(&legacy, fluids);
++    }
++    load_export(value, fluids)
++}
++
++fn load_export(
++    value: &serde_json::Value,
++    fluids: &[&str],
+ ) -> io::Result<HashMap<String, FluidDefinition>> {
+     #[derive(serde::Deserialize)]
+     #[serde(deny_unknown_fields)]
+@@ -120,6 +161,15 @@ fn decode_exact(value: &serde_json::Value) -> Option<FluidState> {
+ mod tests {
+     use super::*;
+     #[test]
++    fn the_rebuilt_export_for_older_preparations_is_accepted() {
++        let fluids: Vec<&str> = crate::fluid::FluidKind::ALL.iter().map(|k| k.name()).collect();
++        let legacy = legacy_export(&fluids).expect("vanilla's fluids rebuild");
++        let definitions = load_export(&legacy, &fluids).expect("the rebuilt export passes the same checks");
++        assert_eq!(definitions.len(), fluids.len());
++        assert!(definitions["minecraft:water"].default.is_source());
++        assert!(!definitions["minecraft:flowing_water"].default.is_source());
++    }
++    #[test]
+     fn defaults_are_exact_and_errors_are_typed() {
+         let mut value = serde_json::json!({"fluid_state_definitions":{"minecraft:water":{"properties":{"falling":["true","false"]},"default":{"id":"minecraft:water","properties":{"falling":"true"}}}}});
+         let definitions = load(&value, &["minecraft:water"]).unwrap();
 diff --git a/platform/ios-bridge/Cargo.toml b/platform/ios-bridge/Cargo.toml
 new file mode 100644
 index 00000000..12d51ca4
@@ -14163,10 +14268,10 @@ index 00000000..12d51ca4
 +workspace = true
 diff --git a/platform/ios-bridge/src/lib.rs b/platform/ios-bridge/src/lib.rs
 new file mode 100644
-index 00000000..5f393b60
+index 00000000..efc76bbb
 --- /dev/null
 +++ b/platform/ios-bridge/src/lib.rs
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,191 @@
 +//! The iOS app's way into Horizon.
 +//!
 +//! winit's `EventLoop::run_app` calls `UIApplicationMain` itself on iOS, so the Xcode project
@@ -14234,6 +14339,32 @@ index 00000000..5f393b60
 +        State::Released => 2,
 +        State::Cancelled => 3,
 +    }
++}
++
++/// The reason the game could not start, once: UTF-8 written to `out` (at most `cap - 1` bytes) and a NUL after it; false
++/// when the start did not fail or the reason was already taken. The shell shows it in an alert, because the engine's own
++/// window may have nothing left to draw it on. Safe to call from any thread, at any time.
++///
++/// # Safety
++/// `out` must be null or point to room for `cap` bytes.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn horizon_ios_take_failure(out: *mut u8, cap: usize) -> bool {
++    if out.is_null() || cap == 0 {
++        return false;
++    }
++    let Some(reason) = horizon_client::ios_hold::take_failure() else {
++        return false;
++    };
++    let mut n = reason.len().min(cap - 1);
++    while !reason.is_char_boundary(n) {
++        n -= 1;
++    }
++    // SAFETY: the caller promised room for `cap` bytes and n < cap.
++    unsafe {
++        out.copy_from_nonoverlapping(reason.as_ptr(), n);
++        *out.add(n) = 0;
++    }
++    true
 +}
 +
 +/// The shell's session log reads the engine's frame times since its last call: five `u64` written to `out`, in this
