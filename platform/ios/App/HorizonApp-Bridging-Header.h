@@ -15,6 +15,7 @@
 #import "FileBrowser.h"
 #import "Diagnostics.h"
 #import "SessionLog.h"
+#import "RefreshRate.h"
 #import "CrashReporter.h"
 #import "EngineOverlay.h"
 #import "GameSession.h"

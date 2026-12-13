@@ -46,6 +46,8 @@ targets:
         HZCommit: "$(HZ_COMMIT)"
         LSRequiresIPhoneOS: true
         UIRequiredDeviceCapabilities: [arm64, metal]
+        # Without this iOS keeps the app at 60 Hz on a 120 Hz iPhone (RefreshRate.h).
+        CADisableMinimumFrameDuration: true
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
         UIRequiresFullScreen: true

@@ -10,6 +10,7 @@
 #import "Diagnostics.h"
 #import "CrashReporter.h"
 #import "SessionLog.h"
+#import "RefreshRate.h"
 #import "Launcher.h"
 #import "LauncherModel.h"
 #import "EngineOverlay.h"
@@ -59,6 +60,9 @@ int main(int argc, char *argv[]) {
         // A timeline of memory, heat and battery in Documents/Horizon/session-log.csv, for the
         // benchmark work (M6, M7). Local only; the launcher's Share button hands it over.
         HorizonStartSessionLog(root);
+
+        // 120 Hz on a ProMotion phone (the Info.plist key is in project.yml); see RefreshRate.h.
+        HZApplyRefreshRate();
 
         // Writes Documents/Horizon/diagnostics.txt: device, entitlements, JIT state, runtime present.
         // Read-only checks, run before the engine; see Diagnostics.m.

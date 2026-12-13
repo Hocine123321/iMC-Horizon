@@ -258,6 +258,10 @@ struct LookSettingsPage: View {
                 ToggleRow(symbol: "battery.25percent", tone: .brand, title: "Also in Low Power Mode",
                           detail: "Switches to lightweight visuals by itself while Low Power Mode is on.",
                           isOn: $prefs.lightweightAuto)
+                Sep()
+                ToggleRow(symbol: "speedometer", tone: .brand, title: "High refresh rate",
+                          detail: "Lets the game run above 60 FPS on a 120 Hz screen (iPhone 13 Pro and later). Set Max Framerate in the game's video settings. Uses more battery.",
+                          isOn: $prefs.highRefresh)
             }
             SectionLabel("Feel")
             GlassGroup {
