@@ -613,6 +613,9 @@ impl Loading {
             renderer_ms,
             game_ms
         );
+        // iMC (iOS): the start's watchdog stands down.
+        #[cfg(target_os = "ios")]
+        horizon_client_input::ios_hold::note_started();
         Ok(Some(app_hook::app_for_boxed(game)))
     }
 }

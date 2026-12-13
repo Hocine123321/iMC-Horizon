@@ -21,6 +21,8 @@
 
 // Exported by libhorizon_ios_bridge.a (horizon/platform/ios-bridge).
 extern void horizon_ios_main(void);
+// StartFailure.m: an alert for a start that failed or hung.
+extern void HZWatchForStartFailure(void);
 // Play without closing the app (horizon/platform/ios-bridge). Used unless launcher.txt says inProcessPlay:false.
 extern void horizon_ios_arm_hold(void);
 // Quit Game goes back to the launcher instead of ending the app (the engine then calls horizon_ios_engine_idle, in EngineOverlay.m).
@@ -134,6 +136,7 @@ int main(int argc, char *argv[]) {
             HZEngineOverlayStart();                 // puts the launcher in its own window above winit's
         }
         horizon_ios_breadcrumb("main: handing over to the engine");
+        HZWatchForStartFailure();
         horizon_ios_main();
     }
     return 0;

@@ -294,6 +294,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `SettingsTab.swift`, `Prefs.swift`, `UpdateChecker.swift`, `BugReport.swift` | Settings pages (Look, Game, Marketplace, Updates), `LauncherFile`, the release check, and Report a bug |
 | `AccountPage.swift`, `SkinHead.swift` | sign-in UI, player head from Mojang |
 | `DiagnosticsPage.swift`, `DiagnosticsEngine.swift`, `LogsView.swift`, `DeveloperPage.swift` | check-up (only what needs a look is listed; passes one tap away), logs (a run picker that opens on the last finished run, a verdict card, key lines by default, "Share this run"), hidden Developer options (tap the app mark in About 3 times) |
+| `StartFailure.m` | main-queue timer started from `main.m`; presents an alert with the engine's recorded start failure (`horizon_ios_take_failure`), once |
 | `RunArchive.swift` | at launch (called first in `main.m`) copies the previous run's `home/logs/latest.log`, `session-log.csv` and `crash.txt` to `Documents/Horizon/runs/<UTC stamp>/` with a `run.txt` (started, app, unclean, played); keeps 5 runs where Play was pressed and 2 others. `RunReading.verdict` reads a kept run into a headline (crashed, loading did not finish, app in background, ended, ran normally); `RunReport.file` builds the one redacted file that is shared |
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
 | `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`) |

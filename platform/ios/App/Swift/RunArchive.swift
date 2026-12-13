@@ -138,9 +138,12 @@ enum RunReading {
         for l in log.components(separatedBy: "\n").reversed() {
             for key in ["Horizon: the game could not start: ", "Horizon: the world resources failed to load: "] {
                 if let r = l.range(of: key) {
+                    let reason = String(l[r.upperBound...])
+                    let stale = reason.contains("horizon-prepare")
                     return RunVerdict(kind: .failed, headline: "The game could not start",
-                                      lines: [String(l[r.upperBound...])] + facts,
-                                      advice: "Share this run so it can be fixed.")
+                                      lines: [reason] + facts,
+                                      advice: stale ? "These game files were prepared by an older Horizon and lack data this version needs. Prepare them again on a computer (see the preparation guide), then import the new folder."
+                                                    : "Share this run so it can be fixed.")
                 }
             }
         }
@@ -183,7 +186,7 @@ enum RunReading {
     /// The stage of the last progress line, from either build's wording.
     private static func lastStage(in log: String) -> String? {
         for l in log.components(separatedBy: "\n").reversed() {
-            if let r = l.range(of: "Horizon: loader at ") {
+            if let r = l.range(of: "Horizon: start at ") ?? l.range(of: "Horizon: loader at ") {
                 // "12345 ms: <stage> (main thread turns so far: N)"
                 let rest = String(l[r.upperBound...])
                 if let colon = rest.range(of: " ms: ") {

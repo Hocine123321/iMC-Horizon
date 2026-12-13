@@ -67,6 +67,32 @@ pub extern "C" fn horizon_ios_hold_state() -> i32 {
     }
 }
 
+/// The reason the game could not start, once: UTF-8 written to `out` (at most `cap - 1` bytes) and a NUL after it; false
+/// when the start did not fail or the reason was already taken. The shell shows it in an alert, because the engine's own
+/// window may have nothing left to draw it on. Safe to call from any thread, at any time.
+///
+/// # Safety
+/// `out` must be null or point to room for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn horizon_ios_take_failure(out: *mut u8, cap: usize) -> bool {
+    if out.is_null() || cap == 0 {
+        return false;
+    }
+    let Some(reason) = horizon_client::ios_hold::take_failure() else {
+        return false;
+    };
+    let mut n = reason.len().min(cap - 1);
+    while !reason.is_char_boundary(n) {
+        n -= 1;
+    }
+    // SAFETY: the caller promised room for `cap` bytes and n < cap.
+    unsafe {
+        out.copy_from_nonoverlapping(reason.as_ptr(), n);
+        *out.add(n) = 0;
+    }
+    true
+}
+
 /// The shell's session log reads the engine's frame times since its last call: five `u64` written to `out`, in this
 /// order: frames rendered, the sum of their durations in nanoseconds, the longest one in nanoseconds, how many ran
 /// over 16.7 ms and how many over 33.4 ms (`horizon_client_input::frame_probe`). The counters start again from zero.
