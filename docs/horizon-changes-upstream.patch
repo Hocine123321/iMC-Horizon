@@ -7852,7 +7852,7 @@ index 5eb61047..bffee707 100644
      let mut opened = Settings::default();
 diff --git a/crates/horizon-client-render/src/ios_unused.rs b/crates/horizon-client-render/src/ios_unused.rs
 new file mode 100644
-index 00000000..85c8cd16
+index 00000000..d8121125
 --- /dev/null
 +++ b/crates/horizon-client-render/src/ios_unused.rs
 @@ -0,0 +1,272 @@
@@ -8079,7 +8079,7 @@ index 00000000..85c8cd16
 +        // Everything else changes the game itself.
 +        AgentControl | NoAi | Fullbright | DynamicLights | HideBlockParticles
 +        | AutoReconnect | UiSoundReserve | MusicPage | Sort | SortKey | ChatAnimation
-+        | ChatIndicator | PackBrowser | Pregen | SpyglassPolarLook => None,
++        | ChatIndicator | PackBrowser | SpyglassPolarLook => None,
 +    }
 +}
 +
