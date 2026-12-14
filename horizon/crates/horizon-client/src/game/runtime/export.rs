@@ -180,7 +180,9 @@ fn allowed_while_running(words: &[&str]) -> bool {
                 | "record-status"
                 | "record-list",
             ..
-        ] | ["container", _, _, _]
+        ] | ["audio", "status"]
+            | ["audio", "record", "status"]
+            | ["container", _, _, _]
             | ["studio", "replay" | "record", "status"]
             | ["profile", "status"]
             | ["profile", "client" | "server", "status"]
@@ -192,6 +194,17 @@ fn allowed_while_running(words: &[&str]) -> bool {
             | ["stats"]
             | ["stats", "raw"]
     )
+}
+
+#[cfg(test)]
+#[test]
+fn running_export_allows_audio_queries_but_not_writes() {
+    assert!(allowed_while_running(&["audio", "status"]));
+    assert!(allowed_while_running(&["audio", "record", "status"]));
+    assert!(!allowed_while_running(&["audio", "record", "stop"]));
+    assert!(!allowed_while_running(&[
+        "audio", "record", "start", "take.wav"
+    ]));
 }
 
 pub(super) struct Session {
@@ -869,13 +882,13 @@ impl Game<'_> {
 
     pub(super) fn begin_export_drain(&mut self, state: &'static str) {
         if let Some(session) = &mut self.export {
-            session.begin_drain(state, self.renderer.as_deref_mut());
+            session.begin_drain(state, self.renderer.as_mut());
         }
     }
 
     pub(super) fn interrupt_export_for_world_exit(&mut self, reason: &'static str) {
         if let Some(session) = &mut self.export {
-            session.interrupt_for_world_exit(reason, self.renderer.as_deref_mut());
+            session.interrupt_for_world_exit(reason, self.renderer.as_mut());
         }
     }
 

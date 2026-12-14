@@ -117,18 +117,6 @@ impl PadState {
             self.buttons &= !button.bit();
         }
     }
-    /// `set`, but a trigger is also pulled all the way. The edge detector reads a trigger from its
-    /// analog value, never from its button bit, so a bit alone (what a finger or a script holds)
-    /// is dropped and the trigger's action (attack, use) never fires.
-    pub fn set_pressed(&mut self, button: Button, down: bool) {
-        self.set(button, down);
-        let value = if down { 1.0 } else { 0.0 };
-        match button {
-            Button::LeftTrigger => self.triggers[0] = value,
-            Button::RightTrigger => self.triggers[1] = value,
-            _ => {}
-        }
-    }
     pub fn held(&self, button: Button) -> bool {
         self.buttons & button.bit() != 0
     }
@@ -1709,6 +1697,7 @@ impl From<crate::input_source::Feedback> for Rumble {
     fn from(event: crate::input_source::Feedback) -> Self {
         use crate::input_source::Feedback;
         match event {
+            Feedback::Hurt(amount) => Rumble::Hurt(amount),
             Feedback::BlockBroken => Rumble::BlockBroken,
             Feedback::Explosion { distance, radius } => Rumble::Explosion { distance, radius },
             Feedback::Totem => Rumble::Totem,
@@ -1770,22 +1759,22 @@ impl Rumble {
             Rumble::Hurt(amount) if amount > 0.0 => Some(Pulse {
                 // A hit is felt everywhere the pad can buzz: both handles and both trigger
                 // motors together. The handles lead, so the trigger motors can't mask them.
-                strong: (0.7 + 0.03 * amount).min(0.9),
-                weak: (0.6 + 0.03 * amount).min(0.8),
+                strong: 1.0,
+                weak: 1.0,
                 triggers: [0.65, 0.65],
-                millis: (200.0 + 20.0 * amount).min(450.0) as u32,
+                millis: (350.0 + 20.0 * amount).min(600.0) as u32,
             }),
             Rumble::Hurt(_) => None,
             // Attack is the right trigger by default, but both thumbs are on the pad: the broken
-            // block buzzes all four motors. The grips use the level and length a hit's first step
-            // proved felt (0.7 / 0.6 for 120 ms): 35% for 100 ms sat below what the grip motors
-            // answer, so only the triggers buzzed. The triggers stay at 35%, where they are light
-            // and answer at once. One fixed level, so every block feels the same.
+            // block buzzes all four motors. A wired Xbox pad proved that 120 ms can end while its
+            // grips are still spinning up, making identical writes feel random. Hold one fixed,
+            // moderate level for 250 ms so every motor reaches a perceptible speed and every block
+            // feels the same.
             Rumble::BlockBroken => Some(Pulse {
-                strong: 0.6,
-                weak: 0.6,
-                triggers: [0.35, 0.35],
-                millis: 120,
+                strong: 0.7,
+                weak: 0.65,
+                triggers: [0.45, 0.45],
+                millis: 250,
             }),
             Rumble::Explosion { distance, radius } => {
                 // Felt up to four times the blast radius, fading with distance.
@@ -2994,8 +2983,9 @@ bind_key.hotbar.2:north
     fn rumble_pulses() {
         let small = Rumble::Hurt(1.0).pulse().unwrap();
         let big = Rumble::Hurt(10.0).pulse().unwrap();
-        assert!(big.strong > small.strong && big.millis > small.millis);
-        assert!(Rumble::Hurt(100.0).pulse().unwrap().strong <= 0.9);
+        assert_eq!([small.strong, small.weak], [1.0, 1.0]);
+        assert!(big.millis > small.millis);
+        assert_eq!(Rumble::Hurt(100.0).pulse().unwrap().strong, 1.0);
         assert_eq!(Rumble::Hurt(0.0).pulse(), None);
         let near = Rumble::Explosion {
             distance: 2.0,
@@ -3019,10 +3009,10 @@ bind_key.hotbar.2:north
             None
         );
         let broken = Rumble::BlockBroken.pulse().unwrap();
-        // One fixed level: the grips at a level a hit is felt at, the triggers at 35%.
+        // One fixed level, long enough for the grips to spin up.
         assert_eq!(
             (broken.strong, broken.weak, broken.triggers, broken.millis),
-            (0.6, 0.6, [0.35, 0.35], 120)
+            (0.7, 0.65, [0.45, 0.45], 250)
         );
         // Shapes open at the pulse's strength and fade; nothing for what isn't felt.
         for rumble in [
@@ -3105,7 +3095,7 @@ bind_key.hotbar.2:north
     fn the_trigger_motors_buzz_where_the_action_is() {
         // The broken block is felt in each grip and in each trigger.
         let broken = Rumble::BlockBroken.pulse().unwrap();
-        assert_eq!(broken.triggers, [0.35, 0.35]);
+        assert_eq!(broken.triggers, [0.45, 0.45]);
         assert!(broken.strong > 0.0 && broken.weak > 0.0);
         // A blast and a totem are felt in both.
         let blast = Rumble::Explosion {
@@ -3201,54 +3191,5 @@ bind_key.hotbar.2:north
             GlyphStyle::PlayStation
         );
         assert_eq!(GlyphStyle::of_device(Some(0x0f0d), None), GlyphStyle::Xbox);
-    }
-}
-
-#[cfg(test)]
-mod touch_triggers {
-    use super::*;
-
-    fn edges_for(button: Button, down: bool) -> Vec<(Button, bool)> {
-        let mut touched = PadState::default();
-        touched.set_pressed(button, down);
-        Edges::default().update(&PadState::default().merge(&touched), 0.5)
-    }
-
-    #[test]
-    fn a_finger_on_the_attack_button_presses_the_right_trigger() {
-        assert_eq!(edges_for(Button::RightTrigger, true), [(Button::RightTrigger, true)]);
-    }
-
-    #[test]
-    fn a_finger_on_the_use_button_presses_the_left_trigger() {
-        assert_eq!(edges_for(Button::LeftTrigger, true), [(Button::LeftTrigger, true)]);
-    }
-
-    #[test]
-    fn lifting_the_finger_releases_the_trigger() {
-        let mut touched = PadState::default();
-        let mut edges = Edges::default();
-        touched.set_pressed(Button::RightTrigger, true);
-        edges.update(&PadState::default().merge(&touched), 0.5);
-        touched.set_pressed(Button::RightTrigger, false);
-        assert_eq!(
-            edges.update(&PadState::default().merge(&touched), 0.5),
-            [(Button::RightTrigger, false)]
-        );
-    }
-
-    #[test]
-    fn an_ordinary_button_still_works_the_same() {
-        assert_eq!(edges_for(Button::South, true), [(Button::South, true)]);
-    }
-
-    #[test]
-    fn it_holds_at_any_trigger_threshold_the_player_sets() {
-        for threshold in [0.1, 0.5, 0.9, 1.0] {
-            let mut touched = PadState::default();
-            touched.set_pressed(Button::RightTrigger, true);
-            let out = Edges::default().update(&PadState::default().merge(&touched), threshold);
-            assert_eq!(out, [(Button::RightTrigger, true)], "threshold {threshold}");
-        }
     }
 }

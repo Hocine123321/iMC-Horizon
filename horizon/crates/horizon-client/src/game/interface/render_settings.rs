@@ -28,13 +28,13 @@ impl Game<'_> {
         window: Arc<Window>,
         pack: &PackResources,
         gui: &UiResources,
-    ) -> Result<Box<Renderer>> {
+    ) -> Result<Renderer> {
         build_renderer(
             window,
             self.options.offscreen,
             pack,
             gui,
-            self.renderer.as_deref(),
+            self.renderer.as_ref(),
             None,
             self.settings.horizon.effective_api(),
             self.settings.horizon.translucent_batching,
@@ -68,7 +68,7 @@ impl Game<'_> {
         // without them, the renderer is made again once.
         if self
             .renderer
-            .as_deref_mut()
+            .as_mut()
             .is_some_and(Renderer::take_msaa_rebuild)
         {
             if let Err(e) = self.rebuild_renderer() {
@@ -231,13 +231,9 @@ impl Game<'_> {
     pub(super) fn far_terrain_choice(&self) -> (u32, bool) {
         let g = &self.settings.horizon;
         let reduced = g.far_detail == horizon_client::graphics::FarDetail::Reduced;
-        let wanted = horizon_client_input::auto_performance::capped(
-            g.lod_distance,
-            self.auto_performance.caps.lod_distance,
-        );
         let distance = match self.server_far_terrain() {
-            Some(offer) => wanted.min(offer.distance),
-            None => wanted,
+            Some(offer) => g.lod_distance.min(offer.distance),
+            None => g.lod_distance,
         };
         (distance, reduced)
     }
@@ -269,8 +265,7 @@ impl Game<'_> {
 
     /// The client streams to its chosen distance within the server's one-chunk margin.
     pub(super) fn streaming_render_distance(&self, server_distance: Option<i32>) -> i32 {
-        // iMC: Auto Performance holds the radius to its cap; the saved setting stays the player's.
-        let distance = self.capped_render_distance();
+        let distance = self.settings.render_distance;
         server_distance.map_or(distance, |server| {
             distance.min(server.saturating_add(1)).max(2)
         })
@@ -302,17 +297,18 @@ impl Game<'_> {
         self.kept_block_entities.get_mut().clear();
         // Mods' dynamic textures keep their names: only their pixels go up again.
         self.dynamic_textures.forget_uploads();
+        horizon_client::title_edition::reset_live_uploads();
         horizon_client::ui_theme::reset_atlas();
     }
 
-    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Box<Renderer>> {
+    pub(super) fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {
         self.renderer_for(window, &self.pack, &self.gui)
     }
 
     /// A renderer made again from the resources loaded takes over: what named the old one's
     /// atlas slots is forgotten, the world is meshed again, and the shader pack and the
     /// settings are applied again.
-    pub(super) fn adopt_renderer(&mut self, renderer: Box<Renderer>) {
+    pub(super) fn adopt_renderer(&mut self, renderer: Renderer) {
         self.adopt(renderer, false);
     }
 
@@ -337,7 +333,7 @@ impl Game<'_> {
 
     /// `adopt_renderer`; with `world_kept`, a renderer that took the old one's sections and far
     /// tiles (`Renderer::take_world`): they and the meshes on their way stay.
-    fn adopt(&mut self, mut renderer: Box<Renderer>, world_kept: bool) {
+    fn adopt(&mut self, mut renderer: Renderer, world_kept: bool) {
         if !world_kept {
             // A new renderer starts with the vanilla column.
             renderer.clear_sections(self.world.layout());

@@ -57,8 +57,6 @@ pub mod gfx;
 pub mod graphics;
 pub mod graphics_style;
 pub mod graphics_ui;
-pub mod ios_unused;
-pub mod mobile_preset;
 pub mod hdr_calibration;
 pub mod hud;
 pub mod hud_kit;
@@ -176,6 +174,8 @@ pub mod vault;
 pub mod weather;
 pub mod widgets;
 pub mod world;
+#[cfg(test)]
+mod world_cardinal_tests;
 pub mod worldborder;
 pub use horizon_assets::zip;
 pub use horizon_client_core::Result;

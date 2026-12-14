@@ -5,7 +5,7 @@ use super::*;
 use horizon_hooks::pages as added;
 
 /// `selected_key` while a registered page's key waits (`selected_page_key`: page, row).
-pub(super) const PAGE_KEY: &str = "horizon.pageKey";
+pub(crate) const PAGE_KEY: &str = "horizon.pageKey";
 
 #[cfg(test)]
 thread_local! {
@@ -14,8 +14,13 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+pub(crate) fn set_test_pages(pages: Option<&'static [&'static dyn added::Page]>) {
+    TEST_PAGES.set(pages);
+}
+
 /// The pages crates registered.
-fn registered() -> &'static [&'static dyn added::Page] {
+pub(crate) fn registered() -> &'static [&'static dyn added::Page] {
     #[cfg(test)]
     if let Some(pages) = TEST_PAGES.get() {
         return pages;
@@ -81,8 +86,6 @@ pub(super) fn horizon_page_tooltip(page: Page) -> Option<&'static str> {
         Page::Controller => "horizon.pages.controller.tooltip",
         Page::Extras => "horizon.pages.extras.tooltip",
         Page::Pvp => "horizon.pages.pvp.tooltip",
-        Page::TouchButtons => "horizon.pages.touch_buttons.tooltip",
-        Page::ControlsTouch => "horizon.pages.touch.tooltip",
         Page::Agent => "horizon.pages.agent.tooltip",
         Page::SplitProfiles => "horizon.pages.split_profiles.tooltip",
         Page::ShaderPacks => "horizon.pages.shader_packs.tooltip",
@@ -255,7 +258,9 @@ impl OptionsUi {
     }
 
     pub(super) fn bind_page_key(&mut self, value: String) -> Vec<Event> {
-        let (i, k) = self.selected_page_key.take().unwrap_or_default();
+        let Some((i, k)) = self.selected_page_key.take() else {
+            return Vec::new();
+        };
         if let Some(page) = registered().get(i) {
             page.act(k, added::Act::Bind(value));
         }

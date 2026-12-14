@@ -443,7 +443,6 @@ impl Game<'_> {
                     self.sync_pregen_option();
                     self.sync_agent_control();
                     self.ui.options.agent_status = self.agent_status_lines();
-                    self.ui.options.perf_status = self.auto_performance_status();
                 }
                 Event::SliderDrag => {
                     self.apply_settings();
@@ -588,8 +587,6 @@ impl Game<'_> {
                 Event::NativeSetting(i, j) => self.native_setting_event(i, j),
                 Event::Credits => self.open_win_screen(false, super::win::Finish::Options),
                 Event::HudEditor => self.open_hud_editor(true),
-                Event::TouchEditor => self.open_touch_editor(true),
-                Event::TouchCalibrate => self.open_touch_calibration(),
                 // AccessibilityOptionsScreen's link button: ConfirmLinkScreen
                 // back to the options screen.
                 Event::AccessibilityHelp => {
@@ -653,15 +650,18 @@ impl Game<'_> {
     }
     /// Settings that Horizon applies beyond render distance, volume and GUI scale.
     pub(super) fn apply_ui_settings(&mut self) {
-        horizon_client::parallel::set_setting(self.settings.horizon.parallel_tick);
+        // A dedicated server has no window settings: its Parallel Tick is `server.toml`'s
+        // (`HORIZON_PARALLEL_TICK`), and the default Off here would undo its `auto` each time a
+        // level opens.
+        if self.options.dedicated.is_none() {
+            horizon_client::parallel::set_setting(self.settings.horizon.parallel_tick);
+        }
         if horizon_client_render::mipmap::set_dither_cutouts(
             self.settings.horizon.dither_cutout_mips,
         ) {
             self.reload_packs();
         }
         self.apply_fullscreen();
-        // Auto Performance's cap, worked out before `renderer` is borrowed.
-        let resolution_scale = self.capped_resolution_scale();
         // A failed HDR start that named no driver becomes the window's driver's, and another
         // driver's is dropped, so HDR output is tried again.
         if let Some(driver) = self.renderer.as_ref().and_then(|r| r.hdr_driver())
@@ -688,8 +688,7 @@ impl Game<'_> {
             if !s.horizon.dynamic_resolution {
                 self.dynamic_resolution.reset();
             }
-            let scale = super::frame_autotune::world_scale(&s.horizon, &self.dynamic_resolution)
-                .min(resolution_scale);
+            let scale = super::frame_autotune::world_scale(&s.horizon, &self.dynamic_resolution);
             super::frame_autotune::apply_world_post(r, &s.horizon, scale);
             r.set_frame_generation(
                 s.horizon.frame_generation != horizon_client::graphics::FrameGeneration::Off,
@@ -1093,6 +1092,32 @@ mod resize_state_tests {
             gui_size: horizon_client::window::GuiSize::new([1280, 960], 100, false).size,
         };
         assert!(!larger_limit.differs_from(&mut last));
+    }
+}
+
+#[cfg(test)]
+mod parallel_tick_tests {
+    /// A dedicated server keeps the Auto its `server.toml` asked for: applying the (window)
+    /// settings, as opening a world or a level does, leaves it, where a client's settings apply.
+    #[test]
+    #[ignore = "daily"]
+    fn a_dedicated_server_keeps_its_auto_over_the_settings() {
+        crate::game::in_own_process(
+            "game::options::parallel_tick_tests::a_dedicated_server_keeps_its_auto_over_the_settings",
+            || {
+                crate::game::native_entity_refs::tests::with_game(|game| {
+                    use horizon_client::graphics::ParallelTickMode;
+                    game.settings.horizon.parallel_tick = ParallelTickMode::Off;
+                    horizon_client::parallel::set_setting(ParallelTickMode::Auto);
+                    game.options.dedicated = Some(Vec::new());
+                    game.apply_ui_settings();
+                    assert_eq!(horizon_client::parallel::status().0, "auto", "the server's Auto");
+                    game.options.dedicated = None;
+                    game.apply_ui_settings();
+                    assert_eq!(horizon_client::parallel::status().0, "off", "a window's setting");
+                });
+            },
+        );
     }
 }
 

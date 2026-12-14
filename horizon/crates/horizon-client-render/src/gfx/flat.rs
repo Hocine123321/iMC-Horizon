@@ -296,18 +296,11 @@ pub fn is_broken_intel_vulkan(info: &wgpu::AdapterInfo) -> bool {
 }
 
 fn supported(adapter: &wgpu::Adapter, device: &wgpu::Device) -> bool {
+    let flags = adapter.get_downlevel_capabilities().flags;
     let limits = device.limits();
-    flags_allow(adapter.get_downlevel_capabilities().flags)
+    flags.contains(wgpu::DownlevelFlags::VERTEX_STORAGE | wgpu::DownlevelFlags::COMPUTE_SHADERS)
         && limits.max_storage_buffers_per_shader_stage >= 3
         && limits.max_storage_buffer_binding_size >= super::arena::PAGE_BYTES
-}
-
-/// The downlevel flags flat draws need. `INDIRECT_EXECUTION` is one: the draw-call buffers
-/// are `BufferUsages::INDIRECT`, and wgpu refuses to create one on a device without it (a
-/// validation error that ends the game), as the iOS Simulator's Metal device showed.
-fn flags_allow(flags: wgpu::DownlevelFlags) -> bool {
-    use wgpu::DownlevelFlags as D;
-    flags.contains(D::VERTEX_STORAGE | D::COMPUTE_SHADERS | D::INDIRECT_EXECUTION)
 }
 
 fn storage(binding: u32, stage: wgpu::ShaderStages, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -525,6 +518,7 @@ impl Flat {
     /// terrain pipeline as the per-section ones, without the origin buffer, and without
     /// vertex buffers when `pulled` (its vertex shader reads the page, `ARENA_BINDING`);
     /// `solid(layout, label, vertex entry, fragment entry)` a pulled solid one.
+    /// Backends that cannot compile the flatten pipelines use per-section draws.
     pub fn new(
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
@@ -541,7 +535,7 @@ impl Flat {
             bool,
         ) -> wgpu::RenderPipeline,
         solid: impl Fn(&wgpu::PipelineLayout, &str, &str, &str, wgpu::Face) -> SolidPipeline,
-    ) -> Self {
+    ) -> Option<Self> {
         let vertex = wgpu::ShaderStages::VERTEX;
         let compute = wgpu::ShaderStages::COMPUTE;
         let (vtm, vm) = if super::surface_setup::mesh_shader::on(device) {
@@ -565,6 +559,10 @@ impl Flat {
             bind_group_layouts: &[Some(terrain_layout), Some(&draw_layout)],
             ..Default::default()
         });
+        // Some GL drivers advertise compute support via extensions even though
+        // wgpu cannot emit a compute shader for the context's GLSL version.
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let compute_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Flatten section draws"),
             entries: &[
@@ -604,9 +602,15 @@ impl Flat {
         };
         let flatten = compute_pipeline(&compute_layout, "flatten");
         let flatten_seen = compute_pipeline(&seen_layout, "flatten_seen");
+        let internal = pollster::block_on(internal.pop());
+        let validation = pollster::block_on(validation.pop());
+        if let Some(error) = internal.or(validation) {
+            log::warn!("Horizon renderer: drawing terrain per section ({error})");
+            return None;
+        }
         let storage_usage = wgpu::BufferUsages::STORAGE;
         let back = Some(wgpu::Face::Back);
-        Self {
+        Some(Self {
             looks: Vec::new(),
             // The solid draws read either layout of the solid quads (`mesher::packed`) from
             // the page; translucent ones keep their vertex buffer.
@@ -723,7 +727,7 @@ impl Flat {
             range_align: (u64::from(device.limits().min_storage_buffer_offset_alignment) / 16)
                 .max(1),
             page_instances: false,
-        }
+        })
     }
     /// A section uploaded to `vertices` vertices from `start` of the page keyed `page`:
     /// its id, which its blocks now name (written through `uploads` in `encoder`).
@@ -1409,18 +1413,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flat_draws_need_indirect_execution() {
-        use wgpu::DownlevelFlags as D;
-        let all = D::VERTEX_STORAGE | D::COMPUTE_SHADERS | D::INDIRECT_EXECUTION;
-        assert!(flags_allow(all));
-        // The indirect draw buffers cannot be created without it.
-        assert!(!flags_allow(D::VERTEX_STORAGE | D::COMPUTE_SHADERS));
-        assert!(!flags_allow(D::COMPUTE_SHADERS | D::INDIRECT_EXECUTION));
-        assert!(!flags_allow(D::VERTEX_STORAGE | D::INDIRECT_EXECUTION));
-        assert!(!flags_allow(D::empty()));
-    }
-
-    #[test]
     fn adreno_draws_flat_under_dx12_only() {
         let mut info = wgpu::AdapterInfo {
             name: "Qualcomm(R) Adreno(TM) X1-45 GPU".into(),
@@ -1878,6 +1870,47 @@ mod tests {
             &mut segments,
         );
         assert_eq!((kept, total), (vec![call(1, 78, 6)], 78 + 6));
+    }
+
+    #[test]
+    fn terrain_uses_per_section_draws_when_flatten_pipelines_are_refused() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        let Some(adapter) = crate::gfx::test_gpu::adapter() else {
+            return;
+        };
+        // First pass needs three storage buffers, second pass needs four.
+        // Limit a real device to exercise the same optional setup failure.
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits {
+                max_storage_buffers_per_shader_stage: 3,
+                ..wgpu::Limits::downlevel_defaults()
+            },
+            ..Default::default()
+        }))
+        .expect("GPU test device with three storage buffers");
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[],
+        });
+        assert!(
+            Flat::new(
+                &device,
+                &layout,
+                GRAIN,
+                0,
+                false,
+                |_, _, _, _, _, _, _| panic!("flatten failed before drawing pipelines"),
+                |_, _, _, _, _| panic!("flatten failed before solid pipelines"),
+            )
+            .is_none()
+        );
+        queue.submit([device.create_command_encoder(&Default::default()).finish()]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let info = adapter.get_info();
+        eprintln!(
+            "flat pipeline fallback verified on {} ({:?})",
+            info.name, info.backend
+        );
     }
 
     /// The compute pass writes exactly the indices the per-section draws

@@ -39,7 +39,7 @@ pub(super) fn build_renderer(
     shader_pack: shader_packs::PickedPack,
     display: horizon_client::gfx::DisplayReading,
     filtering: (i32, i32),
-) -> Result<Box<Renderer>> {
+) -> Result<Renderer> {
     let assets = &pack.render;
     let atlas = &gui.atlas;
     // The new renderer's atlas texture starts from `HudAtlas.pixels`, which
@@ -141,14 +141,12 @@ pub(super) fn build_renderer(
             ],
         )
     });
-    Ok(Box::new(renderer))
+    Ok(renderer)
 }
 
 /// The loading screen's renderer: one atlas (the boot screen's until the
 /// pack's GUI atlas is ready) over one opaque white block-sprite layer, an
 /// empty border texture and the title panorama once the menu bundle is ready.
-// Not inlined: `Renderer::new` runs inside it, and on iOS the main thread has 1 MB of stack.
-#[inline(never)]
 pub(super) fn loading_renderer(
     window: Arc<Window>,
     offscreen: bool,
@@ -325,12 +323,13 @@ pub(super) fn start_game<'a>(
     prepared: Option<GameCpuResources>,
     client_applies: Vec<client_reload::PreparedClientReload>,
     entity_models: Option<Arc<horizon_client::mobs::EntityModelDocument>>,
-) -> Result<Option<Box<Game<'a>>>> {
+) -> Result<Option<Game<'a>>> {
     let handoff = prepared.is_some();
     let mut settings = match settings {
         Some(settings) => settings,
         None => Settings::load(&Game::options_path()),
     };
+    settings.packs_override_leaves = Some(pack.packs_override_leaves);
     if let Some(d) = options.distance_override {
         settings.render_distance = d;
     }
@@ -347,7 +346,7 @@ pub(super) fn start_game<'a>(
             entity_models.as_deref(),
         )?),
     };
-    let mut game = Game::new_boxed(res, pack, gui, options, settings, audio, prepared)?;
+    let mut game = Game::new(res, pack, gui, options, settings, audio, prepared)?;
     // `new DebugRenderer()` refreshes its list.
     game.refresh_debug_renderers();
     game.rest_loader = rest_loader;
@@ -355,7 +354,7 @@ pub(super) fn start_game<'a>(
     if pack_error.is_some() {
         // Minecraft.clearResourcePacksOnError: the selection is cleared and
         // saved, so the next launch starts without the packs.
-        game.settings.resource_packs.clear();
+        game.settings.set_resource_packs(Vec::new());
         game.settings.save(&Game::options_path());
     }
     if game.options.benchmark.is_some() {
@@ -480,7 +479,7 @@ pub(super) fn start_game<'a>(
                     game.command_harness_scheduled_tick_range = true;
                 }
                 // Headless, but with the same server and memory connection as play.
-                game.open_integrated(&folder, None, Some(seed), creative, None)?;
+                game.open_integrated(&folder, None, seed, creative, None)?;
             } else {
                 // Start after the window is handed over, so --world uses the
                 // same responsive initialization path as the title screen.
@@ -491,7 +490,7 @@ pub(super) fn start_game<'a>(
                 game.pending_entry = Some(PendingWorldEntry::Local {
                     folder,
                     name: None,
-                    seed: Some(seed),
+                    seed,
                     creative,
                     create: None,
                     existing_only: false,
