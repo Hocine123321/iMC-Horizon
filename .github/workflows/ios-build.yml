@@ -37,7 +37,7 @@ jobs:
   bridge:
     name: static library for the app (${{ matrix.target }})
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     strategy:
