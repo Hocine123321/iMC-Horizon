@@ -127,9 +127,6 @@ fn metadata(peak: f32, black: f32) -> ash::vk::HdrMetadataEXT<'static> {
         .max_frame_average_light_level(0.0)
 }
 
-<<<<<<< 2087a9d9cf17ec7e99274f9c84d9f20065fe816c
-#[cfg(all(test, not(target_vendor = "apple")))]
-=======
 /// Creates an empty driver-managed [`wgpu::PipelineCache`] when `device` supports
 /// `PIPELINE_CACHE`. Safe because `data: None` passes no untrusted serialized cache bytes.
 pub fn empty_pipeline_cache(
@@ -150,8 +147,7 @@ pub fn empty_pipeline_cache(
     })
 }
 
-#[cfg(all(test, not(target_os = "macos")))]
->>>>>>> c06e2aae13c724062c13cc0580ebb7d3389afeb4
+#[cfg(all(test, not(target_vendor = "apple")))]
 mod tests {
     #[test]
     fn the_frame_average_is_sent_as_unknown() {
