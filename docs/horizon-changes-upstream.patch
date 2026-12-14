@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 70d65925..71961419 100644
+index c325a311..e8117535 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -2838,6 +2838,15 @@ dependencies = [
+@@ -2858,6 +2858,15 @@ dependencies = [
  name = "horizon-internals"
  version = "0.1.0"
  
@@ -19,7 +19,7 @@ index 70d65925..71961419 100644
  name = "horizon-items"
  version = "0.1.0"
 diff --git a/Cargo.toml b/Cargo.toml
-index 1e60ab6b..b216b358 100644
+index 1d9924a6..039d80ba 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,6 +1,8 @@
@@ -683,7 +683,7 @@ index 00000000..d033f595
 +    }
 +}
 diff --git a/crates/horizon-client-input/src/gamepad.rs b/crates/horizon-client-input/src/gamepad.rs
-index 816e09bf..0356127d 100644
+index a3e385cd..9f8b85d8 100644
 --- a/crates/horizon-client-input/src/gamepad.rs
 +++ b/crates/horizon-client-input/src/gamepad.rs
 @@ -117,6 +117,18 @@ impl PadState {
@@ -705,7 +705,7 @@ index 816e09bf..0356127d 100644
      pub fn held(&self, button: Button) -> bool {
          self.buttons & button.bit() != 0
      }
-@@ -3191,3 +3203,52 @@ bind_key.hotbar.2:north
+@@ -3193,3 +3205,52 @@ bind_key.hotbar.2:north
          assert_eq!(GlyphStyle::of_device(Some(0x0f0d), None), GlyphStyle::Xbox);
      }
  }
@@ -7179,7 +7179,7 @@ index d90f1426..b1676f76 100644
      fn shared_gui_size_applies_unicode_and_rounds_up() {
          assert_eq!(
 diff --git a/crates/horizon-client-render/src/gfx.rs b/crates/horizon-client-render/src/gfx.rs
-index d1e321ed..c9568ba4 100644
+index 0f969256..9b6b8182 100644
 --- a/crates/horizon-client-render/src/gfx.rs
 +++ b/crates/horizon-client-render/src/gfx.rs
 @@ -318,6 +318,20 @@ use section_fade::{
@@ -7212,7 +7212,7 @@ index d1e321ed..c9568ba4 100644
          wgpu::Backend::Vulkan => horizon_hdr::vulkan_multi_draw_limit(adapter).unwrap_or(0),
          _ => 0,
      }
-@@ -16055,6 +16069,7 @@ mod tests {
+@@ -16410,6 +16424,7 @@ mod tests {
                  [Backends::default()]
              );
              assert_eq!(order(api, "macos", "aarch64"), [Backends::default()]);
@@ -7220,7 +7220,7 @@ index d1e321ed..c9568ba4 100644
          }
      }
      #[test]
-@@ -16085,9 +16100,9 @@ mod tests {
+@@ -16440,9 +16455,9 @@ mod tests {
              search(GraphicsApi::OpenGl, "linux", "x86_64"),
              [(vec![g], false), (vec![v], false), (vec![g], true)]
          );
@@ -7269,7 +7269,7 @@ index 6c854758..03aca74b 100644
       (libvulkan.so.1) and a Vulkan driver for your GPU (Mesa's, or NVIDIA's), or OpenGL through EGL";
  
 diff --git a/crates/horizon-client-render/src/gfx/flat.rs b/crates/horizon-client-render/src/gfx/flat.rs
-index a4006695..e519c5ca 100644
+index 58b3e3ec..0b234316 100644
 --- a/crates/horizon-client-render/src/gfx/flat.rs
 +++ b/crates/horizon-client-render/src/gfx/flat.rs
 @@ -296,13 +296,20 @@ pub fn is_broken_intel_vulkan(info: &wgpu::AdapterInfo) -> bool {
@@ -7295,7 +7295,7 @@ index a4006695..e519c5ca 100644
  fn storage(binding: u32, stage: wgpu::ShaderStages, read_only: bool) -> wgpu::BindGroupLayoutEntry {
      wgpu::BindGroupLayoutEntry {
          binding,
-@@ -1401,6 +1408,18 @@ impl Flat {
+@@ -1412,6 +1419,18 @@ impl Flat {
  mod tests {
      use super::*;
  
@@ -7315,10 +7315,10 @@ index a4006695..e519c5ca 100644
      fn adreno_draws_flat_under_dx12_only() {
          let mut info = wgpu::AdapterInfo {
 diff --git a/crates/horizon-client-render/src/gfx/surface_setup.rs b/crates/horizon-client-render/src/gfx/surface_setup.rs
-index 894c3c6b..679f4420 100644
+index d6f02198..4c367f3d 100644
 --- a/crates/horizon-client-render/src/gfx/surface_setup.rs
 +++ b/crates/horizon-client-render/src/gfx/surface_setup.rs
-@@ -258,12 +258,12 @@ pub(super) async fn open_adapter(
+@@ -265,12 +265,12 @@ pub(super) async fn open_adapter(
          experimental_features: mesh_shader::experimental(features),
          ..Default::default()
      };
@@ -7334,7 +7334,7 @@ index 894c3c6b..679f4420 100644
      let opened = match opened {
          Some(opened) => opened,
 diff --git a/crates/horizon-client-render/src/graphics.rs b/crates/horizon-client-render/src/graphics.rs
-index 2f93bcc3..b3433e3e 100644
+index 78d345a0..f3e01dbb 100644
 --- a/crates/horizon-client-render/src/graphics.rs
 +++ b/crates/horizon-client-render/src/graphics.rs
 @@ -279,7 +279,7 @@ impl GraphicsApi {
@@ -7355,7 +7355,7 @@ index 2f93bcc3..b3433e3e 100644
              &MACOS
          } else {
              &LINUX
-@@ -1581,7 +1581,7 @@ mod tests {
+@@ -1703,7 +1703,7 @@ mod tests {
          let choices = GraphicsApi::choices();
          if cfg!(windows) {
              assert_eq!(choices, GraphicsApi::ALL);
@@ -7365,7 +7365,7 @@ index 2f93bcc3..b3433e3e 100644
          } else {
              assert_eq!(
 diff --git a/crates/horizon-client-render/src/graphics_ui.rs b/crates/horizon-client-render/src/graphics_ui.rs
-index 8cfa9e0a..6786d697 100644
+index ecd1e294..79fb684c 100644
 --- a/crates/horizon-client-render/src/graphics_ui.rs
 +++ b/crates/horizon-client-render/src/graphics_ui.rs
 @@ -63,16 +63,25 @@ pub enum Page {
@@ -7413,7 +7413,7 @@ index 8cfa9e0a..6786d697 100644
              Page::Benchmark => benchmark::ABOUT,
          }
      }
-@@ -165,9 +178,49 @@ pub enum Item {
+@@ -167,9 +180,49 @@ pub enum Item {
      Horizon(H),
      /// A Horizon extra that changes the picture (`extras::Item`, kept in `horizon-extras.txt`).
      Extra(crate::extras::Item),
@@ -7463,7 +7463,7 @@ index 8cfa9e0a..6786d697 100644
  #[derive(Clone, Copy)]
  pub struct Setting {
      pub item: Item,
-@@ -197,6 +250,64 @@ fn e(item: crate::extras::Item, cost: Cost) -> Setting {
+@@ -199,6 +252,64 @@ fn e(item: crate::extras::Item, cost: Cost) -> Setting {
      }
  }
  
@@ -7528,7 +7528,7 @@ index 8cfa9e0a..6786d697 100644
  /// Every page's settings, in named groups of related rows.
  pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
      use Cost::*;
-@@ -680,6 +791,77 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+@@ -687,6 +798,77 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                  ),
              ],
          ),
@@ -7606,7 +7606,7 @@ index 8cfa9e0a..6786d697 100644
      ];
      // The fork forces ticking serial, so Parallel Tick would be a no-op setting.
      for (_, groups) in &mut pages {
-@@ -689,7 +871,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+@@ -696,7 +878,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
      }
      // Only Windows and Linux have more than one graphics API, translucent batching (Metal
      // draws flat) and GPU culling (Metal draws no count the GPU wrote).
@@ -7615,7 +7615,7 @@ index 8cfa9e0a..6786d697 100644
          for (_, groups) in &mut pages {
              for (_, rows) in groups {
                  rows.retain(|r| {
-@@ -1386,6 +1568,26 @@ impl Item {
+@@ -1451,6 +1633,26 @@ impl Item {
          if !self.available() {
              return Some("This feature is not yet available in Horizon.");
          }
@@ -7642,7 +7642,7 @@ index 8cfa9e0a..6786d697 100644
          match self {
              Item::Horizon(
                  H::Hdr
-@@ -1460,7 +1662,7 @@ impl Item {
+@@ -1528,7 +1730,7 @@ impl Item {
              && self.slider(s).is_none()
              && !matches!(
                  self,
@@ -7651,7 +7651,7 @@ index 8cfa9e0a..6786d697 100644
              )
      }
      /// On/off settings and their value.
-@@ -1489,6 +1691,8 @@ impl Item {
+@@ -1557,6 +1759,8 @@ impl Item {
              }
              Item::Vanilla(Opt::Vsync) => s.vsync,
              Item::Extra(e) => return e.switch(&s.extras),
@@ -7660,7 +7660,7 @@ index 8cfa9e0a..6786d697 100644
              Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
              Item::Vanilla(Opt::ExclusiveFullscreen) => s.file.bool("exclusiveFullscreen"),
              Item::Vanilla(Opt::SmoothLighting) => s.smooth_lighting,
-@@ -1504,7 +1708,7 @@ impl Item {
+@@ -1572,7 +1776,7 @@ impl Item {
          match self {
              Item::Vanilla(o) => o.slider_position(s),
              Item::Horizon(h) => h.slider(s),
@@ -7669,7 +7669,7 @@ index 8cfa9e0a..6786d697 100644
          }
      }
      pub fn label(self, s: &Settings, out: &EffectiveOutput) -> Text {
-@@ -1522,6 +1726,21 @@ impl Item {
+@@ -1590,6 +1794,21 @@ impl Item {
                  Text::literal(e.caption_text()),
                  Text::literal(e.value(&s.extras)),
              ),
@@ -7691,7 +7691,7 @@ index 8cfa9e0a..6786d697 100644
              Item::Benchmark(_) => Text::literal(lang::get(benchmark::NAME)),
          }
      }
-@@ -1533,7 +1752,7 @@ impl Item {
+@@ -1601,7 +1820,7 @@ impl Item {
              // Options.applyGraphicsPreset, as Video Settings' slider does it.
              Item::Vanilla(o) => crate::options_ui::set_slider(o, s, v),
              Item::Horizon(h) => h.set_slider(s, v),
@@ -7700,7 +7700,7 @@ index 8cfa9e0a..6786d697 100644
          }
          self.touched(s);
      }
-@@ -1545,6 +1764,8 @@ impl Item {
+@@ -1613,6 +1832,8 @@ impl Item {
              Item::Vanilla(o) => o.cycle(s, back, framebuffer),
              Item::Horizon(h) => h.cycle(s, back, out),
              Item::Extra(e) => e.cycle(&mut s.extras, back),
@@ -7709,7 +7709,7 @@ index 8cfa9e0a..6786d697 100644
              Item::Benchmark(_) => return,
          }
          self.touched(s);
-@@ -1554,6 +1775,8 @@ impl Item {
+@@ -1622,6 +1843,8 @@ impl Item {
          let presetless = matches!(
              self,
              Item::Extra(_)
@@ -7718,7 +7718,7 @@ index 8cfa9e0a..6786d697 100644
                  | Item::Horizon(
                      H::Preset
                          | H::Overlay
-@@ -1595,7 +1818,7 @@ impl Item {
+@@ -1664,7 +1887,7 @@ impl Item {
          match self {
              Item::Vanilla(o) => o.slider_steps(),
              Item::Horizon(h) => h.slider_steps(),
@@ -7727,7 +7727,7 @@ index 8cfa9e0a..6786d697 100644
          }
      }
      pub fn step_slider(self, s: &mut Settings, forward: bool, width: f32, out: &EffectiveOutput) {
-@@ -1624,6 +1847,19 @@ fn parts(item: Item, s: &Settings, out: &EffectiveOutput) -> (String, Option<Str
+@@ -1693,6 +1916,19 @@ fn parts(item: Item, s: &Settings, out: &EffectiveOutput) -> (String, Option<Str
      shell::name_and_value(&item.label(s, out).plain())
  }
  
@@ -7747,7 +7747,7 @@ index 8cfa9e0a..6786d697 100644
  /// A setting's row: its control, what it does (and what its chosen value does), what it costs,
  /// and why it can't be used now.
  fn row(setting: Setting, s: &Settings, out: &EffectiveOutput) -> Row<Item> {
-@@ -1718,6 +1954,10 @@ pub struct GraphicsScreen {
+@@ -1787,6 +2023,10 @@ pub struct GraphicsScreen {
      /// The output of the renderer the settings are drawn for (`OptionsUi::draw_background`), handed in
      /// each time the screen is reached.
      pub(crate) output: EffectiveOutput,
@@ -7758,15 +7758,15 @@ index 8cfa9e0a..6786d697 100644
      pub(crate) benchmark: Option<std::sync::Arc<BenchmarkView>>,
  }
  
-@@ -1743,6 +1983,7 @@ impl Screen for GraphicsScreen {
-             s.fullbright_held,
+@@ -1815,6 +2055,7 @@ impl Screen for GraphicsScreen {
              &s.running_pack,
+             s.packs_override_leaves,
              offers,
 +            self.touch_view,
              self.benchmark.as_ref().map(std::sync::Arc::as_ptr),
          ))
      }
-@@ -1772,8 +2013,11 @@ impl Screen for GraphicsScreen {
+@@ -1844,8 +2085,11 @@ impl Screen for GraphicsScreen {
              listed: true,
              heading: None,
          };
@@ -7778,7 +7778,7 @@ index 8cfa9e0a..6786d697 100644
              .map(sheet)
              .chain(self.benchmark.iter().map(benchmark::sheet))
              .collect()
-@@ -1799,6 +2043,24 @@ impl Screen for GraphicsScreen {
+@@ -1871,6 +2115,24 @@ impl Screen for GraphicsScreen {
                      Output::Push(OptionsPage::ShaderPacks),
                  ]
              }
@@ -7803,7 +7803,7 @@ index 8cfa9e0a..6786d697 100644
              _ => {
                  item.cycle(s, back, self.framebuffer, &self.output);
                  vec![Output::Event(Event::Changed)]
-@@ -2305,7 +2567,7 @@ mod tests {
+@@ -2377,7 +2639,7 @@ mod tests {
          // Up from Done: the page list's last page.
          ui.set_focus(Some(Target::Done));
          key(&mut ui, &mut s, K::ArrowUp);
@@ -7812,7 +7812,7 @@ index 8cfa9e0a..6786d697 100644
          // Its row wheeled far out of view: Down takes the first row in view, as it is.
          focus_on(&mut ui, Item::Horizon(H::Preset));
          ui.scroll(&s, SIZE, -1000.0);
-@@ -2412,6 +2674,7 @@ mod tests {
+@@ -2484,6 +2746,7 @@ mod tests {
          let mut screen = GraphicsScreen {
              framebuffer: FB,
              output: NONE,
@@ -7820,7 +7820,7 @@ index 8cfa9e0a..6786d697 100644
              benchmark: None,
          };
          let default = Settings::default();
-@@ -2812,7 +3075,7 @@ mod tests {
+@@ -2884,7 +3147,7 @@ mod tests {
              .into_iter()
              .find(|(_, i)| *i == item)
              .map(|(p, _)| p);
@@ -7829,7 +7829,7 @@ index 8cfa9e0a..6786d697 100644
              // Metal draws flat: never offered, so not shown.
              assert_eq!(page, None);
              return;
-@@ -2858,7 +3121,7 @@ mod tests {
+@@ -2930,7 +3193,7 @@ mod tests {
          use crate::graphics::GpuCullingOffer;
          let item = Item::Horizon(H::GpuCulling);
          let at = |item| items().into_iter().position(|(_, i)| i == item);
@@ -8129,7 +8129,7 @@ index 00000000..d8121125
 +    }
 +}
 diff --git a/crates/horizon-client-render/src/lib.rs b/crates/horizon-client-render/src/lib.rs
-index 25d0b2c5..fd78cb5f 100644
+index 2f5e86c5..01a62839 100644
 --- a/crates/horizon-client-render/src/lib.rs
 +++ b/crates/horizon-client-render/src/lib.rs
 @@ -57,6 +57,8 @@ pub mod gfx;
@@ -8401,10 +8401,10 @@ index 00000000..ba273a4a
 +    }
 +}
 diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
-index f4aa339e..8917cc5a 100644
+index dbdacbb1..3e461260 100644
 --- a/crates/horizon-client-render/src/options_ui.rs
 +++ b/crates/horizon-client-render/src/options_ui.rs
-@@ -1562,6 +1562,12 @@ pub enum Page {
+@@ -1585,6 +1585,12 @@ pub enum Page {
      Graphics,
      GraphicsAdvanced,
      GraphicsHdr,
@@ -8417,7 +8417,7 @@ index f4aa339e..8917cc5a 100644
      /// HDR calibration, full screen (`calibration`).
      HdrCalibration,
      /// Horizon's controller settings and button binds.
-@@ -1580,6 +1586,8 @@ pub enum Page {
+@@ -1603,6 +1609,8 @@ pub enum Page {
      /// Horizon Settings: every page Horizon adds, as a mod's settings
      /// screen hangs off vanilla's Options.
      Horizon,
@@ -8426,7 +8426,7 @@ index f4aa339e..8917cc5a 100644
      /// Replay Studio: saved recordings browser and 3D video editor launcher.
      Studio,
      /// AI Agent: agent control on or off, whether an agent is connected, the connection details.
-@@ -1610,6 +1618,10 @@ pub(crate) enum Act {
+@@ -1633,6 +1641,10 @@ pub(crate) enum Act {
      PvpPreset,
      /// PvP & HUD's Edit HUD button.
      HudEditor,
@@ -8437,7 +8437,7 @@ index f4aa339e..8917cc5a 100644
      /// A native mod's key (mod, key) waits for a key; a button of its page.
      /// A key a native mod registered (mod, mapping) waits for a key, or is reset.
      ModKey(usize, usize),
-@@ -1794,6 +1806,10 @@ pub enum Event {
+@@ -1817,6 +1829,10 @@ pub enum Event {
      Credits,
      /// PvP & HUD's Edit HUD: open the HUD editor over the game.
      HudEditor,
@@ -8448,7 +8448,7 @@ index f4aa339e..8917cc5a 100644
      /// Copy how an agent connects (the AI Agent page).
      CopyAgentDetails,
      /// The AI Agent page's recording button: start or stop.
-@@ -1928,6 +1944,8 @@ pub struct OptionsUi {
+@@ -1951,6 +1967,8 @@ pub struct OptionsUi {
      pub studio: crate::studio_ui::StudioUi,
      /// The AI Agent page's status lines (set by the game while it shows).
      pub agent_status: Vec<String>,
@@ -8457,7 +8457,7 @@ index f4aa339e..8917cc5a 100644
      /// A repro recording is running: the AI Agent page's button says stop.
      pub agent_recording: bool,
      /// The Music page's groups (set by the game when it opens the page).
-@@ -2027,6 +2045,7 @@ impl Default for OptionsUi {
+@@ -2050,6 +2068,7 @@ impl Default for OptionsUi {
              split_setup: Default::default(),
              studio: Default::default(),
              agent_status: Vec::new(),
@@ -8465,7 +8465,7 @@ index f4aa339e..8917cc5a 100644
              agent_recording: false,
              music_groups: Vec::new(),
              focus: None,
-@@ -2045,6 +2064,42 @@ impl Default for OptionsUi {
+@@ -2068,6 +2087,42 @@ impl Default for OptionsUi {
          }
      }
  }
@@ -8508,7 +8508,7 @@ index f4aa339e..8917cc5a 100644
  fn option_widget(s: &Settings, opt: Opt, x: f32, y: f32, w: f32) -> Widget {
      // OptionsSubScreen.addContents: the narrator button is active only while
      // the narrator is (`narratorButton.active = narrator.isActive()`).
-@@ -2119,6 +2174,10 @@ enum Row {
+@@ -2142,6 +2197,10 @@ enum Row {
  /// A widget's tooltip (`setTooltip`), unwrapped: drawn while hovered, and
  /// its narration's hint.
  fn tooltip_text(s: &Settings, wd: &Widget) -> Option<Text> {
@@ -8519,7 +8519,7 @@ index f4aa339e..8917cc5a 100644
      let WKind::Button { act, .. } = &wd.kind else {
          let WKind::Slider { opt, .. } = &wd.kind else {
              return None;
-@@ -2144,6 +2203,8 @@ fn tooltip_text(s: &Settings, wd: &Widget) -> Option<Text> {
+@@ -2172,6 +2231,8 @@ fn tooltip_text(s: &Settings, wd: &Widget) -> Option<Text> {
          Act::Push(Page::Accessibility) => Some("options.accessibility.tooltip".into()),
          Act::PvpPreset => Some("horizon.pvp.preset.tooltip".into()),
          Act::HudEditor => Some("horizon.pvp.editor.tooltip".into()),
@@ -8528,7 +8528,7 @@ index f4aa339e..8917cc5a 100644
          _ => None,
      };
      if let Some(key) = key.filter(|key| lang::has(key)) {
-@@ -2505,6 +2566,8 @@ impl OptionsUi {
+@@ -2533,6 +2594,8 @@ impl OptionsUi {
              self.shader.show(at);
          }
          if let Some(at) = Self::graphics_page(page) {
@@ -8537,7 +8537,7 @@ index f4aa339e..8917cc5a 100644
              self.graphics.show(at);
          }
          if let Some(at) = Self::controller_page(page) {
-@@ -2542,7 +2605,8 @@ impl OptionsUi {
+@@ -2570,7 +2633,8 @@ impl OptionsUi {
      /// Whether a video settings screen is open, Horizon's or vanilla's: the fullscreen mode
      /// waits for it to close, and Ctrl with the wheel steps the GUI scale.
      pub fn video_open(&self) -> bool {
@@ -8547,7 +8547,7 @@ index f4aa339e..8917cc5a 100644
      }
      /// Where the graphics screen opens for `page`, if it is one of its pages.
      fn graphics_page(page: Page) -> Option<crate::graphics_ui::Page> {
-@@ -2550,6 +2614,8 @@ impl OptionsUi {
+@@ -2578,6 +2642,8 @@ impl OptionsUi {
              Page::Graphics => Some(crate::graphics_ui::Page::General),
              Page::GraphicsAdvanced => Some(crate::graphics_ui::Page::Advanced),
              Page::GraphicsHdr => Some(crate::graphics_ui::Page::Hdr),
@@ -8556,7 +8556,7 @@ index f4aa339e..8917cc5a 100644
              _ => None,
          }
      }
-@@ -2576,15 +2642,19 @@ impl OptionsUi {
+@@ -2604,15 +2670,19 @@ impl OptionsUi {
              Page::ShaderPacks => "horizon.pages.shader_packs",
              Page::ShaderOptions => "horizon.pages.shader_options",
              Page::PackOptions => "horizon.pack.options.title",
@@ -8579,7 +8579,7 @@ index f4aa339e..8917cc5a 100644
              Page::Credits => "credits_and_attribution.screen.title",
              Page::Horizon => "horizon.pages.settings",
              Page::Studio => "horizon.pages.studio",
-@@ -2891,6 +2961,41 @@ impl OptionsUi {
+@@ -2923,6 +2993,41 @@ impl OptionsUi {
                  rows
              }
              Page::Horizon => self.horizon_rows(s),
@@ -8621,7 +8621,7 @@ index f4aa339e..8917cc5a 100644
              Page::Agent => {
                  let mut rows = vec![Row::Buttons(
                      self.extra_button(s, crate::extras::Item::AgentControl),
-@@ -3079,6 +3184,17 @@ impl OptionsUi {
+@@ -3117,6 +3222,17 @@ impl OptionsUi {
                      ),
                      None,
                  ));
@@ -8639,7 +8639,7 @@ index f4aa339e..8917cc5a 100644
                  self.filter_option_rows(rows)
              }
              Page::Mouse => pairs(MOUSE_OPTIONS),
-@@ -3565,6 +3681,14 @@ impl OptionsUi {
+@@ -3603,6 +3719,14 @@ impl OptionsUi {
                                  events.push(Event::Changed);
                              }
                          }
@@ -8654,7 +8654,7 @@ index f4aa339e..8917cc5a 100644
                          Act::PlayMusicTrack(event, track) => {
                              events.push(Event::PlayMusicTrack(event.clone(), track.clone()));
                          }
-@@ -4630,6 +4754,14 @@ impl OptionsUi {
+@@ -4670,6 +4794,14 @@ impl OptionsUi {
                                  events.push(Event::Changed);
                              }
                          }
@@ -8669,7 +8669,7 @@ index f4aa339e..8917cc5a 100644
                          Act::PlayMusicTrack(event, track) => {
                              events.push(Event::PlayMusicTrack(event, track.clone()));
                          }
-@@ -8157,6 +8289,8 @@ mod tests {
+@@ -8625,6 +8757,8 @@ mod tests {
                      Item::Vanilla(o) => format!("{o:?}"),
                      Item::Horizon(h) => format!("graphics:{h:?}"),
                      Item::Extra(e) => format!("extra:{e:?}"),
@@ -8678,7 +8678,7 @@ index f4aa339e..8917cc5a 100644
                      // Benchmark actions and measurements are not settings.
                      Item::Benchmark(_) => continue,
                  };
-@@ -8182,6 +8316,8 @@ mod tests {
+@@ -8650,6 +8784,8 @@ mod tests {
                          Act::Cycle(opt) => format!("{opt:?}"),
                          Act::Extra(e) => format!("extra:{e:?}"),
                          Act::PvpPreset => "pvp-preset".to_owned(),
@@ -8687,7 +8687,7 @@ index f4aa339e..8917cc5a 100644
                          Act::Push(to) => {
                              ways_in
                                  .entry(format!("{to:?}"))
-@@ -8248,8 +8384,8 @@ mod tests {
+@@ -8716,8 +8852,8 @@ mod tests {
                      Opt::GraphicsBackend => "graphics-api".to_owned(),
                      o => format!("{o:?}"),
                  };
@@ -8698,7 +8698,7 @@ index f4aa339e..8917cc5a 100644
                      continue;
                  }
                  assert!(
-@@ -8352,6 +8488,96 @@ mod tests {
+@@ -8820,6 +8956,96 @@ mod tests {
          assert!(pushes(&mut ui).contains(&Page::Controller));
      }
  
@@ -8796,7 +8796,7 @@ index f4aa339e..8917cc5a 100644
      fn sound_device_button_in_sound_page_and_cycles() {
          let mut s = Settings::default();
 diff --git a/crates/horizon-client-render/src/options_ui/layout.rs b/crates/horizon-client-render/src/options_ui/layout.rs
-index 24829e60..d6ab4d4b 100644
+index 2e6d7d06..eb82102f 100644
 --- a/crates/horizon-client-render/src/options_ui/layout.rs
 +++ b/crates/horizon-client-render/src/options_ui/layout.rs
 @@ -709,6 +709,10 @@ impl OptionsUi {
@@ -8811,10 +8811,10 @@ index 24829e60..d6ab4d4b 100644
          self.row_bands = rows
              .bands
 diff --git a/crates/horizon-client-render/src/options_ui_pages.rs b/crates/horizon-client-render/src/options_ui_pages.rs
-index 49c330a1..3f6634f8 100644
+index 5c4957fc..4e4d43f6 100644
 --- a/crates/horizon-client-render/src/options_ui_pages.rs
 +++ b/crates/horizon-client-render/src/options_ui_pages.rs
-@@ -81,6 +81,8 @@ pub(super) fn horizon_page_tooltip(page: Page) -> Option<&'static str> {
+@@ -86,6 +86,8 @@ pub(super) fn horizon_page_tooltip(page: Page) -> Option<&'static str> {
          Page::Controller => "horizon.pages.controller.tooltip",
          Page::Extras => "horizon.pages.extras.tooltip",
          Page::Pvp => "horizon.pages.pvp.tooltip",
@@ -8824,7 +8824,7 @@ index 49c330a1..3f6634f8 100644
          Page::SplitProfiles => "horizon.pages.split_profiles.tooltip",
          Page::ShaderPacks => "horizon.pages.shader_packs.tooltip",
 diff --git a/crates/horizon-client-render/src/settings.rs b/crates/horizon-client-render/src/settings.rs
-index 8528dc51..a1ebd377 100644
+index eade8fe9..6896091a 100644
 --- a/crates/horizon-client-render/src/settings.rs
 +++ b/crates/horizon-client-render/src/settings.rs
 @@ -249,6 +249,16 @@ pub struct Settings {
@@ -8844,7 +8844,7 @@ index 8528dc51..a1ebd377 100644
      /// The Horizon mods turned on (`horizon-mods.txt`), all off by default.
      pub mods: crate::mod_list::ModList,
      /// The packs in `shaderpacks/`, listed when the Shader Packs page opens; the pick is
-@@ -342,6 +352,11 @@ impl Default for Settings {
+@@ -345,6 +355,11 @@ impl Default for Settings {
              fullbright_held: false,
              controller: Default::default(),
              extras: Default::default(),
@@ -8856,7 +8856,7 @@ index 8528dc51..a1ebd377 100644
              mods: Default::default(),
              shader_packs: Vec::new(),
              shader_options: None,
-@@ -399,6 +414,39 @@ impl Settings {
+@@ -411,6 +426,39 @@ impl Settings {
          // The controller's lines end their load: the settings made from P1's already hold them.
          crate::gamepad::store::loaded();
      }
@@ -8896,7 +8896,7 @@ index 8528dc51..a1ebd377 100644
      pub fn load(path: &Path) -> Self {
          let mut horizon = path
              .parent()
-@@ -420,6 +468,41 @@ impl Settings {
+@@ -432,6 +480,41 @@ impl Settings {
              .and_then(|dir| fs::read_to_string(dir.join(crate::extras::FILE)).ok())
              .unwrap_or_default();
          let mut extras = crate::extras::Extras::parse(&extras_text);
@@ -8938,7 +8938,7 @@ index 8528dc51..a1ebd377 100644
          // The settings stores of the crates above the engine: their lines of this file, or of
          // their own (docs/layers.md, "Platform registries").
          horizon_hooks::settings::engine::load(&mut |file| match path.parent() {
-@@ -446,6 +529,11 @@ impl Settings {
+@@ -458,6 +541,11 @@ impl Settings {
                      horizon,
                      controller,
                      extras,
@@ -8950,7 +8950,7 @@ index 8528dc51..a1ebd377 100644
                      mods,
                      ..parsed
                  }
-@@ -454,6 +542,11 @@ impl Settings {
+@@ -466,6 +554,11 @@ impl Settings {
                  horizon,
                  controller,
                  extras,
@@ -8962,7 +8962,7 @@ index 8528dc51..a1ebd377 100644
                  mods,
                  ..Self::default()
              },
-@@ -595,6 +688,11 @@ impl Settings {
+@@ -607,6 +700,11 @@ impl Settings {
              fullbright_held: false,
              controller: Default::default(),
              extras: Default::default(),
@@ -8974,7 +8974,7 @@ index 8528dc51..a1ebd377 100644
              mods: Default::default(),
              shader_packs: Vec::new(),
              shader_options: None,
-@@ -785,6 +883,11 @@ impl Settings {
+@@ -798,6 +896,11 @@ impl Settings {
              horizon,
              controller: self.controller.clone(),
              extras: self.extras.clone(),
@@ -8986,7 +8986,7 @@ index 8528dc51..a1ebd377 100644
              mods: self.mods.clone(),
              video_modes: self.video_modes.clone(),
              ..parsed
-@@ -824,6 +927,27 @@ impl Settings {
+@@ -837,6 +940,27 @@ impl Settings {
              extras.emote_key = self.keys.get("key.emote").to_owned();
              extras.fullbright_key = self.keys.get("key.fullbright").to_owned();
              extras.save(dir);
@@ -9015,10 +9015,10 @@ index 8528dc51..a1ebd377 100644
              self.mods.save(&crate::logging::shared_dir(dir));
          }
 diff --git a/crates/horizon-client/assets/horizon/lang/en_us.json b/crates/horizon-client/assets/horizon/lang/en_us.json
-index 4ff9bcff..5791105e 100644
+index b4574305..fc5aae1d 100644
 --- a/crates/horizon-client/assets/horizon/lang/en_us.json
 +++ b/crates/horizon-client/assets/horizon/lang/en_us.json
-@@ -282,6 +282,8 @@
+@@ -283,6 +283,8 @@
    "horizon.pages.shader_packs.tooltip": "Shader packs from the shaderpacks folder: Horizon's own and those in the shaders/ format. One runs at a time.",
    "horizon.pages.mods.tooltip": "Mods made for Horizon, from the horizon-mods folder. Each runs in a sandbox.",
    "horizon.pages.open.controller": "Controller Settings...",
@@ -9027,7 +9027,7 @@ index 4ff9bcff..5791105e 100644
    "horizon.pages.open.split_setup": "Splitscreen...",
    "horizon.pages.open.extras": "Extras...",
    "horizon.pages.open.mods": "Mods...",
-@@ -865,6 +867,98 @@
+@@ -897,6 +899,98 @@
    "horizon.pages.pvp": "PvP & HUD",
    "horizon.pages.pvp.tooltip": "Crosshair, HUD and PvP settings, all off by default. Nothing here shows what vanilla doesn't.",
    "horizon.pages.open.pvp": "PvP & HUD...",
@@ -9126,7 +9126,7 @@ index 4ff9bcff..5791105e 100644
    "horizon.pvp.header.crosshair": "Crosshair",
    "horizon.pvp.crosshair": "Custom crosshair",
    "horizon.pvp.crosshair_shape": "Shape",
-@@ -1143,6 +1237,19 @@
+@@ -1175,6 +1269,19 @@
    "horizon.recipe_transfer.no_room": "Inventory full",
    "horizon.recipe_transfer.unavailable": "Recipe does not fit this menu",
    "horizon.recipe_transfer.unsupported": "Server requires a known recipe",
@@ -9147,10 +9147,10 @@ index 4ff9bcff..5791105e 100644
    "horizon.debug.pass_detail.inside_passes": "timestamps inside passes",
    "horizon.debug.pass_detail.separate_passes": "separate passes, adds GPU time",
 diff --git a/crates/horizon-client/src/client_lib.rs b/crates/horizon-client/src/client_lib.rs
-index d5d87910..22add398 100644
+index bb7bd66f..87bf1891 100644
 --- a/crates/horizon-client/src/client_lib.rs
 +++ b/crates/horizon-client/src/client_lib.rs
-@@ -232,11 +232,14 @@ pub use horizon_client_input::actions;
+@@ -234,11 +234,14 @@ pub use horizon_client_input::actions;
  pub use horizon_client_input::clipboard;
  pub use horizon_client_input::gamepad;
  pub use horizon_client_input::gameplay_guide;
@@ -9166,7 +9166,7 @@ index d5d87910..22add398 100644
  pub use horizon_client_input::keybinds;
  pub use horizon_client_input::keymapping;
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 46b35f54..9ecb1043 100644
+index da9e0a77..b4138a0d 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -94,7 +94,7 @@ use loading_window::{
@@ -9195,7 +9195,7 @@ index 46b35f54..9ecb1043 100644
              Screen::Studio => "studio",
          }
      }
-@@ -1164,6 +1167,10 @@ struct Game<'a> {
+@@ -1190,6 +1193,10 @@ struct Game<'a> {
      focus_after_run: Option<bool>,
      /// Whether the window currently accepts input method events.
      ime_allowed: bool,
@@ -9206,7 +9206,7 @@ index 46b35f54..9ecb1043 100644
      /// The candidate window's area last given to the window, in pixels.
      ime_area: Option<[i32; 4]>,
      /// When the window lost focus, while it is still without
-@@ -1198,7 +1205,8 @@ struct Game<'a> {
+@@ -1224,7 +1231,8 @@ struct Game<'a> {
      window: Option<Arc<Window>>,
      /// What `window_resize` last reported: the physical size and the GUI settings behind the scaled size.
      resize_state: Option<ResizeState>,
@@ -9216,10 +9216,11 @@ index 46b35f54..9ecb1043 100644
      /// Avoid an endless rebuild loop if the new device is lost as well.
      last_device_recovery: Option<Instant>,
      /// Whether this run wrote a device-loss marker, and when it may go (`gfx::safe_start`).
-@@ -1474,6 +1482,14 @@ struct Game<'a> {
+@@ -1506,9 +1514,20 @@ struct Game<'a> {
      /// `MinecraftServer.ticksUntilAutosave`: the ticks left before the next
      /// autosave, counted down a tick at a time.
      ticks_until_autosave: i64,
++<<<<<<< f102d55d28fe7bff68547cfed8265a940b666f30
 +    /// Fingers on a touch screen (the phone): see `game/touch.rs`.
 +    touch: touch::TouchState,
 +    /// Cursor mode (`game/touch_cursor.rs`): the finger moves a drawn pointer like a trackpad.
@@ -9228,10 +9229,15 @@ index 46b35f54..9ecb1043 100644
 +    last_suspend_save: Option<Instant>,
 +    /// Auto Performance: the memory watcher and the caps it sets (`game/auto_performance.rs`).
 +    auto_performance: auto_performance::AutoPerformance,
++=======
+     /// Autosaves that failed in a row since the last one that wrote the world: each is tried again
+     /// `AUTOSAVE_RETRY_TICKS` later (game/world/levels.rs), and only some are logged.
+     autosave_failures: u32,
++>>>>>>> 89c7063cb60137ffba9621d1557be1739884294e
      applied_modifiers: Vec<(String, String)>,
      experience: Experience,
      orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
-@@ -5205,6 +5221,7 @@ impl Game<'_> {
+@@ -5359,6 +5378,7 @@ impl Game<'_> {
          self.frame_graph
              .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
          self.draw_pad_over_hud(batch);
@@ -9239,7 +9245,7 @@ index 46b35f54..9ecb1043 100644
      }
      #[cfg(test)]
      fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
-@@ -5727,6 +5744,7 @@ impl Game<'_> {
+@@ -5883,6 +5903,7 @@ impl Game<'_> {
              Screen::BlockEditor => self.draw_block_editor(batch),
              Screen::DebugOptions => self.draw_debug_options(batch),
              Screen::HudEditor => self.draw_hud_editor(batch),
@@ -9247,7 +9253,7 @@ index 46b35f54..9ecb1043 100644
              Screen::Studio => {
                  self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
                  self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
-@@ -7921,7 +7939,7 @@ impl Game<'_> {
+@@ -8009,7 +8030,7 @@ impl Game<'_> {
      }
      /// Rebuild GPU-owned state after the backend reports device loss.
      fn recover_device(&mut self) -> Result<()> {
@@ -9256,7 +9262,7 @@ index 46b35f54..9ecb1043 100644
              return Ok(());
          }
          self.abort_export(Some("the graphics device was lost".into()));
-@@ -8701,7 +8719,7 @@ impl Game<'_> {
+@@ -8801,7 +8822,7 @@ impl Game<'_> {
          let rendered = match self.render() {
              // The callback can fire during this frame; rebuild on
              // the next redraw rather than exiting on its error.
@@ -9265,7 +9271,7 @@ index 46b35f54..9ecb1043 100644
              result => result?,
          };
          self.finish_render_frame(elapsed);
-@@ -9856,6 +9874,11 @@ impl Game<'_> {
+@@ -9944,6 +9965,11 @@ impl Game<'_> {
      /// it a handler both can call and a `gamepad::Route` (screenshot and fullscreen do this). A
      /// screen's own raw keys, text and mods' key hooks stay raw on purpose.
      fn handle_window_event_inner(&mut self, event_loop: &dyn EventLoopCtl, mut event: WindowEvent) {
@@ -9277,7 +9283,7 @@ index 46b35f54..9ecb1043 100644
          let pressed = match &event {
              WindowEvent::KeyboardInput { event, .. } => {
                  event.state == ElementState::Pressed && !event.repeat
-@@ -10408,6 +10431,9 @@ impl Game<'_> {
+@@ -10499,6 +10525,9 @@ impl Game<'_> {
                          if self.screen == Screen::HudEditor {
                              self.hud_editor_drag();
                          }
@@ -9287,7 +9293,7 @@ index 46b35f54..9ecb1043 100644
                          if self.screen == Screen::WorldOptions {
                              self.world_options_drag();
                          }
-@@ -10845,6 +10871,12 @@ impl Game<'_> {
+@@ -10950,6 +10979,12 @@ impl Game<'_> {
                          Screen::HudEditor if button == MouseButton::Left => {
                              self.hud_editor_release()
                          }
@@ -9300,7 +9306,7 @@ index 46b35f54..9ecb1043 100644
                          Screen::ConfirmLink if pressed && button == MouseButton::Left => {
                              self.confirm_link_click()
                          }
-@@ -10958,6 +10990,16 @@ impl Game<'_> {
+@@ -11063,6 +11098,16 @@ impl Game<'_> {
                          } else {
                              self.keys.remove(&key);
                          }
@@ -9317,7 +9323,7 @@ index 46b35f54..9ecb1043 100644
                      }
                  }
                  WindowEvent::KeyboardInput { event, .. }
-@@ -11382,11 +11424,16 @@ impl Game<'_> {
+@@ -11514,11 +11559,16 @@ impl Game<'_> {
                      }
                      if let Some(server) = &self.integrated {
                          server.set_paused(self.pause);
@@ -9339,16 +9345,25 @@ index 46b35f54..9ecb1043 100644
                          server.set_legacy_rules(self.settings.extras.pvp.combat.rules);
                      }
                      self.clock.end_frame(self.pause);
-@@ -11446,6 +11493,8 @@ impl Game<'_> {
+@@ -11579,11 +11629,17 @@ impl Game<'_> {
+                         if horizon_threads::alloc_count::ON {
                              self.record_frame_allocs();
                          }
-                         self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
++<<<<<<< f102d55d28fe7bff68547cfed8265a940b666f30
++                        self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
 +                        // iMC: the iOS app's session log counts frames and their times (`frame_probe`).
 +                        horizon_client_input::frame_probe::record(elapsed.as_nanos() as u64);
++=======
+                         if let Some(presented) = presented_elapsed {
+                             self.debug_charts
+                                 .frame_times
+                                 .log(presented.as_nanos() as i64);
+                         }
++>>>>>>> 89c7063cb60137ffba9621d1557be1739884294e
                          if self.frames == 0 {
                              // The launcher times Play to this line (launcher/src/perf.rs).
                              log::info!(
-@@ -11558,6 +11607,24 @@ impl<'a> Game<'a> {
+@@ -11698,6 +11754,24 @@ impl<'a> Game<'a> {
          audio: Audio,
          prepared: Option<GameCpuResources>,
      ) -> Result<Self> {
@@ -9373,7 +9388,7 @@ index 46b35f54..9ecb1043 100644
          let phase = match Self::mod_phase_for_construction() {
              mod_api::__private::ModPhase::Packages if cfg!(test) => {
                  mod_api::__private::ModPhase::World
-@@ -11614,7 +11681,7 @@ impl<'a> Game<'a> {
+@@ -11754,7 +11828,7 @@ impl<'a> Game<'a> {
              &gui.atlas.translucent,
          );
          let resource_source = pack.source.clone();
@@ -9382,7 +9397,7 @@ index 46b35f54..9ecb1043 100644
              structure_spawns: horizon_client::mobs::spawn_selection::StructureSpawns::load(
                  &options.resources,
              ),
-@@ -11728,6 +11795,8 @@ impl<'a> Game<'a> {
+@@ -11869,6 +11943,8 @@ impl<'a> Game<'a> {
              unclaimed_modifiers: None,
              focus_after_run: None,
              ime_allowed: false,
@@ -9391,18 +9406,22 @@ index 46b35f54..9ecb1043 100644
              ime_area: None,
              focus_lost: None,
              modifiers: winit::keyboard::ModifiersState::empty(),
-@@ -11893,6 +11962,10 @@ impl<'a> Game<'a> {
+@@ -12037,7 +12113,14 @@ impl<'a> Game<'a> {
              autosaving: false,
              // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
              ticks_until_autosave: 6000,
++<<<<<<< f102d55d28fe7bff68547cfed8265a940b666f30
 +            touch: Default::default(),
 +            cursor_mode: Default::default(),
 +            last_suspend_save: None,
 +            auto_performance: Default::default(),
++=======
+             autosave_failures: 0,
++>>>>>>> 89c7063cb60137ffba9621d1557be1739884294e
              applied_modifiers: Vec::new(),
              experience: Experience::default(),
              orbs: Default::default(),
-@@ -12272,7 +12345,7 @@ impl<'a> Game<'a> {
+@@ -12429,7 +12512,7 @@ impl<'a> Game<'a> {
              requested_camera_type: Default::default(),
              fangs: Default::default(),
              player_model: None,
@@ -9411,7 +9430,7 @@ index 46b35f54..9ecb1043 100644
          game.reset_entity_residency();
          Ok(game)
      }
-@@ -12379,7 +12452,12 @@ pub(crate) fn run_with(
+@@ -12536,7 +12619,12 @@ pub(crate) fn run_with(
      horizon_world::datafix::set_resources(
          &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
      );
@@ -9425,7 +9444,7 @@ index 46b35f54..9ecb1043 100644
          // The game build started by hand (the release's zip), not by the
          // launcher: a window says where to get it. Scripts and servers get
          // the error.
-@@ -12520,6 +12598,21 @@ pub(crate) fn run_with(
+@@ -12677,6 +12765,21 @@ pub(crate) fn run_with(
      if !synchronous_startup(&options) {
          return run_loading(options, early_settings, vanilla_root, None, started);
      }
@@ -9447,7 +9466,7 @@ index 46b35f54..9ecb1043 100644
      let mut pack_error = None;
      let selected_root = packs::startup_root(
          &vanilla_root,
-@@ -12576,7 +12669,7 @@ pub(crate) fn run_with(
+@@ -12733,7 +12836,7 @@ pub(crate) fn run_with(
              );
              game.settings.save(&Game::options_path());
          }
@@ -9457,10 +9476,10 @@ index 46b35f54..9ecb1043 100644
      Ok(())
  }
 diff --git a/crates/horizon-client/src/game/interface/chat.rs b/crates/horizon-client/src/game/interface/chat.rs
-index 4819c2c9..6dc7f438 100644
+index 3eaed7b3..d8d227b6 100644
 --- a/crates/horizon-client/src/game/interface/chat.rs
 +++ b/crates/horizon-client/src/game/interface/chat.rs
-@@ -1318,6 +1318,26 @@ impl Game<'_> {
+@@ -1336,6 +1336,26 @@ impl Game<'_> {
          };
          self.chat_key_code(key, event.text.as_deref());
      }
@@ -9488,10 +9507,10 @@ index 4819c2c9..6dc7f438 100644
      pub(super) fn chat_key_code(&mut self, key: KeyCode, typed_text: Option<&str>) {
          // Tab shows the list with what mods add to the text so far.
 diff --git a/crates/horizon-client/src/game/interface/debug_options.rs b/crates/horizon-client/src/game/interface/debug_options.rs
-index 14941bba..e38ff04c 100644
+index 7e8b72d6..de54c968 100644
 --- a/crates/horizon-client/src/game/interface/debug_options.rs
 +++ b/crates/horizon-client/src/game/interface/debug_options.rs
-@@ -547,6 +547,7 @@ fn debug_options_interrupts(screen: Screen, playing_overlay: bool) -> bool {
+@@ -561,6 +561,7 @@ fn debug_options_interrupts(screen: Screen, playing_overlay: bool) -> bool {
          | Screen::Win
          | Screen::DebugOptions
          | Screen::HudEditor
@@ -9500,10 +9519,10 @@ index 14941bba..e38ff04c 100644
          | Screen::EmoteWheel => false,
      }
 diff --git a/crates/horizon-client/src/game/interface/dedicated/mod.rs b/crates/horizon-client/src/game/interface/dedicated/mod.rs
-index 55ac9274..025c6e71 100644
+index cae6faec..a038c692 100644
 --- a/crates/horizon-client/src/game/interface/dedicated/mod.rs
 +++ b/crates/horizon-client/src/game/interface/dedicated/mod.rs
-@@ -2607,7 +2607,7 @@ impl Game<'_> {
+@@ -2830,7 +2830,7 @@ impl Game<'_> {
          self.streaming.radius = streaming_radius(
              self.is_dedicated_server(),
              guest.is_some(),
@@ -9652,7 +9671,7 @@ index 1d0ead6a..623ebf91 100644
  }
  
 diff --git a/crates/horizon-client/src/game/interface/options.rs b/crates/horizon-client/src/game/interface/options.rs
-index 92ce2448..43b6c0db 100644
+index 64bdb491..ac798ce4 100644
 --- a/crates/horizon-client/src/game/interface/options.rs
 +++ b/crates/horizon-client/src/game/interface/options.rs
 @@ -443,6 +443,7 @@ impl Game<'_> {
@@ -9672,7 +9691,7 @@ index 92ce2448..43b6c0db 100644
                  // AccessibilityOptionsScreen's link button: ConfirmLinkScreen
                  // back to the options screen.
                  Event::AccessibilityHelp => {
-@@ -657,6 +660,8 @@ impl Game<'_> {
+@@ -662,6 +665,8 @@ impl Game<'_> {
              self.reload_packs();
          }
          self.apply_fullscreen();
@@ -9681,7 +9700,7 @@ index 92ce2448..43b6c0db 100644
          // A failed HDR start that named no driver becomes the window's driver's, and another
          // driver's is dropped, so HDR output is tried again.
          if let Some(driver) = self.renderer.as_ref().and_then(|r| r.hdr_driver())
-@@ -683,7 +688,8 @@ impl Game<'_> {
+@@ -688,7 +693,8 @@ impl Game<'_> {
              if !s.horizon.dynamic_resolution {
                  self.dynamic_resolution.reset();
              }
@@ -9692,7 +9711,7 @@ index 92ce2448..43b6c0db 100644
              r.set_frame_generation(
                  s.horizon.frame_generation != horizon_client::graphics::FrameGeneration::Off,
 diff --git a/crates/horizon-client/src/game/interface/pad/hardware.rs b/crates/horizon-client/src/game/interface/pad/hardware.rs
-index 993c3a3a..6b5737e7 100644
+index 9e1c648c..e3befe24 100644
 --- a/crates/horizon-client/src/game/interface/pad/hardware.rs
 +++ b/crates/horizon-client/src/game/interface/pad/hardware.rs
 @@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
@@ -9704,7 +9723,7 @@ index 993c3a3a..6b5737e7 100644
  mod sdl_row;
  mod trigger_effects;
  mod triggers;
-@@ -57,6 +59,11 @@ pub(super) struct Devices {
+@@ -59,6 +61,11 @@ pub(super) struct Devices {
      routed: Option<Vec<Value>>,
      /// While `PadRouter` has the reader and isn't lending it: vibrations it hasn't played yet.
      routed_rumbles: Vec<gamepad::Pulse>,
@@ -9716,7 +9735,7 @@ index 993c3a3a..6b5737e7 100644
  }
  
  /// `pad status`'s line for a controller. `uuid` is the id an SDL mapping row starts with, so a
-@@ -100,8 +107,19 @@ impl Devices {
+@@ -189,8 +196,19 @@ impl Devices {
              (None, Some(routed)) => routed.clone(),
              (None, None) => Vec::new(),
          };
@@ -9737,7 +9756,7 @@ index 993c3a3a..6b5737e7 100644
              "controllers": pads,
              "dualsense_output": self.output.as_ref().and_then(|o| o.open()).map(|t| format!("{t:?}")),
              "pad_output": self.xbox_output.as_ref().and_then(|o| o.open()).map(|t| format!("{t:?}")),
-@@ -344,6 +362,11 @@ impl Pads {
+@@ -446,6 +464,11 @@ impl Pads {
      /// Drain gilrs' events and read the active pad (opening gilrs the first time).
      pub(super) fn read(&mut self) -> PadState {
          self.start();
@@ -9749,7 +9768,7 @@ index 993c3a3a..6b5737e7 100644
          let Some(gilrs) = self.devices.gilrs.as_mut() else {
              return PadState::default();
          };
-@@ -1070,6 +1093,12 @@ impl Game<'_> {
+@@ -1231,6 +1254,12 @@ impl Game<'_> {
              ));
              return;
          }
@@ -9847,10 +9866,10 @@ index 00000000..bc963b83
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/interface/pad/mod.rs b/crates/horizon-client/src/game/interface/pad/mod.rs
-index d4efe148..8732508e 100644
+index 906ec546..9904497b 100644
 --- a/crates/horizon-client/src/game/interface/pad/mod.rs
 +++ b/crates/horizon-client/src/game/interface/pad/mod.rs
-@@ -71,6 +71,10 @@ pub(super) struct Pads {
+@@ -69,6 +69,10 @@ pub(super) struct Pads {
      devices: hardware::Devices,
      /// The virtual pad of `horizon-ctl pad`.
      injected: PadState,
@@ -9861,7 +9880,7 @@ index d4efe148..8732508e 100644
      /// The virtual pad was in use at the last poll.
      virtual_input: bool,
      /// Buttons a `pad ... tap` releases at the next poll.
-@@ -314,7 +318,11 @@ impl Pads {
+@@ -310,7 +314,11 @@ impl Pads {
  
      /// A replay's pad button, in place of `pad`'s line.
      pub(super) fn inject_button(&mut self, button: Button, down: bool) {
@@ -9874,7 +9893,7 @@ index d4efe148..8732508e 100644
      }
      /// Splitscreen: this player's pad state, from `source`. Another pad, or
      /// none: the old one's A going away isn't a release.
-@@ -353,6 +361,7 @@ impl Pads {
+@@ -349,6 +357,7 @@ impl Pads {
          self.radial.cancel();
          self.menu.stop_craft();
          self.injected = PadState::default();
@@ -9882,7 +9901,7 @@ index d4efe148..8732508e 100644
      }
  
      /// Whether a held button's press went to `action`, including releases delayed until the next
-@@ -410,7 +419,8 @@ impl Game<'_> {
+@@ -398,7 +407,8 @@ impl Game<'_> {
  
      /// Once per loop iteration: read the pads and act on button changes.
      pub(super) fn poll_pads(&mut self, event_loop: &dyn EventLoopCtl) {
@@ -9892,7 +9911,7 @@ index d4efe148..8732508e 100644
          let context = self.pad_context();
          if let Some(old) = self.pad.context.filter(|old| *old != context) {
              if old.screen != context.screen {
-@@ -470,7 +480,7 @@ impl Game<'_> {
+@@ -458,7 +468,7 @@ impl Game<'_> {
          }
          self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
          self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
@@ -9901,7 +9920,7 @@ index d4efe148..8732508e 100644
          for button in std::mem::take(&mut self.pad.taps) {
              self.pad.injected.set(button, false);
          }
-@@ -490,7 +500,9 @@ impl Game<'_> {
+@@ -478,7 +488,9 @@ impl Game<'_> {
              }
              return;
          }
@@ -9911,7 +9930,7 @@ index d4efe148..8732508e 100644
          for (i, (stick, deadzone)) in [
              (&mut state.left, self.settings.controller.move_deadzone),
              (&mut state.right, self.settings.controller.look_deadzone),
-@@ -592,7 +604,7 @@ impl Game<'_> {
+@@ -570,7 +582,7 @@ impl Game<'_> {
      }
  
      /// End held actions and captures before another context receives input.
@@ -9921,10 +9940,10 @@ index d4efe148..8732508e 100644
          // change the recipe book's category as it comes up, nor a cancelled radial menu
          // commit when its opener comes up.
 diff --git a/crates/horizon-client/src/game/interface/pad_menu.rs b/crates/horizon-client/src/game/interface/pad_menu.rs
-index d99a383c..f773b51c 100644
+index 4e761aa0..0ef48e78 100644
 --- a/crates/horizon-client/src/game/interface/pad_menu.rs
 +++ b/crates/horizon-client/src/game/interface/pad_menu.rs
-@@ -392,6 +392,7 @@ impl Game<'_> {
+@@ -398,6 +398,7 @@ impl Game<'_> {
          matches!(
              self.screen,
              Screen::HudEditor
@@ -9980,7 +9999,7 @@ index 40325f7b..7d6d4c22 100644
          self.profile.perf.frame_with_gpu(
              t,
 diff --git a/crates/horizon-client/src/game/interface/render_settings.rs b/crates/horizon-client/src/game/interface/render_settings.rs
-index 457eea14..7c53adb7 100644
+index 7ef49fc3..c42b4801 100644
 --- a/crates/horizon-client/src/game/interface/render_settings.rs
 +++ b/crates/horizon-client/src/game/interface/render_settings.rs
 @@ -28,13 +28,13 @@ impl Game<'_> {
@@ -10034,7 +10053,7 @@ index 457eea14..7c53adb7 100644
          server_distance.map_or(distance, |server| {
              distance.min(server.saturating_add(1)).max(2)
          })
-@@ -300,14 +305,14 @@ impl Game<'_> {
+@@ -301,14 +306,14 @@ impl Game<'_> {
          horizon_client::ui_theme::reset_atlas();
      }
  
@@ -10051,7 +10070,7 @@ index 457eea14..7c53adb7 100644
          self.adopt(renderer, false);
      }
  
-@@ -332,7 +337,7 @@ impl Game<'_> {
+@@ -333,7 +338,7 @@ impl Game<'_> {
  
      /// `adopt_renderer`; with `world_kept`, a renderer that took the old one's sections and far
      /// tiles (`Renderer::take_world`): they and the meshes on their way stay.
@@ -10083,10 +10102,10 @@ index 8c12b2f5..2d9472f8 100644
              // WinScreen.extractBackground: the poem fills the screen with the End portal, the
              // credits alone blur. Game::menu_blur knows which one rolls.
 diff --git a/crates/horizon-client/src/game/interface/startup_menu.rs b/crates/horizon-client/src/game/interface/startup_menu.rs
-index d88543aa..e929ad54 100644
+index a1a3979b..3c8479a8 100644
 --- a/crates/horizon-client/src/game/interface/startup_menu.rs
 +++ b/crates/horizon-client/src/game/interface/startup_menu.rs
-@@ -400,6 +400,52 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
+@@ -403,6 +403,52 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
          .unwrap_or("Box<dyn Any>")
  }
  
@@ -10139,7 +10158,7 @@ index d88543aa..e929ad54 100644
  /// Each generation has its own channel and progress. Pack changes wait for the
  /// old tail before starting another generation, including cache/global writes.
  pub(super) fn spawn_loader(
-@@ -416,10 +462,26 @@ pub(super) fn spawn_loader(
+@@ -419,10 +465,26 @@ pub(super) fn spawn_loader(
      let mut mod_sources = options.mods.clone();
      mod_sources.capture_code_switches(&settings.mods.disabled);
      let world = launch_world(options).map(str::to_owned);
@@ -10166,7 +10185,7 @@ index d88543aa..e929ad54 100644
              let mut pack_error = None;
              let root =
                  packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
-@@ -455,6 +517,8 @@ pub(super) fn spawn_loader(
+@@ -458,6 +520,8 @@ pub(super) fn spawn_loader(
  }
  
  impl Loading {
@@ -10175,7 +10194,7 @@ index d88543aa..e929ad54 100644
      pub(super) fn poll_menu_resources(&mut self) -> Result<()> {
          // Once `Done` arrived the generation is over: the caller may have taken
          // its result, and the finished loader's channel is closed.
-@@ -756,7 +820,11 @@ impl Loading {
+@@ -759,7 +823,11 @@ impl Loading {
                  }
                  // Mods' settings pages open only in a running game.
                  // The HUD editor needs a world: its button is inactive here.
@@ -10188,7 +10207,7 @@ index d88543aa..e929ad54 100644
                  // The startup menu runs before the game opens a control socket,
                  // and before its sound engine (no clicks, no volume previews,
                  // and no music tracks to list or play).
-@@ -858,6 +926,8 @@ impl Loading {
+@@ -861,6 +929,8 @@ impl Loading {
  
      fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
          match action {
@@ -10197,7 +10216,7 @@ index d88543aa..e929ad54 100644
              Action::Quit => event_loop.exit(),
              Action::Options => self.open_menu_options(Page::Main),
              Action::Accessibility => self.open_menu_options(Page::Accessibility),
-@@ -1458,6 +1528,15 @@ impl Loading {
+@@ -1463,6 +1533,15 @@ impl Loading {
          {
              key_focus::draw_outline(&gui.atlas, batch, focus);
          }
@@ -12467,10 +12486,10 @@ index 00000000..18491365
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/network/remote/connection.rs b/crates/horizon-client/src/game/network/remote/connection.rs
-index 2c0f43d5..62cdbde3 100644
+index cb7573c2..9eec38df 100644
 --- a/crates/horizon-client/src/game/network/remote/connection.rs
 +++ b/crates/horizon-client/src/game/network/remote/connection.rs
-@@ -252,7 +252,7 @@ impl Game<'_> {
+@@ -265,7 +265,7 @@ impl Game<'_> {
              self.res.threads(),
          );
          streaming.remote = true;
@@ -12479,7 +12498,7 @@ index 2c0f43d5..62cdbde3 100644
          self.streaming = streaming;
          self.world = Game::world_for_mods(self.res.facts().air, 0);
          self.save = Arc::new(SaveDir::new(
-@@ -540,7 +540,7 @@ impl Game<'_> {
+@@ -564,7 +564,7 @@ impl Game<'_> {
              self.res.threads(),
          );
          streaming.remote = true;
@@ -12489,10 +12508,10 @@ index 2c0f43d5..62cdbde3 100644
          self.world = Game::world_for_mods(self.res.facts().air, 0);
          self.save = Arc::new(SaveDir::new(
 diff --git a/crates/horizon-client/src/game/network/remote/menus.rs b/crates/horizon-client/src/game/network/remote/menus.rs
-index bdff5c03..dc375023 100644
+index 5a8155b4..84a3b6d3 100644
 --- a/crates/horizon-client/src/game/network/remote/menus.rs
 +++ b/crates/horizon-client/src/game/network/remote/menus.rs
-@@ -330,6 +330,7 @@ impl Game<'_> {
+@@ -427,6 +427,7 @@ impl Game<'_> {
              | Screen::ConfirmLink
              | Screen::DialogWarning
              | Screen::DemoIntro
@@ -12501,10 +12520,10 @@ index bdff5c03..dc375023 100644
          }
          if self.screen == Screen::Playing {
 diff --git a/crates/horizon-client/src/game/runtime/agent/mod.rs b/crates/horizon-client/src/game/runtime/agent/mod.rs
-index 844225fb..fd6401c9 100644
+index d41345dd..cdea928c 100644
 --- a/crates/horizon-client/src/game/runtime/agent/mod.rs
 +++ b/crates/horizon-client/src/game/runtime/agent/mod.rs
-@@ -506,6 +506,7 @@ impl Game<'_> {
+@@ -508,6 +508,7 @@ impl Game<'_> {
              Screen::DebugOptions => "debug-options",
              Screen::Mod => "mod",
              Screen::HudEditor => "hud-editor",
@@ -12625,10 +12644,10 @@ index 00000000..2d1d8aa3
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/control.rs b/crates/horizon-client/src/game/runtime/control.rs
-index 4dfcb06d..619f6010 100644
+index 971b2c3c..f3094e6a 100644
 --- a/crates/horizon-client/src/game/runtime/control.rs
 +++ b/crates/horizon-client/src/game/runtime/control.rs
-@@ -1430,6 +1430,8 @@ impl Game<'_> {
+@@ -1524,6 +1524,8 @@ impl Game<'_> {
                      "graphics" => Page::Graphics,
                      "graphics-advanced" => Page::GraphicsAdvanced,
                      "graphics-hdr" => Page::GraphicsHdr,
@@ -12637,7 +12656,7 @@ index 4dfcb06d..619f6010 100644
                      "extras" => Page::Extras,
                      "pvp" => Page::Pvp,
                      "credits" => Page::Credits,
-@@ -1716,6 +1718,7 @@ impl Game<'_> {
+@@ -1812,6 +1814,7 @@ impl Game<'_> {
              Screen::DebugOptions => "debug-options",
              Screen::Mod => "mod",
              Screen::HudEditor => "hud-editor",
@@ -12646,10 +12665,10 @@ index 4dfcb06d..619f6010 100644
              Screen::EmoteWheel => "emote-wheel",
          }
 diff --git a/crates/horizon-client/src/game/runtime/export.rs b/crates/horizon-client/src/game/runtime/export.rs
-index 137a1359..6740289b 100644
+index fac056a6..0011d434 100644
 --- a/crates/horizon-client/src/game/runtime/export.rs
 +++ b/crates/horizon-client/src/game/runtime/export.rs
-@@ -869,13 +869,13 @@ impl Game<'_> {
+@@ -882,13 +882,13 @@ impl Game<'_> {
  
      pub(super) fn begin_export_drain(&mut self, state: &'static str) {
          if let Some(session) = &mut self.export {
@@ -12797,7 +12816,7 @@ index 00000000..1e3e0c5a
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/launch_options.rs b/crates/horizon-client/src/game/runtime/launch_options.rs
-index 04a5f8ad..55bb3bcb 100644
+index 93ed5250..e03b5592 100644
 --- a/crates/horizon-client/src/game/runtime/launch_options.rs
 +++ b/crates/horizon-client/src/game/runtime/launch_options.rs
 @@ -87,6 +87,24 @@ pub(crate) struct Options {
@@ -12892,7 +12911,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81d368e5..fb1ffd57 100644
+index 3e8757b4..a4951d51 100644
 --- a/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -22,6 +22,22 @@ pub(super) fn leave_fullscreen_after(
@@ -12918,7 +12937,7 @@ index 81d368e5..fb1ffd57 100644
  pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
      if game.options.headless {
          // No display to open winit's loop on: the game's own loop.
-@@ -54,7 +70,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
+@@ -55,7 +71,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
  /// The loading screen's state while the worker loads the resources.
  pub(super) struct Loading {
      pub(super) window: Option<Arc<Window>>,
@@ -12928,7 +12947,7 @@ index 81d368e5..fb1ffd57 100644
      /// The boot screen's atlas, until the pack's GUI atlas replaces it.
      pub(super) boot: horizon_client::hud::HudAtlas,
      pub(super) gui: Option<UiResources>,
-@@ -115,9 +132,14 @@ impl Loading {
+@@ -128,9 +145,14 @@ impl Loading {
          );
          // `--offscreen` renders into a texture: its window would only show white.
          let window_step = startup::step("window.create");
@@ -12944,7 +12963,7 @@ index 81d368e5..fb1ffd57 100644
                  .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                  .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
          ) {
-@@ -171,13 +193,14 @@ impl Loading {
+@@ -184,13 +206,14 @@ impl Loading {
              shader_packs::picked_pack_shape(&self.settings).ray_tracing,
              self.settings.horizon.ray_tracing,
          ) {
@@ -12960,7 +12979,7 @@ index 81d368e5..fb1ffd57 100644
                  event_loop.exit();
                  return;
              }
-@@ -209,11 +232,15 @@ impl Loading {
+@@ -222,11 +245,15 @@ impl Loading {
      }
      /// The menu bundle arrived: rebuild the loading screen with the real atlas
      /// and title panorama.
@@ -12976,7 +12995,7 @@ index 81d368e5..fb1ffd57 100644
          let additional = self
              .options
              .as_ref()
-@@ -232,19 +259,21 @@ impl Loading {
+@@ -246,19 +273,21 @@ impl Loading {
              renderer.release_surface();
          }
          let bundle = self.gui.as_ref().expect("the menu bundle was just set");
@@ -13000,7 +13019,7 @@ index 81d368e5..fb1ffd57 100644
                  // The GPU holds the atlas now: keep its copy compressed until the world
                  // renderer reads it at the handoff, as the game does after its first frame.
                  if let Some(gui) = &mut self.gui {
-@@ -257,23 +286,79 @@ impl Loading {
+@@ -271,23 +300,79 @@ impl Loading {
          self.ui_at = Some(Instant::now());
      }
      pub(super) fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -13083,7 +13102,7 @@ index 81d368e5..fb1ffd57 100644
          if self.title_drawn
              && self
                  .options
-@@ -299,6 +384,10 @@ impl Loading {
+@@ -313,6 +398,10 @@ impl Loading {
          event_loop.set_control_flow(ControlFlow::Poll);
      }
      pub(super) fn draw(&mut self) {
@@ -13094,7 +13113,7 @@ index 81d368e5..fb1ffd57 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +421,24 @@ impl Loading {
+@@ -346,12 +435,24 @@ impl Loading {
              );
          }
      }
@@ -13120,7 +13139,7 @@ index 81d368e5..fb1ffd57 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,13 +456,14 @@ impl Loading {
+@@ -369,13 +470,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -13136,7 +13155,7 @@ index 81d368e5..fb1ffd57 100644
                  loaded.renderer_cpu,
                  self.settings.horizon.effective_api(),
                  self.settings.horizon.translucent_batching,
-@@ -382,7 +484,40 @@ impl Loading {
+@@ -396,7 +498,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -13177,7 +13196,7 @@ index 81d368e5..fb1ffd57 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +534,20 @@ impl Loading {
+@@ -413,10 +548,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -13200,7 +13219,7 @@ index 81d368e5..fb1ffd57 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +561,34 @@ impl Loading {
+@@ -430,12 +575,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -13238,7 +13257,7 @@ index 81d368e5..fb1ffd57 100644
          game.renderer = Some(renderer);
          game.apply_first_launch_preset();
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
-@@ -447,27 +614,157 @@ impl Loading {
+@@ -461,27 +628,157 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -13319,11 +13338,11 @@ index 81d368e5..fb1ffd57 100644
 +}
 +thread_local! {
 +    static RELAUNCH: RefCell<Option<Relaunch>> = const { RefCell::new(None) };
- }
++}
 +/// Called once by the first start when the hold is armed.
 +pub(super) fn keep_relaunch(relaunch: Relaunch) {
 +    RELAUNCH.with(|slot| *slot.borrow_mut() = Some(relaunch));
-+}
+ }
 +
 +/// Quit Game under the iOS in-process Play: end the game (or the loading screen) cleanly, drop it and its window, and
 +/// wait for the next Play. Its own frame so `about_to_wait`'s stays small (docs/IOS_CRASH_STACK.md).
@@ -13397,7 +13416,7 @@ index 81d368e5..fb1ffd57 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -481,41 +778,76 @@ impl ApplicationHandler for App {
+@@ -495,44 +792,84 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -13438,10 +13457,16 @@ index 81d368e5..fb1ffd57 100644
 +                    }
                      return;
                  }
--                match if loading.menu.reload_packs || !loading.ready_for_handoff() {
--                    None
++<<<<<<< f102d55d28fe7bff68547cfed8265a940b666f30
 +                if horizon_client_input::ios_hold::take_quit_request() {
 +                    Step::Idle
++=======
+                 match if loading.menu.reload_packs
+                     || !loading.ready_for_handoff()
+                     || !loading.world_resources_done()
+                 {
+                     None
++>>>>>>> 89c7063cb60137ffba9621d1557be1739884294e
                  } else {
 -                    loading.loaded.take()
 -                } {
@@ -13508,7 +13533,7 @@ index 13c9c7f2..ae5f27d0 100644
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/loading_window.rs b/crates/horizon-client/src/game/runtime/loading_window.rs
-index 8f09ea59..d2f3e7a4 100644
+index 0d0d7067..8ea37205 100644
 --- a/crates/horizon-client/src/game/runtime/loading_window.rs
 +++ b/crates/horizon-client/src/game/runtime/loading_window.rs
 @@ -39,7 +39,7 @@ pub(super) fn build_renderer(
@@ -13545,7 +13570,7 @@ index 8f09ea59..d2f3e7a4 100644
      let handoff = prepared.is_some();
      let mut settings = match settings {
          Some(settings) => settings,
-@@ -345,7 +347,7 @@ pub(super) fn start_game<'a>(
+@@ -346,7 +348,7 @@ pub(super) fn start_game<'a>(
              entity_models.as_deref(),
          )?),
      };
@@ -13578,7 +13603,7 @@ index dfb8aa90..6afb5b7d 100644
              .create_window(attributes)
              .map_err(Into::into)
 diff --git a/crates/horizon-client/src/game/runtime/replay.rs b/crates/horizon-client/src/game/runtime/replay.rs
-index 00c7f852..abe3ff04 100644
+index 4d362972..70f442d8 100644
 --- a/crates/horizon-client/src/game/runtime/replay.rs
 +++ b/crates/horizon-client/src/game/runtime/replay.rs
 @@ -1028,7 +1028,7 @@ impl Game<'_> {
@@ -13590,7 +13615,7 @@ index 00c7f852..abe3ff04 100644
          {
              // A replay opened over another: mods hear the old one close before the new one opens.
              // The kept synthetic session isn't made anew, so what the old recording set outside
-@@ -1117,7 +1117,7 @@ impl Game<'_> {
+@@ -1120,7 +1120,7 @@ impl Game<'_> {
      /// The session it played on is left as it is. False when no replay was installed.
      pub(super) fn end_studio_replay(&mut self) -> bool {
          if let Some(export) = &mut self.export {
@@ -13600,7 +13625,7 @@ index 00c7f852..abe3ff04 100644
          self.studio_replay_closing();
          if self.replay.driver.take().is_none() {
 diff --git a/crates/horizon-client/src/game/runtime/resource_load.rs b/crates/horizon-client/src/game/runtime/resource_load.rs
-index 077a7ed0..0de1f460 100644
+index 0fd4b1a7..0319905f 100644
 --- a/crates/horizon-client/src/game/runtime/resource_load.rs
 +++ b/crates/horizon-client/src/game/runtime/resource_load.rs
 @@ -830,7 +830,11 @@ pub(super) fn load_resources(
@@ -13617,10 +13642,10 @@ index 077a7ed0..0de1f460 100644
                      .rest
                      .set(rest)
 diff --git a/crates/horizon-client/src/game/runtime/resource_loader.rs b/crates/horizon-client/src/game/runtime/resource_loader.rs
-index 1bd52bc7..a8ba6649 100644
+index 801fd215..17b1907c 100644
 --- a/crates/horizon-client/src/game/runtime/resource_loader.rs
 +++ b/crates/horizon-client/src/game/runtime/resource_loader.rs
-@@ -258,15 +258,17 @@ pub(super) fn write_report(game: &Game<'_>) -> Result<()> {
+@@ -260,15 +260,17 @@ pub(super) fn write_report(game: &Game<'_>) -> Result<()> {
      Ok(())
  }
  
@@ -13642,7 +13667,7 @@ index 1bd52bc7..a8ba6649 100644
      let progress = Progress::new();
      // The loading screen's renderer opens beside the loader: its block textures are planned
      // for that GPU's sprite arrays.
-@@ -304,16 +306,40 @@ pub(super) fn run_loading(
+@@ -306,16 +308,40 @@ pub(super) fn run_loading(
          menu,
          error: None,
      };
@@ -13685,10 +13710,10 @@ index 1bd52bc7..a8ba6649 100644
              write_report(split.game())?;
              if let Some(e) = split.game().error.take() {
 diff --git a/crates/horizon-client/src/game/runtime/split/mod.rs b/crates/horizon-client/src/game/runtime/split/mod.rs
-index d4b566a6..c1ac6820 100644
+index 962ad1d6..afacbafe 100644
 --- a/crates/horizon-client/src/game/runtime/split/mod.rs
 +++ b/crates/horizon-client/src/game/runtime/split/mod.rs
-@@ -630,6 +630,14 @@ impl ApplicationHandler for Split<'_> {
+@@ -629,6 +629,14 @@ impl ApplicationHandler for Split<'_> {
          }
      }
  
@@ -13704,7 +13729,7 @@ index d4b566a6..c1ac6820 100644
          if self.surfaces.is_empty() {
              return self.host.window_event(event_loop, id, event);
 diff --git a/crates/horizon-client/src/game/runtime/split/players.rs b/crates/horizon-client/src/game/runtime/split/players.rs
-index de11ef29..77d1c65f 100644
+index 35faadf4..04e6b620 100644
 --- a/crates/horizon-client/src/game/runtime/split/players.rs
 +++ b/crates/horizon-client/src/game/runtime/split/players.rs
 @@ -73,12 +73,14 @@ fn turned_away(game: &Game<'_>) -> Option<String> {
@@ -13726,7 +13751,7 @@ index de11ef29..77d1c65f 100644
          Ok(None) => Err("the player's game did not start".into()),
          Err(e) => Err(e),
      }
-@@ -521,7 +523,7 @@ impl Split<'_> {
+@@ -528,7 +530,7 @@ impl Split<'_> {
              true,
              &guest.pack,
              &guest.gui,
@@ -13736,19 +13761,23 @@ index de11ef29..77d1c65f 100644
              host.settings.horizon.effective_api(),
              host.settings.horizon.translucent_batching,
 diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
-index e230325f..184ae6d4 100644
+index 48a85882..3987a9f8 100644
 --- a/crates/horizon-client/src/game/runtime/window_handler.rs
 +++ b/crates/horizon-client/src/game/runtime/window_handler.rs
-@@ -514,6 +514,8 @@ impl Game<'_> {
-         if self.pending_save.is_some() {
+@@ -531,7 +531,12 @@ impl Game<'_> {
+             self.pending_dropped_files.clear();
              return;
          }
++<<<<<<< f102d55d28fe7bff68547cfed8265a940b666f30
 +        self.touch_frame(event_loop);
 +        self.auto_performance_frame();
++=======
+         self.flush_dropped_files();
++>>>>>>> 89c7063cb60137ffba9621d1557be1739884294e
          self.input_frame();
          horizon_client::spans::time("pads", || self.poll_pads(event_loop));
          self.settle_after_run(event_loop);
-@@ -579,6 +581,14 @@ impl Game<'_> {
+@@ -597,6 +602,14 @@ impl Game<'_> {
  }
  
  impl ApplicationHandler for Game<'_> {
@@ -13763,7 +13792,7 @@ index e230325f..184ae6d4 100644
      fn resumed(&mut self, event_loop: &ActiveEventLoop) {
          if self.window.is_some() {
              return;
-@@ -602,9 +612,14 @@ impl ApplicationHandler for Game<'_> {
+@@ -620,9 +633,14 @@ impl ApplicationHandler for Game<'_> {
          self.unclaimed_window = agent_started && !self.options.offscreen;
          // `--offscreen` renders into a texture: its window would only show white.
          let window_step = startup::step("window.create");
@@ -13779,7 +13808,7 @@ index e230325f..184ae6d4 100644
                  .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                  .with_visible(!self.options.offscreen)
                  .with_active(!agent_started),
-@@ -664,7 +679,8 @@ impl ApplicationHandler for Game<'_> {
+@@ -682,7 +700,8 @@ impl ApplicationHandler for Game<'_> {
                  PhysicalKey::Code(code) => horizon_client::keybinds::key_name(code),
                  PhysicalKey::Unidentified(_) => None,
              };
@@ -13789,7 +13818,7 @@ index e230325f..184ae6d4 100644
              let layout_key = {
                  use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
                  horizon_client::keybinds::layout_key_name(
-@@ -672,7 +688,7 @@ impl ApplicationHandler for Game<'_> {
+@@ -690,7 +709,7 @@ impl ApplicationHandler for Game<'_> {
                      &event.key_without_modifiers(),
                  )
              };
@@ -13799,7 +13828,7 @@ index e230325f..184ae6d4 100644
                  horizon_client::keybinds::layout_key_name(event.physical_key, &event.logical_key);
              let raw_code = horizon_client::keybinds::raw_key_code(event.physical_key);
 diff --git a/crates/horizon-client/src/game/world/integrated.rs b/crates/horizon-client/src/game/world/integrated.rs
-index bb04b69f..d6945d0c 100644
+index d85e7fc0..bf433047 100644
 --- a/crates/horizon-client/src/game/world/integrated.rs
 +++ b/crates/horizon-client/src/game/world/integrated.rs
 @@ -55,8 +55,7 @@ pub(super) const NO_ANSWER: &str =
@@ -13813,10 +13842,10 @@ index bb04b69f..d6945d0c 100644
  /// `horizon_threads::server_core::take`, told in the log: the server thread keeps one physical
  /// core while cooperating workers avoid it, until the hold drops as the thread ends.
 diff --git a/crates/horizon-client/src/game/world/packs/mod.rs b/crates/horizon-client/src/game/world/packs/mod.rs
-index 881a9b90..03541cfb 100644
+index 85129b42..9a1034d4 100644
 --- a/crates/horizon-client/src/game/world/packs/mod.rs
 +++ b/crates/horizon-client/src/game/world/packs/mod.rs
-@@ -479,7 +479,7 @@ impl Game<'_> {
+@@ -490,7 +490,7 @@ impl Game<'_> {
                      self.options.offscreen,
                      &pack,
                      &gui,
@@ -13826,10 +13855,10 @@ index 881a9b90..03541cfb 100644
                      self.settings.horizon.effective_api(),
                      self.settings.horizon.translucent_batching,
 diff --git a/crates/horizon-client/src/game/world/world_session.rs b/crates/horizon-client/src/game/world/world_session.rs
-index 89e49b2c..9c0c16ff 100644
+index a7f8efeb..eb4c7266 100644
 --- a/crates/horizon-client/src/game/world/world_session.rs
 +++ b/crates/horizon-client/src/game/world/world_session.rs
-@@ -24,6 +24,8 @@ impl Game<'_> {
+@@ -41,6 +41,8 @@ impl Game<'_> {
          action: Action,
      ) -> Result<()> {
          match action {
@@ -13839,7 +13868,7 @@ index 89e49b2c..9c0c16ff 100644
              Action::Quit if self.options.split_guest => {}
              Action::Quit => {
 diff --git a/crates/horizon-client/src/game/world/world_update.rs b/crates/horizon-client/src/game/world/world_update.rs
-index 8fd03942..deeca4f3 100644
+index 1a629754..2af85ff2 100644
 --- a/crates/horizon-client/src/game/world/world_update.rs
 +++ b/crates/horizon-client/src/game/world/world_update.rs
 @@ -229,7 +229,7 @@ impl Game<'_> {
@@ -13852,7 +13881,7 @@ index 8fd03942..deeca4f3 100644
          {
              let r = self.renderer.as_ref();
 diff --git a/crates/horizon-dualsense/src/xbox/device.rs b/crates/horizon-dualsense/src/xbox/device.rs
-index 051dabb2..bb5aba60 100644
+index 11c7bf47..657e43d4 100644
 --- a/crates/horizon-dualsense/src/xbox/device.rs
 +++ b/crates/horizon-dualsense/src/xbox/device.rs
 @@ -424,7 +424,7 @@ fn send_bluetooth<E: std::fmt::Display>(
@@ -13972,7 +14001,7 @@ index 7dc2dc3e..3f12ebf1 100644
      #[test]
      fn the_frame_average_is_sent_as_unknown() {
 diff --git a/crates/horizon-mod-package/src/selection/context.rs b/crates/horizon-mod-package/src/selection/context.rs
-index dbfde041..912e43e4 100644
+index 632e5974..4bf505e2 100644
 --- a/crates/horizon-mod-package/src/selection/context.rs
 +++ b/crates/horizon-mod-package/src/selection/context.rs
 @@ -13,7 +13,8 @@ pub fn data_dir_with(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBu
