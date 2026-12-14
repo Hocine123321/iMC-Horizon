@@ -221,7 +221,7 @@ pub fn extra(item: crate::extras::Item) -> Option<Reason> {
         // Everything else changes the game itself.
         AgentControl | NoAi | Fullbright | DynamicLights | HideBlockParticles
         | AutoReconnect | UiSoundReserve | MusicPage | Sort | SortKey | ChatAnimation
-        | ChatIndicator | PackBrowser | Pregen | SpyglassPolarLook => None,
+        | ChatIndicator | PackBrowser | SpyglassPolarLook => None,
     }
 }
 

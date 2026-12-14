@@ -133,9 +133,7 @@ impl Game<'_> {
                 .command_guest(conn)
                 .map_or([0.0; 2], |g| [g.yaw, g.pitch]),
             Target::Mob(id) => self
-                .mobs
-                .iter()
-                .find(|m| m.id == id)
+                .mob_by_id(id)
                 .map_or([0.0; 2], |m| [m.yaw, m.head_pitch]),
             Target::Stand(id) => self
                 .armor_stands
@@ -158,6 +156,13 @@ impl Game<'_> {
                 .iter()
                 .find(|f| f.id == id)
                 .map_or([0.0; 2], |f| [f.yaw, 0.0]),
+            Target::General(id) => self
+                .resident_entities
+                .general
+                .rows
+                .iter()
+                .find(|row| row.id == id)
+                .map_or([0.0; 2], |row| row.rotation),
             Target::Other(id) => self
                 .others
                 .iter()
@@ -180,9 +185,7 @@ impl Game<'_> {
                 .map_or(1.62, |p| f64::from(p.dimensions.eye_height)),
             Target::Guest(conn) => self.command_guest(conn).map_or(1.62, |g| g.eye_height()),
             Target::Mob(id) => self
-                .mobs
-                .iter()
-                .find(|m| m.id == id)
+                .mob_by_id(id)
                 .map_or(0.0, |m| m.eye_y() - m.position.y),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
@@ -287,6 +290,17 @@ impl Game<'_> {
     /// Run a parsed command (`root` is the first context; `ctx` the one with
     /// the executable node): `execute` and `return` walk their own chains.
     pub(in crate::game) fn run_chain(&mut self, root: &Context, ctx: &Context) -> R<i32> {
+        // What a command changes is the command's (`block_changed_by`): `/setblock`, `/fill`...
+        if horizon_world::level::change_cause::active() {
+            return horizon_world::level::change_cause::scope(
+                || horizon_world::level::change_cause::ChangeCause::Command,
+                || self.run_chain_caused(root, ctx),
+            );
+        }
+        self.run_chain_caused(root, ctx)
+    }
+
+    fn run_chain_caused(&mut self, root: &Context, ctx: &Context) -> R<i32> {
         self.exec.commands += 1;
         let limit = self
             .ui

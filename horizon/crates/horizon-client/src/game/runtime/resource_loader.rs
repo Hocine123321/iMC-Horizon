@@ -270,6 +270,9 @@ pub(super) fn loading_app(
     started: Instant,
 ) -> Result<App> {
     let progress = Progress::new();
+    // The loading screen's renderer opens beside the loader: its block textures are planned
+    // for that GPU's sprite arrays.
+    horizon_client::gfx::expect_adapter();
     let (receiver, loader) = startup_menu::spawn_loader(
         &options,
         &settings,

@@ -590,6 +590,7 @@ impl Loading {
         game_ms: u128,
     ) -> Result<Option<Box<dyn GameApp<'static>>>> {
         game.renderer = Some(renderer);
+        game.apply_first_launch_preset();
         game.resize_state = Some(game.resize_state_of(window.inner_size()));
         game.window = Some(window);
         game.world_renderer_ready = true;
@@ -930,6 +931,29 @@ pub(super) fn unclean_start_recovery(settings: &mut Settings) -> bool {
     if unclean {
         settings.fullscreen = false;
         settings.file.fullscreen_resolution = None;
+        settings.horizon.msaa4x = false;
     }
     unclean
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unclean_start_recovery_resets_msaa4x() {
+        let mut settings = Settings::default();
+        settings.horizon.msaa4x = true;
+        // Clean start leaves msaa4x untouched.
+        assert!(!unclean_start_recovery(&mut settings));
+        assert!(settings.horizon.msaa4x);
+
+        // Unclean start resets msaa4x to false.
+        settings.file.set(
+            "startedCleanly",
+            horizon_client::options_file::V::Bool(false),
+        );
+        assert!(unclean_start_recovery(&mut settings));
+        assert!(!settings.horizon.msaa4x);
+    }
 }

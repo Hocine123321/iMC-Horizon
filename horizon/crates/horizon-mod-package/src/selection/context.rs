@@ -125,7 +125,7 @@ impl LaunchArguments {
     /// Help and capability replies do not read mod packages or prepare jar data.
     pub fn is_information_request(&self) -> bool {
         self.rest.iter().any(|arg| {
-            matches!(arg, Argument::Switch(name) if matches!(name.as_str(), "--help" | "-h" | "--launch-api"))
+            matches!(arg, Argument::Switch(name) if matches!(name.as_str(), "--help" | "-h" | "--launch-api" | "--gpu-diag"))
         })
     }
 
@@ -153,7 +153,7 @@ impl LaunchArguments {
                     rest.push(Argument::Dedicated(args.collect()));
                     break;
                 }
-                "--help" | "-h" | "--launch-api" => {
+                "--help" | "-h" | "--launch-api" | "--gpu-diag" => {
                     rest.push(Argument::Switch(arg));
                     break;
                 }
@@ -171,7 +171,8 @@ impl LaunchArguments {
                 | "--server-thread"
                 | "--in-frame"
                 | "--no-server-thread"
-                | "--pregen" => {
+                | "--pregen"
+                | "--warm-cache" => {
                     rest.push(Argument::Switch(arg));
                 }
                 _ => {

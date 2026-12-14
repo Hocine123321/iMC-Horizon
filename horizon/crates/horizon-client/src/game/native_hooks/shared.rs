@@ -166,6 +166,18 @@ impl Game<'_> {
     /// and the mod `owner`'s own screen when one answered `ModScreen`.
     fn apply_screen(&mut self, screen: Screen, owner: Option<&str>) {
         self.screen = screen;
+        if screen == Screen::Playing {
+            // `Gui.setScreen(null)`: `SoundManager.resume` (the grab below
+            // is its other half). A non-null screen never resumes here, so
+            // a pausing screen swapped for a non-pausing one stays paused.
+            self.audio.resume();
+            // `pause` still holds the value the last redraw computed: a
+            // screen closed before its first paused sound tick would leave
+            // `pause != sound_paused`, and the next tick's rising edge would
+            // pause again with no later resume. Vanilla's rising-edge check
+            // runs after the close, when the pause has already fallen.
+            self.sound_paused = self.pause;
+        }
         if let Some(owner) = owner {
             self.native_mod_screen = Some(owner.to_owned());
         }
@@ -852,6 +864,10 @@ impl Game<'_> {
     }
 
     pub(super) fn settle_title_toasts(&mut self) {
+        // The account fetch may land after the title closed (the player
+        // joined first): its social properties apply from here too, not only
+        // while a title exists to poll them.
+        crate::title::apply_fetched_account_properties();
         let pending = self.title.as_mut().and_then(|title| {
             title.poll_backup();
             title.take_pending_toast()
@@ -1934,6 +1950,7 @@ impl GameLevel<'_> {
                 speed: [speed; 3],
                 count,
                 randomization: 0,
+                force: false,
             });
         true
     }
@@ -2164,6 +2181,19 @@ impl Game<'_> {
     /// `flags` selects vanilla's neighbour, shape and client updates. A block
     /// entity block gets its block entity.
     pub(super) fn native_set_block(
+        &mut self,
+        dimension: &str,
+        pos: [i32; 3],
+        state: BlockStateId,
+        flags: i32,
+    ) -> bool {
+        // A mod's write is the mod's (`block_changed_by`).
+        horizon_world::level::change_cause::scope(super::block_change_cause::mod_cause, || {
+            self.native_set_block_caused(dimension, pos, state, flags)
+        })
+    }
+
+    fn native_set_block_caused(
         &mut self,
         dimension: &str,
         pos: [i32; 3],
@@ -2829,6 +2859,10 @@ impl Game<'_> {
                 loaded.iter().map(|&(x, z, _)| (x, z)).chain(lit),
             );
         }
+        if let Some(census) = self.collect_chunk_provenance(loaded.iter().map(|&(x, z, _)| (x, z)))
+        {
+            self.publish_provenance_census(horizon_core::provenance::Pass::Load, &census);
+        }
         for (x, z, new) in loaded {
             self.native_chunk_load(dimension, [x, z], new);
         }
@@ -2869,7 +2903,7 @@ impl Game<'_> {
                     g.conn,
                     g.uuid,
                     g.name.clone(),
-                    crate::game::Dim::from_id(&g.dimension),
+                    crate::game::Dim::from_name(g.dimension),
                 )
             })
             .collect();
@@ -3489,6 +3523,8 @@ impl Game<'_> {
                     label: spec.label.clone(),
                     tooltip: spec.tooltip.clone(),
                     value,
+                    category: mod_api::__private::setting_category(mod_id, &spec.key)
+                        .map(str::to_owned),
                 }
             })
             .collect()
@@ -3582,11 +3618,11 @@ impl Game<'_> {
         let (mut position, mut yaw, mut pitch) = (view.0.to_array(), view.1, view.2);
         self.native_camera_pose(partial, &mut position, &mut yaw, &mut pitch);
         let posed = posed_camera(view, position, yaw, pitch);
-        if self.apply_requested_camera_type()
+        let posed = if self.apply_requested_camera_type()
             && let Some(refreshed) = self.camera_view(partial)
         {
             // Refresh vanilla components, not the listener's explicit overrides.
-            return (
+            (
                 if posed.0 == view.0 {
                     refreshed.0
                 } else {
@@ -3602,6 +3638,15 @@ impl Game<'_> {
                 } else {
                     posed.2
                 },
+            )
+        } else {
+            posed
+        };
+        if let Some(camera) = self.control_camera {
+            return (
+                glam::DVec3::new(camera.position.x, camera.position.y, camera.position.z),
+                camera.yaw,
+                camera.pitch,
             );
         }
         posed
@@ -3852,8 +3897,35 @@ fn client_packet_view(packet: &horizon_protocol::packets::play::Clientbound) -> 
     packet_view(&TYPES, packet.id(), payload)
 }
 
-/// `client_packet_send`'s view of a packet the game sends: as `client_packet_view`.
-fn serverbound_packet_view(packet: &horizon_protocol::packets::play::Serverbound) -> ClientPacket {
+/// `server_packet`'s view of a clientbound play packet already encoded: its type by `id`, and for a
+/// custom payload (`payload` is the bytes after the id) its channel and bytes. A custom payload whose
+/// channel does not read is shown as a plain packet.
+pub(in crate::game) fn clientbound_body_view(id: i32, payload: &[u8]) -> ClientPacket {
+    use horizon_protocol::packets::configuration::CustomPayload;
+    use mod_api::Identifier;
+    use std::sync::LazyLock;
+
+    static TYPES: LazyLock<Vec<Identifier>> =
+        LazyLock::new(|| packet_types(horizon_protocol::ids::play::clientbound::NAMES));
+    let custom = (id == horizon_protocol::ids::play::clientbound::CUSTOM_PAYLOAD)
+        .then(|| {
+            let mut reader = horizon_protocol::buf::Reader::new(payload);
+            use horizon_protocol::buf::{Codec, Ident};
+            let channel = Ident::read(&mut reader).ok()?;
+            Some(CustomPayload {
+                channel,
+                data: reader.rest().to_vec(),
+            })
+        })
+        .flatten();
+    packet_view(&TYPES, id, custom.as_ref())
+}
+
+/// `client_packet_send`'s view of a packet the game sends, and `serverbound_packet`'s of one a player
+/// sent: as `client_packet_view`.
+pub(in crate::game) fn serverbound_packet_view(
+    packet: &horizon_protocol::packets::play::Serverbound,
+) -> ClientPacket {
     use horizon_protocol::packets::play::Serverbound;
     use mod_api::Identifier;
     use std::sync::LazyLock;
@@ -5170,6 +5242,7 @@ mod tests {
                     attacker,
                     from: None,
                     attacker_species: None,
+                    direct: false,
                 },
                 &Attack {
                     attacker: 7,
@@ -5197,6 +5270,7 @@ mod tests {
                     attacker: zombie,
                     from: None,
                     attacker_species: None,
+                    direct: false,
                 },
                 &Attack {
                     attacker: 7,

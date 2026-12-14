@@ -26,6 +26,7 @@ use crate::breathing::{Breath, breathe, drown, own_air};
 use crate::first_person::SwingAnimation;
 use crate::health::DamageLevel;
 use crate::powder_snow::particle_velocity as powder_snow_particle_velocity;
+use horizon_core::jmath::Floor;
 use horizon_core::{
     geometry::{Aabb, ShapeOp, Vec3, VoxelShape},
     random::RandomSource,
@@ -1035,11 +1036,16 @@ pub fn hostile_species(s: Species) -> bool {
 /// `Mob.getTarget` / `Mob.setTarget` (`asValidTarget`): a player in creative
 /// or spectator mode or in Peaceful is never a mob's target, however the target was set (an
 /// alert from another mob included). A `NeutralMob` angry at that player stops
-/// being angry (`NeutralMob.updatePersistentAnger`).
-fn drop_invalid_player_target(m: &mut Mob, w: &MobWorld) {
+/// being angry (`NeutralMob.updatePersistentAnger`). The phantom is exempt
+/// from the creative clause alone: its targeting (`TargetingConditions.DEFAULT`
+/// via `canAttack`) has no creative term, so a creative player whose
+/// invulnerable ability is off stays its target (the sweep goal keeps its own
+/// creative check in `canContinueToUse`).
+pub(super) fn drop_invalid_player_target(m: &mut Mob, w: &MobWorld) {
+    let phantom = m.species() == Species::Phantom;
     if m.ai.target == Some(Who::Player)
         && w.selected_player()
-            .is_some_and(|p| p.creative || p.spectator || w.difficulty.base == 0)
+            .is_some_and(|p| p.spectator || w.difficulty.base == 0 || (p.creative && !phantom))
     {
         m.set_ai_target(w, None);
         if matches!(m.species(), Species::ZombifiedPiglin | Species::IronGolem) {
@@ -1140,9 +1146,11 @@ pub fn tick_until_consumption(
         }
         return TickProgress::Complete(false);
     }
-    // LivingEntity.tick: updatingUsingItem, the stab of a spear in use.
+    // LivingEntity.tick: updatingUsingItem, the stab of a spear in use and
+    // the wandering trader's drink (its `UseItemGoal` has no tick).
     if m.alive() {
         super::spear_use::update_using_item(m, w, known_speed, events);
+        super::trader::update_using_item(m, &mut Cx { w, level, events });
     }
     super::sulfur_cube::adopt_body(m);
     let sleep_answer = m
@@ -1350,9 +1358,9 @@ pub fn finish_tick(
                 let body = m.bounds_at(at).deflate(Vec3::new(1.0e-5, 1.0e-5, 1.0e-5));
                 let lo = body.min_position();
                 let hi = body.max_position();
-                'body_scan: for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
-                    for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
-                        for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
+                'body_scan: for x in lo.x.floor_i32()..=hi.x.floor_i32() {
+                    for y in lo.y.floor_i32()..=hi.y.floor_i32() {
+                        for z in lo.z.floor_i32()..=hi.z.floor_i32() {
                             let state = w.world.block(x, y, z);
                             if !is_inert_static_mannequin_inside(&w.facts.get(state).name) {
                                 inert = false;
@@ -1546,7 +1554,33 @@ pub(crate) fn effects_from_blocks(
     // runs them, and the part's contact fires there too, staged. (This is the
     // parity change: the 0.2-block sampling over every box cell this replaced
     // visited blocks in another order; the walk's own commit carries it.)
-    let mut visited = crate::fast_hash::FxHashSet::default();
+    thread_local! {
+        static INSIDE_VISITED: std::cell::RefCell<crate::fast_hash::FxHashSet<i64>> =
+            std::cell::RefCell::new(crate::fast_hash::FxHashSet::default());
+    }
+    struct VisitedGuard(crate::fast_hash::FxHashSet<i64>);
+    impl Drop for VisitedGuard {
+        fn drop(&mut self) {
+            let mut set = std::mem::take(&mut self.0);
+            set.clear();
+            if set.capacity() <= 1024 {
+                INSIDE_VISITED.with(|cell| {
+                    if let Ok(mut slot) = cell.try_borrow_mut()
+                        && slot.capacity() < set.capacity()
+                    {
+                        *slot = set;
+                    }
+                });
+            }
+        }
+    }
+    let mut visited_guard = VisitedGuard(INSIDE_VISITED.with(|cell| {
+        cell.try_borrow_mut()
+            .map(|mut slot| std::mem::take(&mut *slot))
+            .unwrap_or_default()
+    }));
+    let visited = &mut visited_guard.0;
+    visited.clear();
     let mut effects = mod_api::InsideEffects::default();
     // `Entity.applyEffectsFromBlocks` walks the tick's own movements; a hurt
     // below that teleports an enderman or a shulker has left the old position
@@ -1572,9 +1606,9 @@ pub(crate) fn effects_from_blocks(
     };
     let lo = start_box.min_position();
     let hi = start_box.max_position();
-    for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
-        for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
-            for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
+    for x in lo.x.floor_i32()..=hi.x.floor_i32() {
+        for y in lo.y.floor_i32()..=hi.y.floor_i32() {
+            for z in lo.z.floor_i32()..=hi.z.floor_i32() {
                 let at = horizon_core::position::BlockPos::new(x, y, z);
                 let state = w.world.block(x, y, z);
                 let solid = w.registry.state(state).is_none_or(|d| {
@@ -1597,8 +1631,7 @@ pub(crate) fn effects_from_blocks(
             }
         }
     }
-    let _ =
-        crate::block_contact::sweep_movements(&mut inside, &movements, &mut visited, &mut effects);
+    let _ = crate::block_contact::sweep_movements(&mut inside, &movements, visited, &mut effects);
     let MobInside { m, level, .. } = inside;
     // `applyAndClear` for the part's queued writes, in the collector's order,
     // in this mob's tick, until it dies.
@@ -1686,12 +1719,21 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
     }
     fn inside_shape(
         &mut self,
-        _state: horizon_world::registry::BlockStateId,
-        _at: horizon_core::position::BlockPos,
+        state: horizon_world::registry::BlockStateId,
+        at: horizon_core::position::BlockPos,
     ) -> crate::block_contact::InsideShape {
-        // `getEntityInsideCollisionShape` is the whole block for every block a
-        // mob meets, as the mob's own walk always treated it.
-        crate::block_contact::InsideShape::Full
+        // `getEntityInsideCollisionShape` for the mob: the whole block but
+        // for powder snow falling fast, the filled cauldrons, tripwires and
+        // end portals.
+        match self.w.registry.state(state) {
+            Some(definition) => crate::block_contact::entity_inside_shape(
+                &definition.name,
+                &definition.properties,
+                self.m.fall_distance,
+                at,
+            ),
+            None => crate::block_contact::InsideShape::Full,
+        }
     }
     fn entity_inside(
         &mut self,
@@ -1806,9 +1848,9 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
             // own feet is powder snow.
             "minecraft:powder_snow"
                 if self.w.block_name(
-                    self.m.position.x.floor() as i32,
-                    self.m.position.y.floor() as i32,
-                    self.m.position.z.floor() as i32,
+                    self.m.position.x.floor_i32(),
+                    self.m.position.y.floor_i32(),
+                    self.m.position.z.floor_i32(),
                 ) == "minecraft:powder_snow" =>
             {
                 if self.m.species() != Species::Wither {
@@ -1963,11 +2005,11 @@ pub fn tick_swing(m: &mut Mob) {
 /// `Entity.isInRain`: rain at the block position, or at the top of the box.
 pub(super) fn in_rain(m: &Mob, w: &MobWorld) -> bool {
     let (x, y, z) = (
-        m.position.x.floor() as i32,
-        m.position.y.floor() as i32,
-        m.position.z.floor() as i32,
+        m.position.x.floor_i32(),
+        m.position.y.floor_i32(),
+        m.position.z.floor_i32(),
     );
-    let top = (m.position.y + f64::from(m.height())).floor() as i32;
+    let top = (m.position.y + f64::from(m.height())).floor_i32();
     w.raining_at(x, y, z) || w.raining_at(x, top, z)
 }
 /// `LivingEntity.baseTick` refills a breather's air by 4, then
@@ -2021,8 +2063,8 @@ fn in_wall(
         Vec3::new(lo[0], lo[1], lo[2]),
         Vec3::new(hi[0], hi[1], hi[2]),
     );
-    let c0 = lo.map(|v| v.floor() as i32);
-    let c1 = hi.map(|v| v.floor() as i32);
+    let c0 = lo.map(|v| v.floor_i32());
+    let c1 = hi.map(|v| v.floor_i32());
     (c0[0]..=c1[0])
         .any(|x| (c0[1]..=c1[1]).any(|y| (c0[2]..=c1[2]).any(|z| intersects(x, y, z, &bounds))))
 }
@@ -2171,9 +2213,9 @@ fn base_tick(
             // than refilling it; Water Breathing or Conduit Power still refill.
             let submerged = m.fluids.eye_in_water
                 && w.block_name(
-                    m.position.x.floor() as i32,
-                    m.eye_y().floor() as i32,
-                    m.position.z.floor() as i32,
+                    m.position.x.floor_i32(),
+                    m.eye_y().floor_i32(),
+                    m.position.z.floor_i32(),
                 ) != "minecraft:bubble_column";
             let water_breathing = m.has_effect("minecraft:water_breathing")
                 || m.has_effect("minecraft:conduit_power");
@@ -2306,9 +2348,9 @@ fn freeze_tick(m: &mut Mob, w: &MobWorld, level: &mut DamageLevel<'_>) {
 fn touches_lava(m: &Mob, w: &MobWorld) -> bool {
     let b = m.bounds().deflate(Vec3::new(1e-5, 1e-5, 1e-5));
     let (min, max) = (b.min_position(), b.max_position());
-    for x in min.x.floor() as i32..=max.x.floor() as i32 {
-        for y in min.y.floor() as i32..=max.y.floor() as i32 {
-            for z in min.z.floor() as i32..=max.z.floor() as i32 {
+    for x in min.x.floor_i32()..=max.x.floor_i32() {
+        for y in min.y.floor_i32()..=max.y.floor_i32() {
+            for z in min.z.floor_i32()..=max.z.floor_i32() {
                 if &*w.facts.get(w.world.block(x, y, z)).name == "minecraft:lava" {
                     return true;
                 }
@@ -2603,14 +2645,24 @@ fn ai_step(m: &mut Mob, w: &MobWorld, level: &mut DamageLevel<'_>, events: &mut 
     m.ai.xxa *= 0.98;
     m.ai.zza *= 0.98;
     // LivingEntity.isImmobile, no serverAiStep or input: a stunned ravager, a rearing horse, a paused mob.
-    let immobile = super::ai_pause::hold(m, w)
+    let paused = super::ai_pause::hold(m, w);
+    let immobile = paused
         || (m.species() == Species::Ravager && super::ravager::immobile(m))
         || super::equine::immobile(m)
         || m.species() == Species::Mannequin;
-    if matches!(m.species(), Species::Piglin | Species::Hoglin) && m.alive() {
+    if matches!(
+        m.species(),
+        Species::Piglin | Species::PiglinBrute | Species::Hoglin
+    ) && m.alive()
+    {
         super::piglin::before_goals(m, w, level.random(), events);
     }
-    if m.alive() && !immobile {
+    // `LivingEntity.applyInput` runs before the `isImmobile` zeroing, and a
+    // controlled mount's step only takes its rider's input (`serverAiStep`
+    // returns there), so it still steps while eating or rearing — but a
+    // mod-paused mount is no exception: its step is held and the inputs
+    // zeroed (`ai_pause`), rider or none.
+    if m.alive() && (!immobile || (super::equine::controlled(m) && !paused)) {
         super::dab::step(m, w, level, events);
     } else {
         m.ai.jumping = false;
@@ -2852,9 +2904,9 @@ fn sun_burn_tick(m: &mut Mob, w: &MobWorld) -> bool {
         return false;
     }
     let (x, y, z) = (
-        m.position.x.floor() as i32,
-        m.eye_y().floor() as i32,
-        m.position.z.floor() as i32,
+        m.position.x.floor_i32(),
+        m.eye_y().floor_i32(),
+        m.position.z.floor_i32(),
     );
     let br = w.brightness(x, y, z);
     let wet = m.fluids.in_water || in_rain(m, w) || in_powder_snow(m, w) || m.in_powder_snow;
@@ -4185,13 +4237,6 @@ pub(crate) fn tick_effects(
         }
         cancel
     });
-    if m.effects_dirty {
-        let invisible = m.has_effect("minecraft:invisibility");
-        m.needs_sync |= m.invisible != invisible;
-        m.invisible = invisible;
-        m.effects_dirty = false;
-    }
-
     let max_absorption = super::armor::max_absorption(m);
     if max_absorption != old_max_absorption {
         m.absorption = m.absorption.min(max_absorption);
@@ -4205,6 +4250,20 @@ pub(crate) fn tick_effects(
             .map(|e| e.amplifier)
     {
         super::finalize::health_boost_changed(m);
+    }
+}
+
+/// `LivingEntity.updateDataBeforeSync` → `updateDirtyEffects` →
+/// `updateInvisibilityStatus`: the shared invisible flag follows the
+/// effects only when the mob's data is about to sync (vanilla's
+/// `ServerEntity.sendChanges`, after its tick), not inside the tick, so a
+/// goal predicate reading `isInvisible` sees the flag as of the last sync.
+pub fn update_data_before_sync(m: &mut Mob) {
+    if m.effects_dirty {
+        let invisible = m.has_effect("minecraft:invisibility");
+        m.needs_sync |= m.invisible != invisible;
+        m.invisible = invisible;
+        m.effects_dirty = false;
     }
 }
 
@@ -4612,6 +4671,11 @@ mod poison_effect_tests {
             None,
             |_| {},
         );
+        assert!(
+            !pig.is_invisible(),
+            "the flag flips at sync, not in the tick"
+        );
+        update_data_before_sync(&mut pig);
         assert!(pig.is_invisible());
         pig.invisible = false;
         tick_effects(
@@ -4621,6 +4685,7 @@ mod poison_effect_tests {
             None,
             |_| {},
         );
+        update_data_before_sync(&mut pig);
         assert!(!pig.is_invisible());
         pig.add_effect("speed", 10, 0);
         tick_effects(
@@ -4630,6 +4695,7 @@ mod poison_effect_tests {
             None,
             |_| {},
         );
+        update_data_before_sync(&mut pig);
         assert!(pig.is_invisible());
         tick_effects(
             &mut pig,
@@ -4638,6 +4704,7 @@ mod poison_effect_tests {
             None,
             |_| {},
         );
+        update_data_before_sync(&mut pig);
         assert!(!pig.is_invisible());
     }
 
@@ -4671,6 +4738,7 @@ mod poison_effect_tests {
             None,
             |_| {},
         );
+        update_data_before_sync(&mut pig);
         assert_eq!(pig.extra.effects[0].duration, 600);
         assert!(
             !pig.is_invisible(),
