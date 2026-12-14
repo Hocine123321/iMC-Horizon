@@ -74,6 +74,51 @@ pub fn cancel() {
     }
 }
 
+static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Records why the game could not start (the first reason only) and returns whether it was the first. The loading
+/// screen then stays up and shows it: on iOS nothing ends the app when the event loop is asked to exit, so a failed
+/// start used to leave the last frame frozen on the screen with no word of why.
+pub fn note_failure(reason: String) -> bool {
+    let mut slot = FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if slot.is_some() {
+        return false;
+    }
+    *slot = Some(reason);
+    true
+}
+
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FAILURE_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A load begins (the loader was just spawned): the start is not done and no failure of an earlier one stands.
+pub fn begin_start() {
+    STARTED.store(false, std::sync::atomic::Ordering::Relaxed);
+    FAILURE_TAKEN.store(false, std::sync::atomic::Ordering::Relaxed);
+    *FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// The game was built and became the application: a start watchdog can stand down.
+pub fn note_started() {
+    STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`note_started`] was called since [`begin_start`].
+pub fn started() -> bool {
+    STARTED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The failure for the shell's alert: the reason once, then nothing (the loading screen still draws it).
+pub fn take_failure() -> Option<String> {
+    let reason = failure()?;
+    (!FAILURE_TAKEN.swap(true, std::sync::atomic::Ordering::Relaxed)).then_some(reason)
+}
+
+/// The reason [`note_failure`] recorded, if the start failed.
+pub fn failure() -> Option<String> {
+    FAILURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
 static LOOP_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The loading screen's loop counts each turn here, so a watchdog on another thread can say whether the main

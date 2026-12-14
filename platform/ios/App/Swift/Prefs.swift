@@ -81,6 +81,8 @@ final class Prefs: ObservableObject {
     @Published var checkUpdates: Bool { didSet { LauncherFile.set("checkUpdates", String(checkUpdates)) } }
     /// Offer alpha and beta builds in the update check (off: only full releases).
     @Published var includeTestBuilds: Bool { didSet { LauncherFile.set("includeTestBuilds", String(includeTestBuilds)) } }
+    /// Lets the game draw above 60 FPS on a 120 Hz (ProMotion) screen (RefreshRate.m). Takes effect at once.
+    @Published var highRefresh: Bool { didSet { LauncherFile.set("highRefresh", String(highRefresh)); HZApplyRefreshRate() } }
     @Published var confirmPlay: Bool { didSet { LauncherFile.set("confirmPlay", String(confirmPlay)) } }
     @Published var keepAwake: Bool { didSet { LauncherFile.set("keepAwake", String(keepAwake)) } }
 
@@ -134,6 +136,7 @@ final class Prefs: ObservableObject {
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
         checkUpdates = LauncherFile.flag("checkUpdates", default: true)
         includeTestBuilds = LauncherFile.flag("includeTestBuilds", default: false)
+        highRefresh = LauncherFile.flag("highRefresh", default: true)
         confirmPlay = LauncherFile.flag("confirmPlay", default: true)
         devMode = LauncherFile.flag("devMode", default: false)
         keepAwake = LauncherFile.flag("keepAwake", default: true)
@@ -157,6 +160,7 @@ final class Prefs: ObservableObject {
         iconChoice = ThemePreset.standard.id
         lightweight = false
         lightweightAuto = true
+        highRefresh = true
         confirmPlay = true
         keepAwake = true
         devMode = false

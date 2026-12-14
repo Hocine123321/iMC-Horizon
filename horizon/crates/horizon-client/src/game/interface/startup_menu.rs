@@ -400,42 +400,50 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("Box<dyn Any>")
 }
 
-/// Ends the loader's watchdog (iOS) when the loader returns, however it returns.
+/// How long after Play the start may take before the person is told it did not finish (a phone loads in about 20 s).
 #[cfg(target_os = "ios")]
-struct LoaderWatch(std::sync::Arc<std::sync::atomic::AtomicBool>);
-#[cfg(target_os = "ios")]
-impl Drop for LoaderWatch {
-    fn drop(&mut self) {
-        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-}
+const START_DEADLINE: std::time::Duration = std::time::Duration::from_secs(180);
 
-/// iMC (iOS): starts the loader's watchdog; the returned guard stops it when dropped.
+/// iMC (iOS): the start's watchdog, on its own thread until the game is built or the start failed. Every 5 s it logs
+/// where the load is and whether the main thread still turns; past `START_DEADLINE` it records a failure, which the
+/// loading screen draws and the shell shows in an alert, so a start that hangs ends in words and not a frozen screen.
 #[cfg(target_os = "ios")]
-fn ios_loader_watch(progress: Progress, started: Instant) -> LoaderWatch {
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = done.clone();
+fn ios_start_watch(progress: Progress, started: Instant) {
+    use horizon_client_input::ios_hold;
+    ios_hold::begin_start();
     let _ = std::thread::Builder::new()
-        .name("loader-watch".into())
+        .name("start-watch".into())
         .stack_size(256 * 1024)
         .spawn(move || {
-            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut released: Option<Instant> = None;
+            loop {
                 std::thread::sleep(std::time::Duration::from_secs(5));
-                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                if ios_hold::started() || ios_hold::failure().is_some() || ios_hold::state() == ios_hold::State::Cancelled {
                     break;
                 }
-                if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
+                if ios_hold::state() == ios_hold::State::Waiting {
                     continue;
                 }
+                let since = *released.get_or_insert_with(Instant::now);
                 log::info!(
-                    "Horizon: loader at {} ms: {} (main thread turns so far: {})",
+                    "Horizon: start at {} ms: {} (main thread turns so far: {})",
                     started.elapsed().as_millis(),
                     progress.line(),
-                    horizon_client_input::ios_hold::loop_turns(),
+                    ios_hold::loop_turns(),
                 );
+                if since.elapsed() >= START_DEADLINE {
+                    let reason = format!(
+                        "The start did not finish within {} s (stuck at: {}).",
+                        START_DEADLINE.as_secs(),
+                        progress.line()
+                    );
+                    if ios_hold::note_failure(reason.clone()) {
+                        log::error!("Horizon: the game could not start: {reason}");
+                    }
+                    break;
+                }
             }
         });
-    LoaderWatch(done)
 }
 
 /// Each generation has its own channel and progress. Pack changes wait for the
@@ -454,17 +462,13 @@ pub(super) fn spawn_loader(
     let mut mod_sources = options.mods.clone();
     mod_sources.capture_code_switches(&settings.mods.disabled);
     let world = launch_world(options).map(str::to_owned);
-    // iMC (iOS): a watchdog on its own thread logs every 5 s where the loader is and whether the main thread still
-    // turns (a stalled load left no line after the menu bundle, and the main thread's own watchdog cannot speak
-    // if that thread is the one that stopped).
+    // iMC (iOS): the start's watchdog (see `ios_start_watch`).
     #[cfg(target_os = "ios")]
-    let watch = ios_loader_watch(progress.clone(), started);
+    ios_start_watch(progress.clone(), started);
     let progress = progress.clone();
     let handle = horizon_guest_stack::builder()
         .name("resource-loader".into())
         .spawn(move || {
-            #[cfg(target_os = "ios")]
-            let _watch = watch;
             // iMC (iOS, Play without closing the app): when the shell armed the hold, the engine is up
             // with its window but does not read any game file until Play (docs/IN_PROCESS_PLAY_DESIGN.md).
             // Unarmed, which is every other build and run, this returns at once. If the app is leaving,
@@ -1527,7 +1531,11 @@ impl Loading {
         // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
         // Not over a world that was picked and is loading: that has its own loading screen.
         if cfg!(target_os = "ios") && self.menu.pending.is_none() {
-            super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
+            if let Some(reason) = horizon_client_input::ios_hold::failure() {
+                super::ios_loading_veil::draw_failure(batch, &gui.atlas, &reason);
+            } else {
+                super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
+            }
         }
         // No ClientHost exists while resources load. Toast candidates are
         // admitted on handoff to Game, before their first animation or sound.

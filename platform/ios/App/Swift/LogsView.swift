@@ -1,17 +1,23 @@
 import SwiftUI
 import Charts
 
-/// The logs the app and the game leave on the phone, read in the launcher: the crash report with a plain-language reading,
-/// the game log with a filter, the memory and heat timeline of the last session, and the start-up report.
+/// The logs the app and the game leave on the phone, read in the launcher. It opens on the last finished run (the files of
+/// a run are kept at the next launch, see RunArchive) with a plain-language verdict first; "Live" shows the running app's
+/// own files. The game log opens on its key lines: warnings, errors, progress and the end.
 struct LogsView: View {
     enum Source: String, CaseIterable, Identifiable {
-        case crash = "Crash report", game = "Game log", session = "Session", startup = "Start-up"
+        case game = "Game log", session = "Session", crash = "Crash report", startup = "Start-up"
         var id: String { rawValue }
     }
-    enum Level: String, CaseIterable, Identifiable { case all = "All", warnings = "Warnings", errors = "Errors"; var id: String { rawValue } }
+    enum Level: String, CaseIterable, Identifiable { case key = "Key lines", warnings = "Warnings", errors = "Errors", all = "All"; var id: String { rawValue } }
 
-    @State private var source: Source = .crash
-    @State private var level: Level = .all
+    @State private var source: Source = .game
+    @State private var level: Level = .key
+    @State private var runs: [RunRecord] = []
+    @State private var selection: String? = nil      // a run's id; nil is the live run
+    @State private var picked = false
+    @State private var titles: [String: String] = [:]     // each kept run's picker line, read once
+    @State private var verdict: RunVerdict? = nil
     @State private var query = ""
     @State private var text = ""
     @State private var crash: CrashInfo? = nil
@@ -28,6 +34,7 @@ struct LogsView: View {
                 GlassStack(spacing: 16) {
                     LazyVStack(spacing: 14) {
                         controls
+                        verdictCard
                         switch source {
                         case .crash: crashHeader
                         case .session: sessionHeader
@@ -48,19 +55,77 @@ struct LogsView: View {
                 }
             }
         }
-        .onAppear { reload() }
+        .onAppear {
+            runs = RunArchive.runs()
+            titles = Dictionary(uniqueKeysWithValues: runs.map { ($0.id, runTitle($0)) })
+            if !picked {
+                selection = runs.first?.id; picked = true     // the last finished run, not the live one
+                if let r = runs.first, RunReading.verdict(r).kind == .crashed { source = .crash }
+            }
+            reload()
+        }
         .onChange(of: source) { _ in reload() }
+        .onChange(of: selection) { _ in reload() }
         .sheet(item: $sharing) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
-        .alert("Delete this file?", isPresented: $confirmDelete) {
-            Button("Delete", role: .destructive) { if let p = path { try? FileManager.default.removeItem(atPath: p); reload() } }
+        .alert(selectedRun == nil ? "Delete this file?" : "Delete this run?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { deleteSelected() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("It is written again the next time the app runs.") }
+        } message: { Text(selectedRun == nil ? "It is written again the next time the app runs." : "Removes this run's log, session record and crash report from the phone.") }
     }
 
     // MARK: pieces
 
+    private var selectedRun: RunRecord? { selection.flatMap { id in runs.first { $0.id == id } } }
+
+    private var runPicker: some View {
+        HStack {
+            Text("Run").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            Picker("Run", selection: $selection) {
+                ForEach(runs) { r in Text(titles[r.id] ?? r.id).tag(Optional(r.id)) }
+                Text("Live (this run)").tag(Optional<String>.none)
+            }
+            .pickerStyle(.menu)
+        }
+    }
+
+    private func runTitle(_ r: RunRecord) -> String {
+        let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
+        let kind = RunReading.verdict(r).headline
+        return "\(f.string(from: r.started)) · \(kind)"
+    }
+
+    @ViewBuilder private var verdictCard: some View {
+        if let v = verdict, selectedRun != nil {
+            let bad = v.kind != .fine
+            VStack(alignment: .leading, spacing: 8) {
+                Label(v.headline, systemImage: bad ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.headline).foregroundStyle(bad ? brand2 : brand)
+                ForEach(Array(v.lines.enumerated()), id: \.offset) { _, l in
+                    Text(l).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+                if let a = v.advice { Text(a).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 22, tint: (bad ? brand2 : brand).opacity(0.16))
+        }
+    }
+
+    private func deleteSelected() {
+        if let r = selectedRun {
+            RunArchive.delete(r)
+            runs = RunArchive.runs()
+            titles = Dictionary(uniqueKeysWithValues: runs.map { ($0.id, runTitle($0)) })
+            selection = runs.first?.id
+        } else if let p = path {
+            try? FileManager.default.removeItem(atPath: p)
+        }
+        reload()
+    }
+
     private var controls: some View {
         VStack(spacing: 10) {
+            runPicker
             Picker("Log", selection: $source) { ForEach(Source.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
             if source == .game {
                 Picker("Level", selection: $level) { ForEach(Level.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
@@ -72,30 +137,34 @@ struct LogsView: View {
                 .padding(.horizontal, 14).padding(.vertical, 10).glassCapsule()
             }
             HStack(spacing: 10) {
-                Button { if let p = path { sharing = ShareItem(url: URL(fileURLWithPath: p)) } } label: { Label("Share", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
-                    .secondaryAction().disabled(path == nil)
+                Button { Haptics.tap(); if let u = RunReport.file(for: selectedRun) { sharing = ShareItem(url: u) } } label: { Label("Share this run", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
+                    .secondaryAction().disabled(selectedRun == nil && path == nil)
                 Button { UIPasteboard.general.string = text; Haptics.success() } label: { Label("Copy", systemImage: "doc.on.doc").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
                     .secondaryAction().disabled(text.isEmpty)
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash").font(.subheadline.weight(.semibold)).frame(width: 36, height: 36) }
                     .secondaryAction().circleShape().tint(brand2).disabled(path == nil)
-                    .accessibilityLabel("Delete this log")
+                    .accessibilityLabel(selectedRun == nil ? "Delete this log" : "Delete this run")
             }
         }
     }
 
     @ViewBuilder private func logBody(_ raw: String) -> some View {
-        let shown = filtered(raw)
+        let result = filtered(raw)
+        let shown = result.text
         if shown.isEmpty {
             Text(emptyText).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
         } else {
             LongText(text: shown).padding(14).frame(maxWidth: .infinity, alignment: .leading).glassCard(cornerRadius: 20, repeated: true)
+            if source == .game && result.kept < result.total {
+                Text("Showing \(result.kept) of \(result.total) lines. Choose All for the whole log.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            }
         }
     }
 
     private var emptyText: String {
         switch source {
         case .crash: return "No crash report. The game has not crashed since the files were last cleared."
-        case .game: return query.isEmpty && level == .all ? "No game log yet. It appears after the game has run once." : "No lines match."
+        case .game: return query.isEmpty && level == .all ? "No game log in this run." : "No lines match."
         case .session: return "No session log yet. It is written while the app runs."
         case .startup: return "No start-up report yet."
         }
@@ -158,30 +227,51 @@ struct LogsView: View {
 
     // MARK: data
 
-    private func filtered(_ raw: String) -> String {
-        guard source == .game, level != .all || !query.isEmpty else { return raw }
+    /// The game log, cut to what the Level says. "Key lines" is what explains a run: every warning and error, the lines that
+    /// report loading and progress, and the last 40 lines. A note under the log says how much of it that is.
+    private func filtered(_ raw: String) -> (text: String, kept: Int, total: Int) {
+        guard source == .game else { return (raw, 0, 0) }
+        let lines = raw.components(separatedBy: "\n")
         let q = query.lowercased()
-        return raw.components(separatedBy: "\n").filter { line in
+        func isError(_ l: String) -> Bool { l.contains("error") || l.contains("panick") || l.contains("fatal") }
+        func isWarn(_ l: String) -> Bool { l.contains("warn") || isError(l) }
+        func isMilestone(_ l: String) -> Bool {
+            ["loader", "loading", "load core", "load pack", "finish", "released", "renderer: device", "pipelines ready", "bundle ready"].contains { l.contains($0) }
+        }
+        var kept: [String] = []
+        for (i, line) in lines.enumerated() {
             let l = line.lowercased()
-            if level == .errors && !(l.contains("error") || l.contains("panick") || l.contains("fatal")) { return false }
-            if level == .warnings && !(l.contains("warn") || l.contains("error") || l.contains("panick") || l.contains("fatal")) { return false }
-            return q.isEmpty || l.contains(q)
-        }.joined(separator: "\n")
+            if !q.isEmpty && !l.contains(q) { continue }
+            switch level {
+            case .all: kept.append(line)
+            case .errors: if isError(l) { kept.append(line) }
+            case .warnings: if isWarn(l) { kept.append(line) }
+            case .key: if isWarn(l) || isMilestone(l) || i >= lines.count - 40 { kept.append(line) }
+            }
+        }
+        return (kept.joined(separator: "\n"), kept.count, lines.count)
     }
 
     private func reload() {
         crash = nil; stats = nil; text = ""; path = nil
+        let run = selectedRun
+        verdict = run.map { RunReading.verdict($0) }
+        func file(_ live: String, _ kept: String?) -> String { kept ?? live }
         switch source {
         case .crash:
-            if let c = CrashFiles.newest() {
+            if let run {
+                if let t = DiagFiles.tail(run.crash, maxBytes: 65_536), CrashFiles.isCrash(t) {
+                    crash = CrashFiles.analyze(url: URL(fileURLWithPath: run.crash), date: run.started, text: t); text = t; path = run.crash
+                }
+            } else if let c = CrashFiles.newest() {
                 crash = c; text = c.text; path = c.url.path
                 LauncherFile.set("crashSeen", String(Int(c.date.timeIntervalSince1970)))   // the Play tab's banner goes away
             }
         case .game:
-            let p = DiagFiles.path("home", "logs", "latest.log")
+            let p = file(DiagFiles.path("home", "logs", "latest.log"), run?.gameLog)
             if let t = DiagFiles.tail(p) { text = t; path = p }
         case .session:
-            let p = DiagFiles.path("session-log.csv")
+            let p = file(DiagFiles.path("session-log.csv"), run?.session)
             stats = SessionStats.read(path: p)
             if stats != nil { path = p }
         case .startup:

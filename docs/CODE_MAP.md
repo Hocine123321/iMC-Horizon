@@ -287,13 +287,16 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | File | Screen / job |
 |---|---|
 | `RootView.swift` | the four tabs; flushes settings on resign/background |
-| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift` | Play tab; `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json` |
+| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift` | Play tab (incl. the one-time "prepare your game files again" notice, key `reprepareNotice`); `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json` |
 | `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out while `Features.gameDownload` is false), prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
 | `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |
 | `SettingsTab.swift`, `Prefs.swift`, `UpdateChecker.swift`, `BugReport.swift` | Settings pages (Look, Game, Marketplace, Updates), `LauncherFile`, the release check, and Report a bug |
 | `AccountPage.swift`, `SkinHead.swift` | sign-in UI, player head from Mojang |
-| `DiagnosticsPage.swift`, `DiagnosticsEngine.swift`, `LogsView.swift`, `DeveloperPage.swift` | check-up, logs, hidden Developer options (tap the app mark in About 3 times) |
+| `DiagnosticsPage.swift`, `DiagnosticsEngine.swift`, `LogsView.swift`, `DeveloperPage.swift` | check-up (only what needs a look is listed; passes one tap away), logs (a run picker that opens on the last finished run, a verdict card, key lines by default, "Share this run"), hidden Developer options (tap the app mark in About 3 times) |
+| `RefreshRate.h/.m` | the 120 Hz (ProMotion) request: a display link stating the screen's top rate, launcher setting `highRefresh`; needs `CADisableMinimumFrameDuration` in `project.yml` |
+| `StartFailure.m` | main-queue timer started from `main.m`; presents an alert with the engine's recorded start failure (`horizon_ios_take_failure`), once |
+| `RunArchive.swift` | at launch (called first in `main.m`) copies the previous run's `home/logs/latest.log`, `session-log.csv` and `crash.txt` to `Documents/Horizon/runs/<UTC stamp>/` with a `run.txt` (started, app, unclean, played); keeps 5 runs where Play was pressed and 2 others. `RunReading.verdict` reads a kept run into a headline (crashed, loading did not finish, app in background, ended, ran normally); `RunReport.file` builds the one redacted file that is shared |
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
 | `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`) |
 | `EngineOverlay.swift`, `LauncherHost.swift` | in-process play overlay; the SwiftUI root host |

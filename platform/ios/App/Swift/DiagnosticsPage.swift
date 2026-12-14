@@ -15,6 +15,8 @@ struct DiagnosticsPage: View {
     @State private var confirmClearCaches = false
     @State private var confirmClearLogs = false
     @State private var note: String? = nil
+    @State private var showAllChecks = false
+    @State private var showAdvanced = false
     @State private var probesOn = DiagFiles.exists(DiagFiles.path("probes-ad.txt"))
 
     struct ShareFiles: Identifiable { let id = UUID(); let urls: [URL] }
@@ -47,7 +49,7 @@ struct DiagnosticsPage: View {
         .alert("Delete the logs?", isPresented: $confirmClearLogs) {
             Button("Delete", role: .destructive) { clearLogs() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Removes crash reports, the game log, the session log and the start-up report. They are written again the next time the app runs.") }
+        } message: { Text("Removes crash reports, the kept runs, the game log, the session log and the start-up report. They are written again the next time the app runs.") }
     }
 
     // MARK: check-up
@@ -58,10 +60,18 @@ struct DiagnosticsPage: View {
                 VStack(spacing: 16) {
                     summaryCard
                     if !advice.isEmpty { adviceCard }
+                    if collapsible {
+                        Button { Haptics.tap(); withAnimation(Motion.smooth) { showAllChecks.toggle() } } label: {
+                            Label(showAllChecks ? "Hide the checks that passed" : "Show all \(runner.results.count) checks",
+                                  systemImage: showAllChecks ? "chevron.up" : "chevron.down")
+                                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                        }
+                        .secondaryAction()
+                    }
                     ForEach(groups, id: \.self) { g in
                         SectionLabel(g)
                         GlassGroup {
-                            let items = runner.results.filter { $0.group == g }
+                            let items = visible(in: g)
                             ForEach(Array(items.enumerated()), id: \.element.id) { i, r in
                                 if i > 0 { Sep(inset: 54) }
                                 resultRow(r)
@@ -76,9 +86,17 @@ struct DiagnosticsPage: View {
         .scrollIndicators(.hidden)
     }
 
+    /// After a finished run only what needs a look is listed; the passes are one tap away.
+    private var collapsible: Bool { runner.finished != nil && !runner.running && runner.results.contains { $0.status == .pass } }
+
+    private func visible(in group: String) -> [CheckResult] {
+        let all = runner.results.filter { $0.group == group }
+        return collapsible && !showAllChecks ? all.filter { $0.status != .pass } : all
+    }
+
     private var groups: [String] {
         var seen: [String] = []
-        for r in runner.results where !seen.contains(r.group) { seen.append(r.group) }
+        for r in runner.results where !seen.contains(r.group) && !visible(in: r.group).isEmpty { seen.append(r.group) }
         return seen
     }
 
@@ -188,7 +206,22 @@ struct DiagnosticsPage: View {
         VStack(spacing: 16) {
             SectionLabel("Tools")
             GlassGroup {
-                Button { shareAll() } label: { RowLabel(symbol: "square.and.arrow.up.fill", title: "Share all diagnostic files", detail: "Crash reports, logs, the session log and the start-up report, as files.") }
+                Button { shareLastRun() } label: { RowLabel(symbol: "square.and.arrow.up.fill", title: "Share the last run", detail: "One file: what happened, the game log's end, memory and heat. Names and addresses are removed.") }
+                    .buttonStyle(.press)
+                Sep()
+                Button { Haptics.tap(); withAnimation(Motion.smooth) { showAdvanced.toggle() } } label: {
+                    RowLabel(symbol: "wrench.and.screwdriver.fill", title: "Advanced", detail: "Raw files, JIT probes, clearing caches and logs.", chevron: false)
+                }.buttonStyle(.press)
+            }
+            if showAdvanced { advancedTools }
+            if let note { Text(note).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+        }
+    }
+
+    private var advancedTools: some View {
+        VStack(spacing: 16) {
+            GlassGroup {
+                Button { shareAll() } label: { RowLabel(symbol: "doc.on.doc.fill", title: "Share the raw files", detail: "Crash reports, logs, the session log and the start-up report, as separate files, unredacted.") }
                     .buttonStyle(.press)
                 Sep()
                 ToggleRow(symbol: "testtube.2", tone: .brand, title: "Run the JIT probes on the next start",
@@ -201,10 +234,14 @@ struct DiagnosticsPage: View {
                 Sep()
                 Button { confirmClearCaches = true } label: { RowLabel(symbol: "trash.slash.fill", title: "Clear caches", detail: "Marketplace list, unfinished downloads, saved heads.", chevron: false) }.buttonStyle(.press)
                 Sep()
-                Button { confirmClearLogs = true } label: { RowLabel(symbol: "trash.fill", tone: .brand, title: "Delete the logs", detail: "Crash reports, game log, session log.", chevron: false) }.buttonStyle(.press)
+                Button { confirmClearLogs = true } label: { RowLabel(symbol: "trash.fill", tone: .brand, title: "Delete the logs", detail: "Crash reports, kept runs, game log, session log.", chevron: false) }.buttonStyle(.press)
             }
-            if let note { Text(note).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
         }
+    }
+
+    private func shareLastRun() {
+        guard let run = RunArchive.runs().first else { note = "No finished run is kept yet. One is kept each time the app starts again."; return }
+        if let u = RunReport.file(for: run) { sharing = ShareItem(url: u) } else { note = "The report could not be made." }
     }
 
     private func shareAll() {
@@ -236,6 +273,7 @@ struct DiagnosticsPage: View {
         let fm = FileManager.default
         for p in [DiagFiles.path("crash.txt"), DiagFiles.path("crash-previous.txt"), DiagFiles.path("session-log.csv"), DiagFiles.path("session-log-previous.csv"),
                   DiagFiles.path("diagnostics.txt"), DiagFiles.path("home", "logs", "latest.log"), DiagFiles.path("unclean-ends")] { try? fm.removeItem(atPath: p) }
+        RunArchive.deleteAll()
         let dir = DiagFiles.path("home", "crash-reports")
         if let names = try? fm.contentsOfDirectory(atPath: dir) { for n in names { try? fm.removeItem(atPath: (dir as NSString).appendingPathComponent(n)) } }
         note = "Logs deleted."

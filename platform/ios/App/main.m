@@ -10,16 +10,20 @@
 #import "Diagnostics.h"
 #import "CrashReporter.h"
 #import "SessionLog.h"
+#import "RefreshRate.h"
 #import "Launcher.h"
 #import "LauncherModel.h"
 #import "EngineOverlay.h"
 #import "ControllerBridge.h"
+#import "Horizon-Swift.h"
 #include <crt_externs.h>   // _NSGetArgc / _NSGetArgv (iOS 13 SDK and later)
 #include <stdlib.h>
 #include <string.h>
 
 // Exported by libhorizon_ios_bridge.a (horizon/platform/ios-bridge).
 extern void horizon_ios_main(void);
+// StartFailure.m: an alert for a start that failed or hung.
+extern void HZWatchForStartFailure(void);
 // Play without closing the app (horizon/platform/ios-bridge). Used unless launcher.txt says inProcessPlay:false.
 extern void horizon_ios_arm_hold(void);
 // Quit Game goes back to the launcher instead of ending the app (the engine then calls horizon_ios_engine_idle, in EngineOverlay.m).
@@ -42,6 +46,10 @@ int main(int argc, char *argv[]) {
         // which the crash reporter below replaces.
         BOOL skipLauncher = [[HZLauncherModel shared] shouldSkipLauncher];
 
+        // Keep the previous run's game log, session log and crash report (Documents/Horizon/runs) before this run
+        // replaces them: the crash reporter, the session log and the engine each overwrite their file at launch.
+        [HZRunArchive archiveLastRunAt:root];
+
         // Before anything else can fail: a native crash writes Documents/Horizon/crash.txt.
         HorizonInstallCrashReporter(root);
         horizon_ios_breadcrumb("main: crash reporter installed");
@@ -52,6 +60,9 @@ int main(int argc, char *argv[]) {
         // A timeline of memory, heat and battery in Documents/Horizon/session-log.csv, for the
         // benchmark work (M6, M7). Local only; the launcher's Share button hands it over.
         HorizonStartSessionLog(root);
+
+        // 120 Hz on a ProMotion phone (the Info.plist key is in project.yml); see RefreshRate.h.
+        HZApplyRefreshRate();
 
         // Writes Documents/Horizon/diagnostics.txt: device, entitlements, JIT state, runtime present.
         // Read-only checks, run before the engine; see Diagnostics.m.
@@ -129,6 +140,7 @@ int main(int argc, char *argv[]) {
             HZEngineOverlayStart();                 // puts the launcher in its own window above winit's
         }
         horizon_ios_breadcrumb("main: handing over to the engine");
+        HZWatchForStartFailure();
         horizon_ios_main();
     }
     return 0;
