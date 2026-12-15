@@ -21,6 +21,7 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
        horizon-prepare --check [--root PATH] [--output PATH]
        horizon-prepare --launch-api [--root PATH]
        horizon-prepare compile-exporters [--root PATH]
+       horizon-prepare pack-facts --output PATH --pack PATH --client-jar PATH [--server-jar PATH]
        horizon-prepare sounds [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare panorama [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare fonts [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
@@ -79,6 +80,45 @@ game is silent. Nothing is downloaded; it needs the version played once from the
 
 /// The folder with research-lock.json: beside the executable in a release folder, else the
 /// current folder or one above it (a checkout, with the binary in target/).
+/// `pack-facts`: packs the computed files of the prepared folder (`--output`) into `--pack`,
+/// checked against the client jar (`--client-jar`) and the server jar (`--server-jar`).
+fn pack_facts(
+    options: &horizon_prepare::Options,
+    pack: Option<&Path>,
+    log: &dyn Fn(&str),
+) -> Result<PathBuf, String> {
+    let pack = pack.ok_or("pack-facts needs --pack")?;
+    let resources = options
+        .output
+        .as_deref()
+        .ok_or("pack-facts needs --output (the prepared folder)")?;
+    let jars: Vec<&Path> = [
+        options.inputs.client_jar.as_deref(),
+        options.server_jar.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if jars.is_empty() {
+        return Err(
+            "pack-facts needs --client-jar (and --server-jar) to check the pack against".into(),
+        );
+    }
+    let manifest = std::fs::read_to_string(resources.join("horizon-resources.json"))
+        .map_err(|e| format!("horizon-resources.json: {e}"))?;
+    let minecraft = horizon_prepare::pyjson::loads(&manifest)?
+        .get("minecraft")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .ok_or("horizon-resources.json has no minecraft version")?;
+    let index = horizon_prepare::tables::pack_facts(resources, &jars, &minecraft, pack)?;
+    log(&format!(
+        "Packed {} files for Minecraft {minecraft}",
+        index.files.len()
+    ));
+    Ok(pack.to_path_buf())
+}
+
 fn default_root() -> Option<PathBuf> {
     let beside = std::env::current_exe()
         .ok()
@@ -107,11 +147,20 @@ fn main() -> ExitCode {
     let mut complete = false;
     let mut json = false;
     let mut launch_api = false;
+    let mut pack = None;
     let mut args = std::env::args_os().skip(1).peekable();
     let assets = args.next_if(|a| {
         matches!(
             a.to_str(),
-            Some("sounds" | "panorama" | "fonts" | "packs" | "languages" | "compile-exporters")
+            Some(
+                "sounds"
+                    | "panorama"
+                    | "fonts"
+                    | "packs"
+                    | "languages"
+                    | "compile-exporters"
+                    | "pack-facts"
+            )
         )
     });
     while let Some(arg) = args.next() {
@@ -152,6 +201,7 @@ fn main() -> ExitCode {
             "--assets-dir" => value("--assets-dir").map(|v| options.inputs.assets_dir = Some(v)),
             "--java-home" => value("--java-home").map(|v| options.java_home = Some(v)),
             "--root" => value("--root").map(|v| root = Some(v)),
+            "--pack" if assets.is_some() => value("--pack").map(|v| pack = Some(v)),
             "--output" => value("--output").map(|v| options.output = Some(v)),
             "--check" if inline.is_none() => {
                 check = true;
@@ -239,6 +289,7 @@ fn main() -> ExitCode {
         }
     };
     let result = match assets.as_deref().and_then(|a| a.to_str()) {
+        Some("pack-facts") => pack_facts(&options, pack.as_deref(), &log),
         Some("compile-exporters") => horizon_prepare::compile_exporters(&options, &log)
             .inspect(|dir| log(&dir.display().to_string())),
         Some(kind @ ("sounds" | "panorama" | "fonts" | "packs" | "languages")) => {

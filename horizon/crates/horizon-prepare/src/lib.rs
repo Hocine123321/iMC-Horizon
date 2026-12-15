@@ -21,6 +21,7 @@ mod pool;
 pub mod pyjson;
 mod sounds;
 mod survival;
+pub mod tables;
 mod worker;
 
 pub use check::{check, missing_extras, STAMP};
@@ -367,7 +368,7 @@ pub(crate) fn zip_text(archive: &mut Jar, name: &str) -> Result<String, String> 
 }
 
 /// The archive's member names in its own order (Python's `namelist`).
-fn zip_names(archive: &Jar) -> Result<Vec<String>, String> {
+pub(crate) fn zip_names(archive: &Jar) -> Result<Vec<String>, String> {
     archive
         .file_names()
         .map(|name| name.map(|name| name.into_owned()))
