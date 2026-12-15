@@ -56,6 +56,14 @@ A player with an iPhone and a Minecraft account that owns Java Edition should be
 - Pack format (zip vs tar), compression, and the exact allow-list (derive from the stage list; confirm with a desktop run).
 - Progress and cancel details, resume of an interrupted assemble, free-space check wording.
 
+## Calls made while writing (check these)
+- **Upstream first.** Before writing `pack-facts`/`assemble`, read issue #1750 and any branch it links; if upstream has a format or code, adopt it so it can go upstream as a PR. Only design from scratch if there is nothing.
+- **Reproducibility first.** Two desktop prepares of the same inputs must match each other before the assembled-vs-desktop diff means anything. Differences that survive (timestamps, ordering, paths) go in a short normalising list, kept in the check tool; `horizon-resources.json` may differ only in fields the preparer already records per run.
+- **Interim distribution.** Until publishing is approved: the pack is a local file or a private release asset, imported into the phone through Files; the Download button stays greyed out for everyone else. Track 1 stops at the Rust tools, the desktop check and the launcher flow built dark behind the greyed button.
+- **Ownership check already exists** (`AccountClient.m`, `checkGame:owns:`, Java Edition via `/entitlements/mcstore`); the download flow reuses it.
+- **Spike source.** The iOS JDK build is `.github/workflows/java25-ios-build.yml` (patched tree fetched in CI); the Zero spike is a copy of that workflow's macOS leg with the Zero variant and libffi. Effort cap: two CI iterations to get it building; if it will not build by then, stop and report. macOS arm64 numbers are a proxy only: they bound the A14's speed from above (an M-series core is faster) and memory from below, so the gate is read as "if it is slow or large on the Mac, it is not viable on the phone"; passing only earns a static-link investigation, never a ship decision.
+- **One version.** 26.3 only. `pack-facts` takes the version as a parameter, no matrix yet.
+
 ## Open questions (owner)
-1. Hosting and legal: is a pack of computed tables, containing no Mojang files, acceptable to publish, and where (GitHub release on this repo)? Until answered, Track 1 builds `pack-facts`/`assemble` but publishes nothing.
+1. Hosting and legal: is a pack of computed tables, containing no Mojang files, acceptable to publish, and where (GitHub release on this repo)? This includes borderline outputs: the data generator's reports (registries, commands, item components) are vanilla-generated data that no jar contains as a file but that is close to Mojang's own text. Do they go in the pack, or only facts we compute ourselves? If they must stay out, the pack may be too small to avoid the JVM. Until answered, Track 1 builds `pack-facts`/`assemble` but publishes nothing.
 2. Mods: does the mod "prepare" step on the phone need to run mod or Minecraft code in Java, or only read the mod's data files? Answer decides whether mods wait for Track 2 or can be done in Rust.
