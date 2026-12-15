@@ -1,6 +1,6 @@
 ---
 title: Preparing the game files on the phone (design)
-status: draft, awaiting owner approval
+status: awaiting owner approval (open questions answered 2026-12-15)
 date: 2026-12-15
 ---
 
@@ -64,6 +64,9 @@ A player with an iPhone and a Minecraft account that owns Java Edition should be
 - **Spike source.** The iOS JDK build is `.github/workflows/java25-ios-build.yml` (patched tree fetched in CI); the Zero spike is a copy of that workflow's macOS leg with the Zero variant and libffi. Effort cap: two CI iterations to get it building; if it will not build by then, stop and report. macOS arm64 numbers are a proxy only: they bound the A14's speed from above (an M-series core is faster) and memory from below, so the gate is read as "if it is slow or large on the Mac, it is not viable on the phone"; passing only earns a static-link investigation, never a ship decision.
 - **One version.** 26.3 only. `pack-facts` takes the version as a parameter, no matrix yet.
 
-## Open questions (owner)
-1. Hosting and legal: is a pack of computed tables, containing no Mojang files, acceptable to publish, and where (GitHub release on this repo)? This includes borderline outputs: the data generator's reports (registries, commands, item components) are vanilla-generated data that no jar contains as a file but that is close to Mojang's own text. Do they go in the pack, or only facts we compute ourselves? If they must stay out, the pack may be too small to avoid the JVM. Until answered, Track 1 builds `pack-facts`/`assemble` but publishes nothing.
-2. Mods: does the mod "prepare" step on the phone need to run mod or Minecraft code in Java, or only read the mod's data files? Answer decides whether mods wait for Track 2 or can be done in Rust.
+## Decisions by the owner (2026-12-15)
+1. **The data generator's reports go in the pack** (registries, commands, item components), with the rest of the computed tables. Publishing the pack (a GitHub release on this repo) is accepted; the pack still holds no jar, asset, sound or class. The packer's allow-list and its refusal of any entry equal to a jar member stay.
+2. **Mods: the owner left the route to me.** My call: treat mod preparation as needing Java until shown otherwise. Mods therefore wait for the Track 2 gate. Vanilla ships first. Any part of a mod's preparation that only reads the mod's own data files is done in Rust on the phone, as a later, separate piece. A mod port is never published (licence rules in `modpacks.md`), so no pack can replace the JVM for mods; if Track 2 fails, mods stay computer-prepared and the app says so plainly.
+
+## Open questions
+None.
