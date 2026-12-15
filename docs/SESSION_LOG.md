@@ -125,7 +125,7 @@ editor inside the launcher, a bigger Account page, a Diagnostics page that is a 
 | Every screen rewritten in SwiftUI: Play, Packs (Marketplace and project pages), Controls, Settings (Look, Game, Marketplace), Account, Download, Game files, File manager, Diagnostics, About; the UIKit screens and glass controls are gone | `platform/ios/App/Swift/` |
 | New app icon (a glass block, blue and red, over navy and wine; light, dark and tinted) | `tools/make_app_icon.py`, `Assets.xcassets` |
 | Touch editor in the launcher: full-screen landscape, drag, size, opacity, hide; reads and writes the game's own `horizon-touch-layout.txt` | `TouchEditor.swift`, `ControlsModel.swift` |
-| Game settings in the launcher (touch, menus, calibration, Auto Performance) through the game's own `horizon-imc.txt` | `ControlsTab.swift` |
+| Game settings in the launcher (touch, menus, calibration, Safe Mode) through the game's own `horizon-imc.txt` | `ControlsTab.swift` |
 | Account page: the player's head (from Mojang's servers, optional), sign-in code card with timer, ownership, last checked, check again, sign out, switch account | `AccountPage.swift`, `SkinHead.swift` |
 | Diagnostics check-up (about thirty checks the person runs, advice, a shareable report, tools) and Logs (crash reading, filters, memory chart) | `DiagnosticsEngine.swift`, `DiagnosticsPage.swift`, `LogsView.swift` |
 
@@ -188,7 +188,7 @@ preparing files on the phone, Worlds and Screenshots pages.
 
 ## 2026-11-15
 
-- Checked the `horizon-update` branch against the old port: all 63 touched files and every line the port added were accounted for (re-ported into upstream's new structure, or no longer needed), the tests ran (`horizon-client-input` 404 passed), and one lost edit was found and restored (Auto Performance's cap on the server's chunk radius). The baseline file still named the old upstream, so the pristine upstream `2832168` was added as the baseline commit, the index (67 files), section R and the patches were rewritten, and the branch was merged into `main`.
+- Checked the `horizon-update` branch against the old port: all 63 touched files and every line the port added were accounted for (re-ported into upstream's new structure, or no longer needed), the tests ran (`horizon-client-input` 404 passed), and one lost edit was found and restored (Safe Mode's cap on the server's chunk radius). The baseline file still named the old upstream, so the pristine upstream `2832168` was added as the baseline commit, the index (67 files), section R and the patches were rewritten, and the branch was merged into `main`.
 - Built Quit Game back to the launcher (`App::Idle`, `HORIZON_CHANGES.md` P.4). CI compiled it (and the stack-budget check passed). Not run on a phone.
 - Owner decisions: the test sign-in becomes the real sign-in; touch controls are polished; the launcher's main parts are done.
 

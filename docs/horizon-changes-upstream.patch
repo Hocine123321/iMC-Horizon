@@ -53,522 +53,6 @@ index c212668d..0a8ad0dc 100644
  [features]
  controllers = []
  
-diff --git a/crates/horizon-client-input/src/auto_performance.rs b/crates/horizon-client-input/src/auto_performance.rs
-new file mode 100644
-index 00000000..59755b9d
---- /dev/null
-+++ b/crates/horizon-client-input/src/auto_performance.rs
-@@ -0,0 +1,510 @@
-+//! Auto Performance: gives memory back when the phone is running short, and takes the
-+//! quality back when it is not.
-+//!
-+//! Pure logic with no game state, so it runs under `cargo test`. Every few seconds the game reads
-+//! how much more memory iOS will let the app use (`os_proc_available_memory`, one kernel counter,
-+//! no allocation) and hands it to [`Governor::tick`], which answers with a [`Caps`]: the most the
-+//! render distance, the far-terrain distance and the resolution scale may be right now.
-+//!
-+//! **It never touches the player's saved settings.** The caps are applied on top of them for as
-+//! long as memory is short and lifted when it recovers, so a bad minute in a crowded area does not
-+//! leave the render distance lower for good. The choices it makes, in order, cost the least
-+//! picture for the most memory:
-+//!
-+//! 1. **Far terrain** (`lod_distance`): tiles and meshes beyond the render distance, which only
-+//!    the horizon shows. Cut first, and cut to nothing if it must be.
-+//! 2. **Render distance**: the loaded columns, their meshes and the GPU arenas, the largest
-+//!    single cost. One chunk at a time, never below the player's chosen floor.
-+//! 3. **Resolution scale**: the render targets. Last, because it is the one the player sees on
-+//!    every pixel.
-+//!
-+//! Changing the render distance meshes every section again, so the governor is slow to give
-+//! quality back: memory has to stay comfortable for several readings in a row before it lifts a
-+//! cap by one step, and it never moves twice in one reading.
-+
-+/// How often the game should call [`Governor::tick`], in seconds.
-+pub const CHECK_EVERY_SECS: f64 = 5.0;
-+
-+/// How soon after a step down the next step down may come, in seconds. A render distance change
-+/// takes a moment to show in the memory figure; this keeps one squeeze from being answered
-+/// three times over.
-+const SETTLE_SECS: f64 = 10.0;
-+
-+/// The most the governor lets each setting be. `None` is "no cap: the player's own value".
-+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-+pub struct Caps {
-+    /// The render distance, in chunks.
-+    pub render_distance: Option<u32>,
-+    /// The far-terrain distance, in chunks. `Some(0)` turns far terrain off.
-+    pub lod_distance: Option<u32>,
-+    /// The world resolution as a percentage of the window's.
-+    pub resolution_scale: Option<u32>,
-+}
-+
-+impl Caps {
-+    /// Whether any cap is in force.
-+    pub fn any(&self) -> bool {
-+        *self != Caps::default()
-+    }
-+}
-+
-+/// How early the governor acts, as a share of the memory iOS will still give the app.
-+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+pub enum Sensitivity {
-+    /// Acts only when the app is close to the limit.
-+    Relaxed,
-+    Balanced,
-+    /// Acts while there is still room, for a phone that is also running other apps.
-+    Early,
-+}
-+
-+impl Sensitivity {
-+    pub const ALL: [Sensitivity; 3] = [
-+        Sensitivity::Relaxed,
-+        Sensitivity::Balanced,
-+        Sensitivity::Early,
-+    ];
-+
-+    /// Below this many megabytes available, the governor steps down.
-+    pub fn low_mb(self) -> u64 {
-+        match self {
-+            Sensitivity::Relaxed => 350,
-+            Sensitivity::Balanced => 500,
-+            Sensitivity::Early => 700,
-+        }
-+    }
-+
-+    /// Above this many megabytes available, memory counts as comfortable and a cap may lift.
-+    /// Well above [`low_mb`](Self::low_mb), so a reading hovering near one line cannot flap.
-+    pub fn comfortable_mb(self) -> u64 {
-+        self.low_mb() + 300
-+    }
-+
-+    /// Below this many megabytes available the app is about to be ended: every lever at once.
-+    pub fn critical_mb(self) -> u64 {
-+        self.low_mb() * 2 / 5
-+    }
-+
-+    pub fn name(self) -> &'static str {
-+        match self {
-+            Sensitivity::Relaxed => "Relaxed",
-+            Sensitivity::Balanced => "Balanced",
-+            Sensitivity::Early => "Early",
-+        }
-+    }
-+}
-+
-+/// What the player has chosen for Auto Performance.
-+#[derive(Clone, Debug, PartialEq, Eq)]
-+pub struct Config {
-+    /// The feature's switch.
-+    pub enabled: bool,
-+    pub sensitivity: Sensitivity,
-+    /// The render distance the governor never goes below, in chunks.
-+    pub min_render_distance: u32,
-+    /// May cut far terrain.
-+    pub use_far_terrain: bool,
-+    /// May lower the render distance.
-+    pub use_render_distance: bool,
-+    /// May lower the resolution scale.
-+    pub use_resolution: bool,
-+}
-+
-+impl Default for Config {
-+    /// Off, as every Horizon extra is. When switched on: balanced, a floor of 6 chunks, far
-+    /// terrain and render distance allowed, resolution left alone (it is the one the player
-+    /// sees on every pixel, so it is opt-in).
-+    fn default() -> Self {
-+        Config {
-+            enabled: false,
-+            sensitivity: Sensitivity::Balanced,
-+            min_render_distance: 6,
-+            use_far_terrain: true,
-+            use_render_distance: true,
-+            use_resolution: false,
-+        }
-+    }
-+}
-+
-+/// The player's own values the governor starts from, read each tick.
-+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+pub struct Wanted {
-+    pub render_distance: u32,
-+    pub lod_distance: u32,
-+    pub resolution_scale: u32,
-+}
-+
-+/// The resolution scales the governor steps through, from the top.
-+const SCALE_STEPS: [u32; 4] = [100, 85, 70, 55];
-+
-+/// The state between readings.
-+#[derive(Clone, Debug, Default)]
-+pub struct Governor {
-+    /// How many steps down the governor is, in the order it takes them.
-+    level: u32,
-+    /// Readings in a row that were comfortable.
-+    comfortable_streak: u32,
-+    /// When the last step down happened, in the caller's seconds.
-+    last_step_at: Option<f64>,
-+}
-+
-+/// How many comfortable readings in a row it takes to give one step back (6 x 5 s = 30 s).
-+const RECOVER_AFTER: u32 = 6;
-+
-+impl Governor {
-+    pub fn new() -> Self {
-+        Governor::default()
-+    }
-+
-+    /// Whether the governor is holding anything back right now.
-+    pub fn level(&self) -> u32 {
-+        self.level
-+    }
-+
-+    /// Forgets everything: the feature was switched off, or a different world opened.
-+    pub fn reset(&mut self) {
-+        *self = Governor::default();
-+    }
-+
-+    /// One reading. `available_mb` is what iOS will still give the app (`None` where the system
-+    /// does not say: nothing is capped), `now` the caller's clock in seconds. Returns the caps to
-+    /// apply until the next reading.
-+    pub fn tick(
-+        &mut self,
-+        config: &Config,
-+        wanted: Wanted,
-+        available_mb: Option<u64>,
-+        now: f64,
-+    ) -> Caps {
-+        let Some(available) = available_mb.filter(|_| config.enabled) else {
-+            self.reset();
-+            return Caps::default();
-+        };
-+        let steps = self.steps(config, wanted);
-+        let max_level = steps.len() as u32;
-+        let s = config.sensitivity;
-+        let settled = self.last_step_at.is_none_or(|at| now - at >= SETTLE_SECS);
-+        if available < s.critical_mb() {
-+            // About to be ended: every lever at once, without waiting for the settle time.
-+            self.level = max_level;
-+            self.last_step_at = Some(now);
-+            self.comfortable_streak = 0;
-+        } else if available < s.low_mb() {
-+            self.comfortable_streak = 0;
-+            if settled && self.level < max_level {
-+                self.level += 1;
-+                self.last_step_at = Some(now);
-+            }
-+        } else if available >= s.comfortable_mb() {
-+            self.comfortable_streak += 1;
-+            if self.comfortable_streak >= RECOVER_AFTER && self.level > 0 {
-+                self.level -= 1;
-+                self.comfortable_streak = 0;
-+            }
-+        } else {
-+            // Between the lines: hold what is set, and count nothing toward recovery.
-+            self.comfortable_streak = 0;
-+        }
-+        self.caps_at(self.level.min(max_level), &steps)
-+    }
-+
-+    /// The ordered steps this configuration allows, each a cap to add on top of the last.
-+    fn steps(&self, config: &Config, wanted: Wanted) -> Vec<Step> {
-+        let mut steps = Vec::new();
-+        if config.use_far_terrain && wanted.lod_distance > 0 {
-+            // Half, then a quarter, then none: three cuts on the cheapest thing to lose.
-+            for d in [wanted.lod_distance / 2, wanted.lod_distance / 4, 0] {
-+                if steps.last().is_none_or(|s: &Step| s.lod() != Some(d)) {
-+                    steps.push(Step::Lod(d));
-+                }
-+            }
-+        }
-+        if config.use_render_distance {
-+            let floor = config.min_render_distance.max(2);
-+            let mut d = wanted.render_distance;
-+            while d > floor {
-+                d = d.saturating_sub(2).max(floor);
-+                steps.push(Step::Render(d));
-+            }
-+        }
-+        if config.use_resolution {
-+            for scale in SCALE_STEPS {
-+                if scale < wanted.resolution_scale {
-+                    steps.push(Step::Scale(scale));
-+                }
-+            }
-+        }
-+        steps
-+    }
-+
-+    /// The caps after the first `level` steps.
-+    fn caps_at(&self, level: u32, steps: &[Step]) -> Caps {
-+        let mut caps = Caps::default();
-+        for step in steps.iter().take(level as usize) {
-+            match *step {
-+                Step::Lod(d) => caps.lod_distance = Some(d),
-+                Step::Render(d) => caps.render_distance = Some(d),
-+                Step::Scale(s) => caps.resolution_scale = Some(s),
-+            }
-+        }
-+        caps
-+    }
-+}
-+
-+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+enum Step {
-+    Lod(u32),
-+    Render(u32),
-+    Scale(u32),
-+}
-+
-+impl Step {
-+    fn lod(self) -> Option<u32> {
-+        match self {
-+            Step::Lod(d) => Some(d),
-+            _ => None,
-+        }
-+    }
-+}
-+
-+/// The value a setting actually takes: the player's own, held to the cap.
-+pub fn capped(wanted: u32, cap: Option<u32>) -> u32 {
-+    cap.map_or(wanted, |c| wanted.min(c))
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+
-+    fn on() -> Config {
-+        Config {
-+            enabled: true,
-+            ..Config::default()
-+        }
-+    }
-+
-+    const WANTED: Wanted = Wanted {
-+        render_distance: 12,
-+        lod_distance: 16,
-+        resolution_scale: 100,
-+    };
-+
-+    /// Runs readings 5 s apart and returns the caps after the last one.
-+    fn run(g: &mut Governor, c: &Config, readings: &[u64]) -> Caps {
-+        let mut caps = Caps::default();
-+        for (i, mb) in readings.iter().enumerate() {
-+            caps = g.tick(c, WANTED, Some(*mb), i as f64 * CHECK_EVERY_SECS);
-+        }
-+        caps
-+    }
-+
-+    #[test]
-+    fn it_does_nothing_when_off_or_when_the_system_does_not_say() {
-+        let mut g = Governor::new();
-+        assert!(!g.tick(&Config::default(), WANTED, Some(10), 0.0).any());
-+        assert!(!g.tick(&on(), WANTED, None, 5.0).any());
-+        assert_eq!(g.level(), 0);
-+    }
-+
-+    #[test]
-+    fn plenty_of_memory_changes_nothing() {
-+        let mut g = Governor::new();
-+        assert!(!run(&mut g, &on(), &[2000; 20]).any());
-+    }
-+
-+    #[test]
-+    fn short_memory_cuts_far_terrain_first() {
-+        let mut g = Governor::new();
-+        let caps = g.tick(&on(), WANTED, Some(450), 0.0);
-+        assert_eq!(caps.lod_distance, Some(8));
-+        assert_eq!(
-+            caps.render_distance, None,
-+            "render distance is untouched at first"
-+        );
-+    }
-+
-+    #[test]
-+    fn it_steps_down_one_at_a_time_and_waits_for_a_step_to_show() {
-+        let mut g = Governor::new();
-+        let c = on();
-+        assert_eq!(g.tick(&c, WANTED, Some(450), 0.0).lod_distance, Some(8));
-+        // 5 s later still short, but the last step has not had its settle time.
-+        assert_eq!(g.tick(&c, WANTED, Some(450), 5.0).lod_distance, Some(8));
-+        assert_eq!(g.level(), 1);
-+        // 10 s after the first step: the next one.
-+        assert_eq!(g.tick(&c, WANTED, Some(450), 10.0).lod_distance, Some(4));
-+        assert_eq!(g.level(), 2);
-+    }
-+
-+    #[test]
-+    fn far_terrain_goes_before_render_distance_and_render_distance_stops_at_the_floor() {
-+        let mut g = Governor::new();
-+        let c = on();
-+        let mut caps = Caps::default();
-+        for i in 0..40 {
-+            caps = g.tick(&c, WANTED, Some(450), i as f64 * 10.0);
-+        }
-+        assert_eq!(caps.lod_distance, Some(0));
-+        assert_eq!(
-+            caps.render_distance,
-+            Some(6),
-+            "never below the player's floor"
-+        );
-+        assert_eq!(caps.resolution_scale, None, "resolution is opt-in");
-+    }
-+
-+    #[test]
-+    fn a_critical_reading_pulls_every_allowed_lever_at_once() {
-+        let mut g = Governor::new();
-+        let c = Config {
-+            use_resolution: true,
-+            ..on()
-+        };
-+        let caps = g.tick(&c, WANTED, Some(100), 0.0);
-+        assert_eq!(caps.lod_distance, Some(0));
-+        assert_eq!(caps.render_distance, Some(6));
-+        assert_eq!(caps.resolution_scale, Some(55));
-+    }
-+
-+    #[test]
-+    fn quality_comes_back_slowly_and_only_after_a_steady_run_of_good_readings() {
-+        let mut g = Governor::new();
-+        let c = on();
-+        for i in 0..40 {
-+            g.tick(&c, WANTED, Some(450), i as f64 * 10.0);
-+        }
-+        let deep = g.level();
-+        assert!(deep > 3);
-+        // Five good readings are not enough.
-+        for i in 0..5 {
-+            g.tick(&c, WANTED, Some(2000), 500.0 + i as f64 * 5.0);
-+        }
-+        assert_eq!(g.level(), deep);
-+        // The sixth gives back exactly one step.
-+        g.tick(&c, WANTED, Some(2000), 530.0);
-+        assert_eq!(g.level(), deep - 1);
-+        // And it takes another full run for the next.
-+        g.tick(&c, WANTED, Some(2000), 535.0);
-+        assert_eq!(g.level(), deep - 1);
-+    }
-+
-+    #[test]
-+    fn a_reading_hovering_between_the_lines_cannot_flap() {
-+        let mut g = Governor::new();
-+        let c = on();
-+        g.tick(&c, WANTED, Some(450), 0.0);
-+        let level = g.level();
-+        // Low is 500 and comfortable is 800: 600 is neither, so nothing moves, ever.
-+        for i in 1..200 {
-+            g.tick(&c, WANTED, Some(600), i as f64 * 5.0);
-+            assert_eq!(g.level(), level);
-+        }
-+    }
-+
-+    #[test]
-+    fn one_bad_reading_in_a_good_run_restarts_the_count() {
-+        let mut g = Governor::new();
-+        let c = on();
-+        g.tick(&c, WANTED, Some(450), 0.0);
-+        for i in 0..5 {
-+            g.tick(&c, WANTED, Some(2000), 20.0 + i as f64 * 5.0);
-+        }
-+        g.tick(&c, WANTED, Some(600), 45.0);
-+        for i in 0..5 {
-+            g.tick(&c, WANTED, Some(2000), 50.0 + i as f64 * 5.0);
-+        }
-+        assert_eq!(
-+            g.level(),
-+            1,
-+            "five good readings after the dip are still not six"
-+        );
-+    }
-+
-+    #[test]
-+    fn only_the_levers_the_player_allows_are_used() {
-+        let mut g = Governor::new();
-+        let c = Config {
-+            use_far_terrain: false,
-+            use_render_distance: false,
-+            use_resolution: true,
-+            ..on()
-+        };
-+        let caps = g.tick(&c, WANTED, Some(100), 0.0);
-+        assert_eq!(caps.lod_distance, None);
-+        assert_eq!(caps.render_distance, None);
-+        assert_eq!(caps.resolution_scale, Some(55));
-+        // With every lever off there is nothing to do at any pressure.
-+        let none = Config {
-+            use_far_terrain: false,
-+            use_render_distance: false,
-+            use_resolution: false,
-+            ..on()
-+        };
-+        assert!(!Governor::new().tick(&none, WANTED, Some(10), 0.0).any());
-+    }
-+
-+    #[test]
-+    fn a_cap_never_raises_the_players_own_value() {
-+        // The player already chose a short render distance: the floor is not "a raise".
-+        let wanted = Wanted {
-+            render_distance: 4,
-+            lod_distance: 0,
-+            resolution_scale: 100,
-+        };
-+        let mut g = Governor::new();
-+        let caps = g.tick(&on(), wanted, Some(100), 0.0);
-+        assert_eq!(caps.render_distance, None);
-+        assert_eq!(caps.lod_distance, None);
-+        assert_eq!(capped(4, Some(6)), 4);
-+        assert_eq!(capped(12, Some(6)), 6);
-+        assert_eq!(capped(12, None), 12);
-+    }
-+
-+    #[test]
-+    fn a_higher_sensitivity_acts_sooner() {
-+        for (early, relaxed) in [(Sensitivity::Early, Sensitivity::Relaxed)] {
-+            let mut a = Governor::new();
-+            let mut b = Governor::new();
-+            let (ca, cb) = (
-+                Config {
-+                    sensitivity: early,
-+                    ..on()
-+                },
-+                Config {
-+                    sensitivity: relaxed,
-+                    ..on()
-+                },
-+            );
-+            // 600 MB available: Early is below its line, Relaxed is not.
-+            assert!(a.tick(&ca, WANTED, Some(600), 0.0).any());
-+            assert!(!b.tick(&cb, WANTED, Some(600), 0.0).any());
-+        }
-+        for s in Sensitivity::ALL {
-+            assert!(s.critical_mb() < s.low_mb() && s.low_mb() < s.comfortable_mb());
-+        }
-+    }
-+
-+    #[test]
-+    fn switching_it_off_lifts_everything_at_once() {
-+        let mut g = Governor::new();
-+        assert!(g.tick(&on(), WANTED, Some(100), 0.0).any());
-+        let off = Config::default();
-+        assert!(!g.tick(&off, WANTED, Some(100), 5.0).any());
-+        assert_eq!(g.level(), 0);
-+    }
-+
-+    #[test]
-+    fn the_steps_for_a_player_with_nothing_to_cut_are_empty() {
-+        let wanted = Wanted {
-+            render_distance: 6,
-+            lod_distance: 0,
-+            resolution_scale: 50,
-+        };
-+        let mut g = Governor::new();
-+        let c = Config {
-+            use_resolution: true,
-+            ..on()
-+        };
-+        assert!(!g.tick(&c, wanted, Some(1), 0.0).any());
-+    }
-+}
 diff --git a/crates/horizon-client-input/src/frame_probe.rs b/crates/horizon-client-input/src/frame_probe.rs
 new file mode 100644
 index 00000000..d033f595
@@ -760,7 +244,7 @@ index 816e09bf..0356127d 100644
 +}
 diff --git a/crates/horizon-client-input/src/imc_settings.rs b/crates/horizon-client-input/src/imc_settings.rs
 new file mode 100644
-index 00000000..341ec59a
+index 00000000..503a9b00
 --- /dev/null
 +++ b/crates/horizon-client-input/src/imc_settings.rs
 @@ -0,0 +1,1222 @@
@@ -775,7 +259,7 @@ index 00000000..341ec59a
 +//! The settings drive the touch controls through [`ImcSettings::apply`], which writes into the
 +//! public `layout`, `feel` and `double_tap_jump` of [`crate::touch::Touch`].
 +
-+use crate::auto_performance::{Config as AutoConfig, Sensitivity};
++use crate::safe_mode::{Config as AutoConfig, Sensitivity};
 +use crate::touch::{Touch, menu_slop_for};
 +
 +/// The file, next to `options.txt`.
@@ -811,17 +295,17 @@ index 00000000..341ec59a
 +    ShiftY,
 +    /// The edges a notch or rounded corner hides: where the buttons stop.
 +    SafeMargin,
-+    /// Gives memory back when the phone runs short (`auto_performance`).
-+    AutoPerformance,
-+    /// How early Auto Performance acts.
++    /// Gives memory back when the phone runs short (`safe_mode`).
++    SafeMode,
++    /// How early Safe Mode acts.
 +    AutoSensitivity,
-+    /// The render distance Auto Performance never goes below.
++    /// The render distance Safe Mode never goes below.
 +    AutoMinDistance,
-+    /// Auto Performance may cut far terrain.
++    /// Safe Mode may cut far terrain.
 +    AutoFarTerrain,
-+    /// Auto Performance may lower the render distance.
++    /// Safe Mode may lower the render distance.
 +    AutoRenderDistance,
-+    /// Auto Performance may lower the resolution.
++    /// Safe Mode may lower the resolution.
 +    AutoResolution,
 +    /// Inventories open with the cursor, without switching the whole game to it.
 +    CursorInventory,
@@ -855,7 +339,7 @@ index 00000000..341ec59a
 +        Item::ShiftX,
 +        Item::ShiftY,
 +        Item::SafeMargin,
-+        Item::AutoPerformance,
++        Item::SafeMode,
 +        Item::AutoSensitivity,
 +        Item::AutoMinDistance,
 +        Item::AutoFarTerrain,
@@ -887,7 +371,7 @@ index 00000000..341ec59a
 +            Item::ShiftX => "shiftX",
 +            Item::ShiftY => "shiftY",
 +            Item::SafeMargin => "safeMargin",
-+            Item::AutoPerformance => "autoPerformance",
++            Item::SafeMode => "autoPerformance",
 +            Item::AutoSensitivity => "autoSensitivity",
 +            Item::AutoMinDistance => "autoMinDistance",
 +            Item::AutoFarTerrain => "autoFarTerrain",
@@ -920,7 +404,7 @@ index 00000000..341ec59a
 +            Item::ShiftX => "Touch shift X",
 +            Item::ShiftY => "Touch shift Y",
 +            Item::SafeMargin => "Screen margin",
-+            Item::AutoPerformance => "Auto Performance",
++            Item::SafeMode => "Safe Mode",
 +            Item::AutoSensitivity => "Reacts",
 +            Item::AutoMinDistance => "Lowest distance",
 +            Item::AutoFarTerrain => "Cut far terrain",
@@ -955,7 +439,7 @@ index 00000000..341ec59a
 +            Item::AutoFarTerrain => Some("Cuts far terrain first: it only shows on the horizon."),
 +            Item::AutoResolution => Some("Softens every pixel. Last resort."),
 +            Item::AutoSensitivity => Some("Early reacts sooner and holds back more often."),
-+            Item::AutoPerformance => {
++            Item::SafeMode => {
 +                Some("Checks memory every 5 s. Your own settings are never changed.")
 +            }
 +            _ => None,
@@ -1000,23 +484,23 @@ index 00000000..341ec59a
 +            Item::SafeMargin => {
 +                "Keeps the buttons away from the notch, the corners and the home bar."
 +            }
-+            Item::AutoPerformance => {
++            Item::SafeMode => {
 +                "Watches the memory iOS still lets the game use, every 5 seconds. When it runs short the game gives some back by capping far terrain, then render distance. Your own settings are never changed: the caps lift again when memory recovers."
 +            }
 +            Item::AutoSensitivity => {
-+                "How early Auto Performance acts. Early: while there is still room, for a phone running other apps. Relaxed: only close to the limit."
++                "How early Safe Mode acts. Early: while there is still room, for a phone running other apps. Relaxed: only close to the limit."
 +            }
 +            Item::AutoMinDistance => {
-+                "Auto Performance never lowers the render distance below this many chunks."
++                "Safe Mode never lowers the render distance below this many chunks."
 +            }
 +            Item::AutoFarTerrain => {
-+                "Auto Performance may shorten or turn off far terrain first. It is only seen on the horizon, so it costs the least picture."
++                "Safe Mode may shorten or turn off far terrain first. It is only seen on the horizon, so it costs the least picture."
 +            }
 +            Item::AutoRenderDistance => {
-+                "Auto Performance may lower the render distance, two chunks at a time, down to the lowest distance. The biggest saving."
++                "Safe Mode may lower the render distance, two chunks at a time, down to the lowest distance. The biggest saving."
 +            }
 +            Item::AutoResolution => {
-+                "Auto Performance may lower the world resolution as a last resort. Off by default: it softens every pixel."
++                "Safe Mode may lower the world resolution as a last resort. Off by default: it softens every pixel."
 +            }
 +            Item::CursorInventory => {
 +                "Shows the cursor whenever an inventory is open (your bag, chests, crafting, creative), without switching the whole game to cursor mode. It goes away when you close it. The Cursor button on the screen still switches everything."
@@ -1078,7 +562,7 @@ index 00000000..341ec59a
 +const MENU_NAMES: [&str; 5] = ["Precise", "Normal", "Careful", "Very careful", "Firm"];
 +const HOLD_NAMES: [&str; 4] = ["Very short", "Short", "Normal", "Long"];
 +const MARGIN_NAMES: [&str; 4] = ["None", "Small", "Normal", "Large"];
-+/// The lowest render distances Auto Performance can be held to, in chunks.
++/// The lowest render distances Safe Mode can be held to, in chunks.
 +const MIN_DISTANCES: [u32; 6] = [2, 4, 6, 8, 10, 12];
 +const MIN_DISTANCE_NAMES: [&str; 6] = [
 +    "2 chunks",
@@ -1112,7 +596,7 @@ index 00000000..341ec59a
 +    /// Index into [`SHIFTS`]: where the on-screen buttons answer.
 +    pub button_shift_x: u8,
 +    pub button_shift_y: u8,
-+    /// Auto Performance (`auto_performance`).
++    /// Safe Mode (`safe_mode`).
 +    pub auto: AutoConfig,
 +    /// Inventories open with the cursor (`touch_cursor`), without the whole game switching.
 +    pub cursor_inventory: bool,
@@ -1320,7 +804,7 @@ index 00000000..341ec59a
 +            Item::ButtonShiftY => shift_name(self.button_shift_y),
 +            Item::ShiftX => shift_name(self.shift_x),
 +            Item::ShiftY => shift_name(self.shift_y),
-+            Item::AutoPerformance => on_off(self.auto.enabled),
++            Item::SafeMode => on_off(self.auto.enabled),
 +            Item::AutoSensitivity => self.auto.sensitivity.name(),
 +            Item::AutoMinDistance => name(&MIN_DISTANCE_NAMES, self.auto_min_distance_index()),
 +            Item::AutoFarTerrain => on_off(self.auto.use_far_terrain),
@@ -1384,7 +868,7 @@ index 00000000..341ec59a
 +            Item::ButtonShiftY => turn(&mut self.button_shift_y, SHIFTS.len()),
 +            Item::ShiftX => turn(&mut self.shift_x, SHIFTS.len()),
 +            Item::ShiftY => turn(&mut self.shift_y, SHIFTS.len()),
-+            Item::AutoPerformance => self.auto.enabled = !self.auto.enabled,
++            Item::SafeMode => self.auto.enabled = !self.auto.enabled,
 +            Item::AutoFarTerrain => self.auto.use_far_terrain = !self.auto.use_far_terrain,
 +            Item::AutoRenderDistance => {
 +                self.auto.use_render_distance = !self.auto.use_render_distance;
@@ -1410,7 +894,7 @@ index 00000000..341ec59a
 +        }
 +    }
 +
-+    /// Whether `item` does anything right now: the settings of Auto Performance do nothing while
++    /// Whether `item` does anything right now: the settings of Safe Mode do nothing while
 +    /// it is off, and the lowest distance does nothing while the render distance is left alone.
 +    pub fn is_active(&self, item: Item) -> bool {
 +        match item {
@@ -1763,12 +1247,12 @@ index 00000000..341ec59a
 +    }
 +
 +    #[test]
-+    fn auto_performance_is_off_by_default_and_round_trips() {
++    fn safe_mode_is_off_by_default_and_round_trips() {
 +        let d = ImcSettings::default();
 +        assert!(!d.auto.enabled);
 +        assert!(!d.auto.use_resolution, "resolution is opt-in");
 +        let mut s = d.clone();
-+        s.cycle(Item::AutoPerformance, false);
++        s.cycle(Item::SafeMode, false);
 +        s.cycle(Item::AutoSensitivity, false);
 +        s.cycle(Item::AutoMinDistance, false);
 +        s.cycle(Item::AutoFarTerrain, false);
@@ -1782,14 +1266,14 @@ index 00000000..341ec59a
 +    }
 +
 +    #[test]
-+    fn an_old_file_without_auto_performance_still_reads() {
++    fn an_old_file_without_safe_mode_still_reads() {
 +        let s = ImcSettings::parse("lookSpeed:3\ndoubleTapJump:true\n");
 +        assert_eq!(s.look_speed, 3);
 +        assert_eq!(s.auto, AutoConfig::default());
 +    }
 +
 +    #[test]
-+    fn auto_performance_lines_out_of_range_keep_their_defaults() {
++    fn safe_mode_lines_out_of_range_keep_their_defaults() {
 +        let s = ImcSettings::parse(
 +            "autoSensitivity:9\nautoMinDistance:77\nautoPerformance:yes\nautoResolution:true\n",
 +        );
@@ -1803,7 +1287,7 @@ index 00000000..341ec59a
 +    }
 +
 +    #[test]
-+    fn the_auto_performance_settings_are_inert_while_it_is_off() {
++    fn the_safe_mode_settings_are_inert_while_it_is_off() {
 +        let mut s = ImcSettings::default();
 +        for item in [
 +            Item::AutoSensitivity,
@@ -1814,7 +1298,7 @@ index 00000000..341ec59a
 +        ] {
 +            assert!(!s.is_active(item), "{item:?}");
 +        }
-+        s.cycle(Item::AutoPerformance, false);
++        s.cycle(Item::SafeMode, false);
 +        assert!(s.is_active(Item::AutoSensitivity));
 +        assert!(s.is_active(Item::AutoMinDistance));
 +        s.cycle(Item::AutoRenderDistance, false);
@@ -1863,7 +1347,7 @@ index 00000000..341ec59a
 +    }
 +
 +    #[test]
-+    fn the_cost_lines_of_auto_performance_fit_one_line() {
++    fn the_cost_lines_of_safe_mode_fit_one_line() {
 +        for item in Item::ALL {
 +            if let Some(c) = item.cost() {
 +                assert!(c.len() <= 70, "{item:?}: {c}");
@@ -1988,10 +1472,10 @@ index 00000000..341ec59a
 +}
 diff --git a/crates/horizon-client-input/src/ios_hold.rs b/crates/horizon-client-input/src/ios_hold.rs
 new file mode 100644
-index 00000000..b14a07a3
+index 00000000..f5c3b8b5
 --- /dev/null
 +++ b/crates/horizon-client-input/src/ios_hold.rs
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,414 @@
 +//! The iOS app's "hold": the engine starts with the app, but waits for Play before it loads.
 +//!
 +//! Today Play on iOS relaunches the app (the launcher is one run, the game another). The in-process
@@ -2124,6 +1608,20 @@ index 00000000..b14a07a3
 +/// How many turns [`note_loop_turn`] counted.
 +pub fn loop_turns() -> u64 {
 +    LOOP_TICKS.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++static THERMAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
++
++/// The shell tells the engine how hot the phone is (`ProcessInfo.thermalState`: 0 nominal, 1 fair, 2 serious,
++/// 3 critical) every few seconds. Safe Mode reads it to step quality down before iOS slows the phone.
++pub fn set_thermal_state(state: i32) {
++    THERMAL.store(state, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// The last number [`set_thermal_state`] was given, or `None` while the shell has told nothing (or something unknown).
++pub fn thermal_state() -> Option<i32> {
++    let v = THERMAL.load(std::sync::atomic::Ordering::Relaxed);
++    (0..=3).contains(&v).then_some(v)
 +}
 +
 +/// The current state, for the shell's display.
@@ -2686,15 +2184,10 @@ index e015064f..d842fd34 100644
      }
  }
 diff --git a/crates/horizon-client-input/src/lib.rs b/crates/horizon-client-input/src/lib.rs
-index ff26ae1b..e015ccf0 100644
+index ff26ae1b..0d55048e 100644
 --- a/crates/horizon-client-input/src/lib.rs
 +++ b/crates/horizon-client-input/src/lib.rs
-@@ -4,12 +4,17 @@
- //! (`horizon_client::keybinds`, ...).
- #![forbid(unsafe_code)]
- pub mod actions;
-+pub mod auto_performance;
- pub mod clipboard;
+@@ -8,8 +8,12 @@ pub mod clipboard;
  pub mod gamepad;
  pub mod gameplay_guide;
  pub mod held;
@@ -2707,9 +2200,11 @@ index ff26ae1b..e015ccf0 100644
  pub mod input_source;
  pub mod interaction_input;
  pub mod key_names;
-@@ -19,4 +24,10 @@ pub mod modifiers;
+@@ -18,5 +22,12 @@ pub mod keymapping;
+ pub mod modifiers;
  pub mod mouse;
  pub mod radial;
++pub mod safe_mode;
  pub mod snap;
 +pub mod touch;
 +pub mod touch_calibration;
@@ -2718,6 +2213,758 @@ index ff26ae1b..e015ccf0 100644
 +pub mod touch_extras;
 +pub mod touch_layout;
  pub mod window;
+diff --git a/crates/horizon-client-input/src/safe_mode.rs b/crates/horizon-client-input/src/safe_mode.rs
+new file mode 100644
+index 00000000..c46a4ec6
+--- /dev/null
++++ b/crates/horizon-client-input/src/safe_mode.rs
+@@ -0,0 +1,746 @@
++//! Safe Mode: gives memory back when the phone is running short, and takes the
++//! quality back when it is not.
++//!
++//! Pure logic with no game state, so it runs under `cargo test`. Every few seconds the game reads
++//! how much more memory iOS will let the app use (`os_proc_available_memory`, one kernel counter,
++//! no allocation) and hands it to [`Governor::tick`], which answers with a [`Caps`]: the most the
++//! render distance, the far-terrain distance and the resolution scale may be right now.
++//!
++//! **It never touches the player's saved settings.** The caps are applied on top of them for as
++//! long as memory is short and lifted when it recovers, so a bad minute in a crowded area does not
++//! leave the render distance lower for good. The choices it makes, in order, cost the least
++//! picture for the most memory:
++//!
++//! 1. **Far terrain** (`lod_distance`): tiles and meshes beyond the render distance, which only
++//!    the horizon shows. Cut first, and cut to nothing if it must be.
++//! 2. **Render distance**: the loaded columns, their meshes and the GPU arenas, the largest
++//!    single cost. One chunk at a time, never below the player's chosen floor.
++//! 3. **Resolution scale**: the render targets. Last, because it is the one the player sees on
++//!    every pixel.
++//!
++//! Changing the render distance meshes every section again, so the governor is slow to give
++//! quality back: memory has to stay comfortable for several readings in a row before it lifts a
++//! cap by one step, and it never moves twice in one reading.
++//!
++//! **Heat is the second input** (iMC, iOS): the phone's thermal state ([`Thermal`], from
++//! `ProcessInfo.thermalState`). Fair is left alone, because iOS calls it ordinary. Serious
++//! holds back half of the steps this configuration allows, one every [`SETTLE_SECS`], and
++//! critical all of them at once, using only the levers the player allowed above (resolution
++//! stays opt-in). Once heat has cost quality, it is given back only after two minutes at
++//! nominal, because the phone cools slowly and a quicker return would heat it again.
++
++/// How often the game should call [`Governor::tick`], in seconds.
++pub const CHECK_EVERY_SECS: f64 = 5.0;
++
++/// How soon after a step down the next step down may come, in seconds. A render distance change
++/// takes a moment to show in the memory figure; this keeps one squeeze from being answered
++/// three times over.
++const SETTLE_SECS: f64 = 10.0;
++
++/// The most the governor lets each setting be. `None` is "no cap: the player's own value".
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Caps {
++    /// The render distance, in chunks.
++    pub render_distance: Option<u32>,
++    /// The far-terrain distance, in chunks. `Some(0)` turns far terrain off.
++    pub lod_distance: Option<u32>,
++    /// The world resolution as a percentage of the window's.
++    pub resolution_scale: Option<u32>,
++}
++
++impl Caps {
++    /// Whether any cap is in force.
++    pub fn any(&self) -> bool {
++        *self != Caps::default()
++    }
++}
++
++/// How early the governor acts, as a share of the memory iOS will still give the app.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Sensitivity {
++    /// Acts only when the app is close to the limit.
++    Relaxed,
++    Balanced,
++    /// Acts while there is still room, for a phone that is also running other apps.
++    Early,
++}
++
++impl Sensitivity {
++    pub const ALL: [Sensitivity; 3] = [
++        Sensitivity::Relaxed,
++        Sensitivity::Balanced,
++        Sensitivity::Early,
++    ];
++
++    /// Below this many megabytes available, the governor steps down.
++    pub fn low_mb(self) -> u64 {
++        match self {
++            Sensitivity::Relaxed => 350,
++            Sensitivity::Balanced => 500,
++            Sensitivity::Early => 700,
++        }
++    }
++
++    /// Above this many megabytes available, memory counts as comfortable and a cap may lift.
++    /// Well above [`low_mb`](Self::low_mb), so a reading hovering near one line cannot flap.
++    pub fn comfortable_mb(self) -> u64 {
++        self.low_mb() + 300
++    }
++
++    /// Below this many megabytes available the app is about to be ended: every lever at once.
++    pub fn critical_mb(self) -> u64 {
++        self.low_mb() * 2 / 5
++    }
++
++    pub fn name(self) -> &'static str {
++        match self {
++            Sensitivity::Relaxed => "Relaxed",
++            Sensitivity::Balanced => "Balanced",
++            Sensitivity::Early => "Early",
++        }
++    }
++}
++
++/// What the player has chosen for Safe Mode.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Config {
++    /// The feature's switch.
++    pub enabled: bool,
++    pub sensitivity: Sensitivity,
++    /// The render distance the governor never goes below, in chunks.
++    pub min_render_distance: u32,
++    /// May cut far terrain.
++    pub use_far_terrain: bool,
++    /// May lower the render distance.
++    pub use_render_distance: bool,
++    /// May lower the resolution scale.
++    pub use_resolution: bool,
++}
++
++impl Default for Config {
++    /// Off, as every Horizon extra is. When switched on: balanced, a floor of 6 chunks, far
++    /// terrain and render distance allowed, resolution left alone (it is the one the player
++    /// sees on every pixel, so it is opt-in).
++    fn default() -> Self {
++        Config {
++            enabled: false,
++            sensitivity: Sensitivity::Balanced,
++            min_render_distance: 6,
++            use_far_terrain: true,
++            use_render_distance: true,
++            use_resolution: false,
++        }
++    }
++}
++
++/// The player's own values the governor starts from, read each tick.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Wanted {
++    pub render_distance: u32,
++    pub lod_distance: u32,
++    pub resolution_scale: u32,
++}
++
++/// The resolution scales the governor steps through, from the top.
++const SCALE_STEPS: [u32; 4] = [100, 85, 70, 55];
++
++/// iOS's thermal state (`ProcessInfo.thermalState`), in its own order.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub enum Thermal {
++    Nominal,
++    /// Ordinary warmth: nothing is done about it.
++    Fair,
++    /// iOS is about to slow the phone down: half of the allowed steps are taken.
++    Serious,
++    /// iOS is slowing the phone down hard: every allowed step is taken.
++    Critical,
++}
++
++impl Thermal {
++    /// From the number the shell passes (`NSProcessInfoThermalState`: 0 nominal to 3 critical).
++    pub fn from_ios(state: i32) -> Option<Thermal> {
++        match state {
++            0 => Some(Thermal::Nominal),
++            1 => Some(Thermal::Fair),
++            2 => Some(Thermal::Serious),
++            3 => Some(Thermal::Critical),
++            _ => None,
++        }
++    }
++
++    pub fn name(self) -> &'static str {
++        match self {
++            Thermal::Nominal => "nominal",
++            Thermal::Fair => "fair",
++            Thermal::Serious => "serious",
++            Thermal::Critical => "critical",
++        }
++    }
++
++    fn is_hot(self) -> bool {
++        self >= Thermal::Serious
++    }
++}
++
++/// The state between readings.
++#[derive(Clone, Debug, Default)]
++pub struct Governor {
++    /// How many steps down the governor is, in the order it takes them.
++    level: u32,
++    /// Readings in a row that were comfortable.
++    comfortable_streak: u32,
++    /// When the last step down happened, in the caller's seconds.
++    last_step_at: Option<f64>,
++    /// Heat has cost some of the quality now held back.
++    heat_held: bool,
++    /// Readings in a row at nominal temperature.
++    cool_streak: u32,
++}
++
++/// How many comfortable readings in a row it takes to give one step back (6 x 5 s = 30 s).
++const RECOVER_AFTER: u32 = 6;
++
++/// How many nominal readings in a row it takes before quality that heat cost comes back (24 x 5 s = 2 min).
++const COOL_RECOVER_AFTER: u32 = 24;
++
++impl Governor {
++    pub fn new() -> Self {
++        Governor::default()
++    }
++
++    /// Whether the governor is holding anything back right now.
++    pub fn level(&self) -> u32 {
++        self.level
++    }
++
++    /// Forgets everything: the feature was switched off, or a different world opened.
++    pub fn reset(&mut self) {
++        *self = Governor::default();
++    }
++
++    /// One memory reading, no heat reading: [`tick_with_thermal`](Self::tick_with_thermal) with none.
++    pub fn tick(
++        &mut self,
++        config: &Config,
++        wanted: Wanted,
++        available_mb: Option<u64>,
++        now: f64,
++    ) -> Caps {
++        self.tick_with_thermal(config, wanted, available_mb, None, now)
++    }
++
++    /// One reading. `available_mb` is what iOS will still give the app and `thermal` how hot the
++    /// phone says it is (`None` where the system does not say; with neither, nothing is capped),
++    /// `now` the caller's clock in seconds. Returns the caps to apply until the next reading.
++    pub fn tick_with_thermal(
++        &mut self,
++        config: &Config,
++        wanted: Wanted,
++        available_mb: Option<u64>,
++        thermal: Option<Thermal>,
++        now: f64,
++    ) -> Caps {
++        if !config.enabled || (available_mb.is_none() && thermal.is_none()) {
++            self.reset();
++            return Caps::default();
++        }
++        let steps = self.steps(config, wanted);
++        let max_level = steps.len() as u32;
++        let s = config.sensitivity;
++        let settled = self.last_step_at.is_none_or(|at| now - at >= SETTLE_SECS);
++        // No memory figure counts as comfortable: only the heat is then in charge.
++        let mut comfortable = true;
++        if let Some(available) = available_mb {
++            if available < s.critical_mb() {
++                // About to be ended: every lever at once, without waiting for the settle time.
++                self.level = max_level;
++                self.last_step_at = Some(now);
++                self.comfortable_streak = 0;
++                comfortable = false;
++            } else if available < s.low_mb() {
++                self.comfortable_streak = 0;
++                comfortable = false;
++                if settled && self.level < max_level {
++                    self.level += 1;
++                    self.last_step_at = Some(now);
++                }
++            } else if available < s.comfortable_mb() {
++                // Between the lines: hold what is set, and count nothing toward recovery.
++                self.comfortable_streak = 0;
++                comfortable = false;
++            }
++        }
++        match thermal {
++            Some(Thermal::Critical) => {
++                self.level = max_level;
++                self.last_step_at = Some(now);
++                self.heat_held = max_level > 0;
++            }
++            Some(Thermal::Serious) => {
++                let floor = max_level.div_ceil(2);
++                let settled_now = self.last_step_at.is_none_or(|at| now - at >= SETTLE_SECS);
++                if settled_now && self.level < floor {
++                    self.level += 1;
++                    self.last_step_at = Some(now);
++                    self.heat_held = true;
++                }
++            }
++            _ => {}
++        }
++        let hot = thermal.is_some_and(Thermal::is_hot);
++        if hot {
++            self.comfortable_streak = 0;
++        }
++        if hot || thermal == Some(Thermal::Fair) {
++            self.cool_streak = 0;
++        } else {
++            self.cool_streak += 1;
++        }
++        if comfortable && !hot {
++            self.comfortable_streak += 1;
++            let cool_enough = !self.heat_held || self.cool_streak >= COOL_RECOVER_AFTER;
++            if cool_enough && self.comfortable_streak >= RECOVER_AFTER && self.level > 0 {
++                self.level -= 1;
++                self.comfortable_streak = 0;
++            }
++        }
++        if self.level == 0 {
++            self.heat_held = false;
++        }
++        self.caps_at(self.level.min(max_level), &steps)
++    }
++
++    /// The ordered steps this configuration allows, each a cap to add on top of the last.
++    fn steps(&self, config: &Config, wanted: Wanted) -> Vec<Step> {
++        let mut steps = Vec::new();
++        if config.use_far_terrain && wanted.lod_distance > 0 {
++            // Half, then a quarter, then none: three cuts on the cheapest thing to lose.
++            for d in [wanted.lod_distance / 2, wanted.lod_distance / 4, 0] {
++                if steps.last().is_none_or(|s: &Step| s.lod() != Some(d)) {
++                    steps.push(Step::Lod(d));
++                }
++            }
++        }
++        if config.use_render_distance {
++            let floor = config.min_render_distance.max(2);
++            let mut d = wanted.render_distance;
++            while d > floor {
++                d = d.saturating_sub(2).max(floor);
++                steps.push(Step::Render(d));
++            }
++        }
++        if config.use_resolution {
++            for scale in SCALE_STEPS {
++                if scale < wanted.resolution_scale {
++                    steps.push(Step::Scale(scale));
++                }
++            }
++        }
++        steps
++    }
++
++    /// The caps after the first `level` steps.
++    fn caps_at(&self, level: u32, steps: &[Step]) -> Caps {
++        let mut caps = Caps::default();
++        for step in steps.iter().take(level as usize) {
++            match *step {
++                Step::Lod(d) => caps.lod_distance = Some(d),
++                Step::Render(d) => caps.render_distance = Some(d),
++                Step::Scale(s) => caps.resolution_scale = Some(s),
++            }
++        }
++        caps
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Step {
++    Lod(u32),
++    Render(u32),
++    Scale(u32),
++}
++
++impl Step {
++    fn lod(self) -> Option<u32> {
++        match self {
++            Step::Lod(d) => Some(d),
++            _ => None,
++        }
++    }
++}
++
++/// The value a setting actually takes: the player's own, held to the cap.
++pub fn capped(wanted: u32, cap: Option<u32>) -> u32 {
++    cap.map_or(wanted, |c| wanted.min(c))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn on() -> Config {
++        Config {
++            enabled: true,
++            ..Config::default()
++        }
++    }
++
++    const WANTED: Wanted = Wanted {
++        render_distance: 12,
++        lod_distance: 16,
++        resolution_scale: 100,
++    };
++
++    /// Runs readings 5 s apart and returns the caps after the last one.
++    fn run(g: &mut Governor, c: &Config, readings: &[u64]) -> Caps {
++        let mut caps = Caps::default();
++        for (i, mb) in readings.iter().enumerate() {
++            caps = g.tick(c, WANTED, Some(*mb), i as f64 * CHECK_EVERY_SECS);
++        }
++        caps
++    }
++
++    #[test]
++    fn it_does_nothing_when_off_or_when_the_system_does_not_say() {
++        let mut g = Governor::new();
++        assert!(!g.tick(&Config::default(), WANTED, Some(10), 0.0).any());
++        assert!(!g.tick(&on(), WANTED, None, 5.0).any());
++        assert_eq!(g.level(), 0);
++    }
++
++    #[test]
++    fn plenty_of_memory_changes_nothing() {
++        let mut g = Governor::new();
++        assert!(!run(&mut g, &on(), &[2000; 20]).any());
++    }
++
++    #[test]
++    fn short_memory_cuts_far_terrain_first() {
++        let mut g = Governor::new();
++        let caps = g.tick(&on(), WANTED, Some(450), 0.0);
++        assert_eq!(caps.lod_distance, Some(8));
++        assert_eq!(
++            caps.render_distance, None,
++            "render distance is untouched at first"
++        );
++    }
++
++    #[test]
++    fn it_steps_down_one_at_a_time_and_waits_for_a_step_to_show() {
++        let mut g = Governor::new();
++        let c = on();
++        assert_eq!(g.tick(&c, WANTED, Some(450), 0.0).lod_distance, Some(8));
++        // 5 s later still short, but the last step has not had its settle time.
++        assert_eq!(g.tick(&c, WANTED, Some(450), 5.0).lod_distance, Some(8));
++        assert_eq!(g.level(), 1);
++        // 10 s after the first step: the next one.
++        assert_eq!(g.tick(&c, WANTED, Some(450), 10.0).lod_distance, Some(4));
++        assert_eq!(g.level(), 2);
++    }
++
++    #[test]
++    fn far_terrain_goes_before_render_distance_and_render_distance_stops_at_the_floor() {
++        let mut g = Governor::new();
++        let c = on();
++        let mut caps = Caps::default();
++        for i in 0..40 {
++            caps = g.tick(&c, WANTED, Some(450), i as f64 * 10.0);
++        }
++        assert_eq!(caps.lod_distance, Some(0));
++        assert_eq!(
++            caps.render_distance,
++            Some(6),
++            "never below the player's floor"
++        );
++        assert_eq!(caps.resolution_scale, None, "resolution is opt-in");
++    }
++
++    #[test]
++    fn a_critical_reading_pulls_every_allowed_lever_at_once() {
++        let mut g = Governor::new();
++        let c = Config {
++            use_resolution: true,
++            ..on()
++        };
++        let caps = g.tick(&c, WANTED, Some(100), 0.0);
++        assert_eq!(caps.lod_distance, Some(0));
++        assert_eq!(caps.render_distance, Some(6));
++        assert_eq!(caps.resolution_scale, Some(55));
++    }
++
++    #[test]
++    fn quality_comes_back_slowly_and_only_after_a_steady_run_of_good_readings() {
++        let mut g = Governor::new();
++        let c = on();
++        for i in 0..40 {
++            g.tick(&c, WANTED, Some(450), i as f64 * 10.0);
++        }
++        let deep = g.level();
++        assert!(deep > 3);
++        // Five good readings are not enough.
++        for i in 0..5 {
++            g.tick(&c, WANTED, Some(2000), 500.0 + i as f64 * 5.0);
++        }
++        assert_eq!(g.level(), deep);
++        // The sixth gives back exactly one step.
++        g.tick(&c, WANTED, Some(2000), 530.0);
++        assert_eq!(g.level(), deep - 1);
++        // And it takes another full run for the next.
++        g.tick(&c, WANTED, Some(2000), 535.0);
++        assert_eq!(g.level(), deep - 1);
++    }
++
++    #[test]
++    fn a_reading_hovering_between_the_lines_cannot_flap() {
++        let mut g = Governor::new();
++        let c = on();
++        g.tick(&c, WANTED, Some(450), 0.0);
++        let level = g.level();
++        // Low is 500 and comfortable is 800: 600 is neither, so nothing moves, ever.
++        for i in 1..200 {
++            g.tick(&c, WANTED, Some(600), i as f64 * 5.0);
++            assert_eq!(g.level(), level);
++        }
++    }
++
++    #[test]
++    fn one_bad_reading_in_a_good_run_restarts_the_count() {
++        let mut g = Governor::new();
++        let c = on();
++        g.tick(&c, WANTED, Some(450), 0.0);
++        for i in 0..5 {
++            g.tick(&c, WANTED, Some(2000), 20.0 + i as f64 * 5.0);
++        }
++        g.tick(&c, WANTED, Some(600), 45.0);
++        for i in 0..5 {
++            g.tick(&c, WANTED, Some(2000), 50.0 + i as f64 * 5.0);
++        }
++        assert_eq!(
++            g.level(),
++            1,
++            "five good readings after the dip are still not six"
++        );
++    }
++
++    #[test]
++    fn only_the_levers_the_player_allows_are_used() {
++        let mut g = Governor::new();
++        let c = Config {
++            use_far_terrain: false,
++            use_render_distance: false,
++            use_resolution: true,
++            ..on()
++        };
++        let caps = g.tick(&c, WANTED, Some(100), 0.0);
++        assert_eq!(caps.lod_distance, None);
++        assert_eq!(caps.render_distance, None);
++        assert_eq!(caps.resolution_scale, Some(55));
++        // With every lever off there is nothing to do at any pressure.
++        let none = Config {
++            use_far_terrain: false,
++            use_render_distance: false,
++            use_resolution: false,
++            ..on()
++        };
++        assert!(!Governor::new().tick(&none, WANTED, Some(10), 0.0).any());
++    }
++
++    #[test]
++    fn a_cap_never_raises_the_players_own_value() {
++        // The player already chose a short render distance: the floor is not "a raise".
++        let wanted = Wanted {
++            render_distance: 4,
++            lod_distance: 0,
++            resolution_scale: 100,
++        };
++        let mut g = Governor::new();
++        let caps = g.tick(&on(), wanted, Some(100), 0.0);
++        assert_eq!(caps.render_distance, None);
++        assert_eq!(caps.lod_distance, None);
++        assert_eq!(capped(4, Some(6)), 4);
++        assert_eq!(capped(12, Some(6)), 6);
++        assert_eq!(capped(12, None), 12);
++    }
++
++    #[test]
++    fn a_higher_sensitivity_acts_sooner() {
++        for (early, relaxed) in [(Sensitivity::Early, Sensitivity::Relaxed)] {
++            let mut a = Governor::new();
++            let mut b = Governor::new();
++            let (ca, cb) = (
++                Config {
++                    sensitivity: early,
++                    ..on()
++                },
++                Config {
++                    sensitivity: relaxed,
++                    ..on()
++                },
++            );
++            // 600 MB available: Early is below its line, Relaxed is not.
++            assert!(a.tick(&ca, WANTED, Some(600), 0.0).any());
++            assert!(!b.tick(&cb, WANTED, Some(600), 0.0).any());
++        }
++        for s in Sensitivity::ALL {
++            assert!(s.critical_mb() < s.low_mb() && s.low_mb() < s.comfortable_mb());
++        }
++    }
++
++    #[test]
++    fn switching_it_off_lifts_everything_at_once() {
++        let mut g = Governor::new();
++        assert!(g.tick(&on(), WANTED, Some(100), 0.0).any());
++        let off = Config::default();
++        assert!(!g.tick(&off, WANTED, Some(100), 5.0).any());
++        assert_eq!(g.level(), 0);
++    }
++
++    #[test]
++    fn the_steps_for_a_player_with_nothing_to_cut_are_empty() {
++        let wanted = Wanted {
++            render_distance: 6,
++            lod_distance: 0,
++            resolution_scale: 50,
++        };
++        let mut g = Governor::new();
++        let c = Config {
++            use_resolution: true,
++            ..on()
++        };
++        assert!(!g.tick(&c, wanted, Some(1), 0.0).any());
++    }
++
++    /// Readings of heat 5 s apart with plenty of memory; returns the caps after the last one.
++    fn heat(g: &mut Governor, c: &Config, from: usize, readings: &[Thermal]) -> Caps {
++        let mut caps = Caps::default();
++        for (i, t) in readings.iter().enumerate() {
++            let now = (from + i) as f64 * CHECK_EVERY_SECS;
++            caps = g.tick_with_thermal(c, WANTED, Some(2000), Some(*t), now);
++        }
++        caps
++    }
++
++    #[test]
++    fn ios_thermal_numbers_map_in_order_and_unknown_ones_say_nothing() {
++        assert_eq!(Thermal::from_ios(0), Some(Thermal::Nominal));
++        assert_eq!(Thermal::from_ios(3), Some(Thermal::Critical));
++        assert_eq!(Thermal::from_ios(-1), None);
++        assert_eq!(Thermal::from_ios(4), None);
++        assert!(Thermal::Serious.is_hot() && !Thermal::Fair.is_hot());
++    }
++
++    #[test]
++    fn fair_is_left_alone() {
++        let mut g = Governor::new();
++        assert!(!heat(&mut g, &on(), 0, &[Thermal::Fair; 30]).any());
++    }
++
++    #[test]
++    fn serious_takes_half_of_the_steps_one_at_a_time_and_stops_there() {
++        // WANTED allows 3 far-terrain cuts (8, 4, 0) and 3 render-distance cuts (10, 8, 6): 6 steps, half is 3.
++        let mut g = Governor::new();
++        let c = on();
++        assert_eq!(
++            heat(&mut g, &c, 0, &[Thermal::Serious]).lod_distance,
++            Some(8)
++        );
++        // The next reading is inside the settle time: nothing moves.
++        assert_eq!(
++            heat(&mut g, &c, 1, &[Thermal::Serious]).lod_distance,
++            Some(8)
++        );
++        assert_eq!(g.level(), 1);
++        let caps = heat(&mut g, &c, 2, &[Thermal::Serious; 30]);
++        assert_eq!(g.level(), 3);
++        assert_eq!(caps.lod_distance, Some(0));
++        assert_eq!(
++            caps.render_distance, None,
++            "half the steps leaves the render distance alone"
++        );
++    }
++
++    #[test]
++    fn critical_takes_every_step_at_once() {
++        let mut g = Governor::new();
++        let caps = heat(&mut g, &on(), 0, &[Thermal::Critical]);
++        assert_eq!(g.level(), 6);
++        assert_eq!(
++            (caps.lod_distance, caps.render_distance),
++            (Some(0), Some(6))
++        );
++        assert_eq!(caps.resolution_scale, None, "resolution is still opt-in");
++    }
++
++    #[test]
++    fn heat_works_without_a_memory_figure() {
++        let mut g = Governor::new();
++        let caps = g.tick_with_thermal(&on(), WANTED, None, Some(Thermal::Critical), 0.0);
++        assert!(caps.any());
++        assert!(
++            !Governor::new()
++                .tick_with_thermal(
++                    &Config::default(),
++                    WANTED,
++                    None,
++                    Some(Thermal::Critical),
++                    0.0
++                )
++                .any()
++        );
++    }
++
++    #[test]
++    fn quality_that_heat_cost_returns_only_after_two_minutes_at_nominal() {
++        let mut g = Governor::new();
++        let c = on();
++        heat(&mut g, &c, 0, &[Thermal::Serious; 10]);
++        assert_eq!(g.level(), 3);
++        // Fair, however long, brings nothing back.
++        heat(&mut g, &c, 10, &[Thermal::Fair; 60]);
++        assert_eq!(g.level(), 3);
++        // 23 nominal readings are not enough; the 24th gives one step back.
++        heat(&mut g, &c, 70, &[Thermal::Nominal; 23]);
++        assert_eq!(g.level(), 3);
++        heat(&mut g, &c, 93, &[Thermal::Nominal]);
++        assert_eq!(g.level(), 2);
++        // After that memory's own pace applies: 6 comfortable readings per step.
++        heat(&mut g, &c, 94, &[Thermal::Nominal; 12]);
++        assert_eq!(g.level(), 0);
++    }
++
++    #[test]
++    fn a_return_of_heat_during_recovery_stops_it() {
++        let mut g = Governor::new();
++        let c = on();
++        heat(&mut g, &c, 0, &[Thermal::Serious; 10]);
++        heat(&mut g, &c, 10, &[Thermal::Nominal; 20]);
++        heat(&mut g, &c, 30, &[Thermal::Serious]);
++        heat(&mut g, &c, 31, &[Thermal::Nominal; 23]);
++        assert_eq!(g.level(), 3, "the cool count started over");
++    }
++
++    #[test]
++    fn memory_pressure_without_heat_recovers_at_the_old_pace() {
++        let mut g = Governor::new();
++        let c = on();
++        assert_eq!(
++            g.tick_with_thermal(&c, WANTED, Some(450), Some(Thermal::Nominal), 0.0)
++                .lod_distance,
++            Some(8)
++        );
++        let mut caps = Caps::default();
++        for i in 1..=6 {
++            caps = g.tick_with_thermal(
++                &c,
++                WANTED,
++                Some(2000),
++                Some(Thermal::Nominal),
++                f64::from(i) * 5.0,
++            );
++        }
++        assert!(
++            !caps.any(),
++            "six comfortable readings lift one step, no heat waits"
++        );
++    }
++}
 diff --git a/crates/horizon-client-input/src/touch.rs b/crates/horizon-client-input/src/touch.rs
 new file mode 100644
 index 00000000..df4359e2
@@ -7365,14 +7612,14 @@ index 2f93bcc3..b3433e3e 100644
          } else {
              assert_eq!(
 diff --git a/crates/horizon-client-render/src/graphics_ui.rs b/crates/horizon-client-render/src/graphics_ui.rs
-index 8cfa9e0a..6786d697 100644
+index 8cfa9e0a..5b76f76a 100644
 --- a/crates/horizon-client-render/src/graphics_ui.rs
 +++ b/crates/horizon-client-render/src/graphics_ui.rs
 @@ -63,16 +63,25 @@ pub enum Page {
      Advanced,
      /// HDR output's own settings.
      Hdr,
-+    /// The iOS app's own graphics-side settings (`imc_settings`): Auto Performance, the phone
++    /// The iOS app's own graphics-side settings (`imc_settings`): Safe Mode, the phone
 +    /// preset and the settings greying. Last of the listed pages, so the ones before it keep
 +    /// their places.
 +    Imc,
@@ -7408,7 +7655,7 @@ index 8cfa9e0a..6786d697 100644
              Page::Shaders => "Shader packs, Horizon's and shaders/ folder ones, and their options.",
              Page::Advanced => "How frames reach the screen, and the performance overlay.",
              Page::Hdr => "Brighter-than-white output on an HDR display.",
-+            Page::Imc => "The iPhone app's own settings: Auto Performance, the phone preset and greying what an iPhone doesn't use.",
++            Page::Imc => "The iPhone app's own settings: Safe Mode, the phone preset and greying what an iPhone doesn't use.",
 +            Page::Touch => "The on-screen controls, where touches land, and the cursor.",
              Page::Benchmark => benchmark::ABOUT,
          }
@@ -7509,7 +7756,7 @@ index 8cfa9e0a..6786d697 100644
 +        I::ShiftX => "horizon.imc.shiftX.tooltip",
 +        I::ShiftY => "horizon.imc.shiftY.tooltip",
 +        I::SafeMargin => "horizon.imc.safeMargin.tooltip",
-+        I::AutoPerformance => "horizon.imc.autoPerformance.tooltip",
++        I::SafeMode => "horizon.imc.autoPerformance.tooltip",
 +        I::AutoSensitivity => "horizon.imc.autoSensitivity.tooltip",
 +        I::AutoMinDistance => "horizon.imc.autoMinDistance.tooltip",
 +        I::AutoFarTerrain => "horizon.imc.autoFarTerrain.tooltip",
@@ -7538,9 +7785,9 @@ index 8cfa9e0a..6786d697 100644
 +                use horizon_client_input::imc_settings::Item as I;
 +                vec![
 +                    (
-+                        "Auto Performance",
++                        "Safe Mode",
 +                        vec![
-+                            m(I::AutoPerformance, Saves),
++                            m(I::SafeMode, Saves),
 +                            m(I::AutoSensitivity, None),
 +                            m(I::AutoRenderDistance, Saves),
 +                            m(I::AutoMinDistance, None),
@@ -7631,11 +7878,11 @@ index 8cfa9e0a..6786d697 100644
 +        {
 +            return Some(reason);
 +        }
-+        // The old page greyed what does nothing: an Auto Performance choice while it is off, and
++        // The old page greyed what does nothing: an Safe Mode choice while it is off, and
 +        // the touch editor outside a world.
 +        match self {
 +            Item::Imc(i) if !s.imc.is_active(i) => {
-+                return Some("Turn Auto Performance on to use it.");
++                return Some("Turn Safe Mode on to use it.");
 +            }
 +            _ => {}
 +        }
@@ -8143,7 +8390,7 @@ index 25d0b2c5..fd78cb5f 100644
  pub mod hud_kit;
 diff --git a/crates/horizon-client-render/src/mobile_preset.rs b/crates/horizon-client-render/src/mobile_preset.rs
 new file mode 100644
-index 00000000..ba273a4a
+index 00000000..054964d6
 --- /dev/null
 +++ b/crates/horizon-client-render/src/mobile_preset.rs
 @@ -0,0 +1,253 @@
@@ -8165,7 +8412,7 @@ index 00000000..ba273a4a
 +//!
 +//! What it leaves alone, on purpose: smooth lighting (cheap, a large visual gain), the texture
 +//! budget and leaf culling (no phone data yet: milestone M6 measures them), the shader pack
-+//! (the port keeps shader packs off), and the iMC Settings page, whose Auto Performance block
++//! (the port keeps shader packs off), and the iMC Settings page, whose Safe Mode block
 +//! keeps its own caps.
 +
 +use crate::graphics::{self, FrameGeneration, Preset, Upscaling};
@@ -8401,7 +8648,7 @@ index 00000000..ba273a4a
 +    }
 +}
 diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
-index f4aa339e..8917cc5a 100644
+index f4aa339e..433b2e48 100644
 --- a/crates/horizon-client-render/src/options_ui.rs
 +++ b/crates/horizon-client-render/src/options_ui.rs
 @@ -1562,6 +1562,12 @@ pub enum Page {
@@ -8409,7 +8656,7 @@ index f4aa339e..8917cc5a 100644
      GraphicsAdvanced,
      GraphicsHdr,
 +    /// The graphics screen at its iMC page: the iOS app's own graphics-side settings (`imc_settings`):
-+    /// Auto Performance, the phone preset and the settings greying.
++    /// Safe Mode, the phone preset and the settings greying.
 +    GraphicsImc,
 +    /// Controls > Touch Controls: the iOS app's touch settings (`imc_settings`), the same settings
 +    /// screen as the graphics one opened on its Touch page alone (`GraphicsScreen::touch_view`).
@@ -8452,7 +8699,7 @@ index f4aa339e..8917cc5a 100644
      pub studio: crate::studio_ui::StudioUi,
      /// The AI Agent page's status lines (set by the game while it shows).
      pub agent_status: Vec<String>,
-+    /// iMC Settings' Auto Performance line: what it holds back right now (set by the game).
++    /// iMC Settings' Safe Mode line: what it holds back right now (set by the game).
 +    pub perf_status: Option<String>,
      /// A repro recording is running: the AI Agent page's button says stop.
      pub agent_recording: bool,
@@ -8761,7 +9008,7 @@ index f4aa339e..8917cc5a 100644
 +            )),
 +            "Controls has a Touch Controls button"
 +        );
-+        // Opened from Controls, the screen is the touch page alone: a touch setting is there, an Auto Performance
++        // Opened from Controls, the screen is the touch page alone: a touch setting is there, an Safe Mode
 +        // one is not, and it is not a video screen.
 +        ui.show(Page::ControlsTouch);
 +        assert!(!ui.video_open());
@@ -8779,13 +9026,13 @@ index f4aa339e..8917cc5a 100644
 +                .collect()
 +        };
 +        assert!(rows_of(&ui).contains(&G::Imc(Item::LookSpeed)));
-+        assert!(!rows_of(&ui).contains(&G::Imc(Item::AutoPerformance)));
++        assert!(!rows_of(&ui).contains(&G::Imc(Item::SafeMode)));
 +        // Opened from Video Settings, the same screen has its tabs and no touch page.
 +        ui.show(Page::GraphicsImc);
 +        assert!(ui.video_open());
 +        assert!(!pages(&ui).contains(&GP::Touch));
 +        assert!(pages(&ui).contains(&GP::Imc));
-+        assert!(rows_of(&ui).contains(&G::Imc(Item::AutoPerformance)));
++        assert!(rows_of(&ui).contains(&G::Imc(Item::SafeMode)));
 +        assert!(!rows_of(&ui).contains(&G::Imc(Item::LookSpeed)));
 +        // Back to the Controls side, the flag follows.
 +        ui.show(Page::ControlsTouch);
@@ -9015,7 +9262,7 @@ index 8528dc51..a1ebd377 100644
              self.mods.save(&crate::logging::shared_dir(dir));
          }
 diff --git a/crates/horizon-client/assets/horizon/lang/en_us.json b/crates/horizon-client/assets/horizon/lang/en_us.json
-index 4ff9bcff..5791105e 100644
+index 4ff9bcff..09948325 100644
 --- a/crates/horizon-client/assets/horizon/lang/en_us.json
 +++ b/crates/horizon-client/assets/horizon/lang/en_us.json
 @@ -282,6 +282,8 @@
@@ -9106,22 +9353,22 @@ index 4ff9bcff..5791105e 100644
 +  "horizon.imc.shiftY.tooltip": "Moves every touch up or down, in screen pixels. Positive moves it down. If your finger lands below where it acts, use a negative value.",
 +  "horizon.imc.header.performance": "Performance",
 +  "horizon.imc.header.heavy": "What costs the most",
-+  "horizon.imc.autoPerformance": "Auto Performance",
++  "horizon.imc.autoPerformance": "Safe Mode",
 +  "horizon.imc.autoPerformance.tooltip": "Watches the memory iOS still lets the game use, every 5 seconds. When it runs short the game gives some back by capping far terrain, then render distance. Your own settings are never changed: the caps lift again when memory recovers.",
 +  "horizon.imc.autoPerformance.cost": "Checks memory every 5 s. Your own settings are never changed.",
 +  "horizon.imc.autoSensitivity": "Reacts",
-+  "horizon.imc.autoSensitivity.tooltip": "How early Auto Performance acts. Early: while there is still room, for a phone running other apps. Relaxed: only close to the limit.",
++  "horizon.imc.autoSensitivity.tooltip": "How early Safe Mode acts. Early: while there is still room, for a phone running other apps. Relaxed: only close to the limit.",
 +  "horizon.imc.autoSensitivity.cost": "Early reacts sooner and holds back more often.",
 +  "horizon.imc.autoMinDistance": "Lowest distance",
-+  "horizon.imc.autoMinDistance.tooltip": "Auto Performance never lowers the render distance below this many chunks.",
++  "horizon.imc.autoMinDistance.tooltip": "Safe Mode never lowers the render distance below this many chunks.",
 +  "horizon.imc.autoFarTerrain": "Cut far terrain",
-+  "horizon.imc.autoFarTerrain.tooltip": "Auto Performance may shorten or turn off far terrain first. It is only seen on the horizon, so it costs the least picture.",
++  "horizon.imc.autoFarTerrain.tooltip": "Safe Mode may shorten or turn off far terrain first. It is only seen on the horizon, so it costs the least picture.",
 +  "horizon.imc.autoFarTerrain.cost": "Cuts far terrain first: it only shows on the horizon.",
 +  "horizon.imc.autoRenderDistance": "Lower render distance",
-+  "horizon.imc.autoRenderDistance.tooltip": "Auto Performance may lower the render distance, two chunks at a time, down to the lowest distance. The biggest saving.",
++  "horizon.imc.autoRenderDistance.tooltip": "Safe Mode may lower the render distance, two chunks at a time, down to the lowest distance. The biggest saving.",
 +  "horizon.imc.autoRenderDistance.cost": "Biggest saving: fewer chunks loaded and drawn.",
 +  "horizon.imc.autoResolution": "Lower resolution",
-+  "horizon.imc.autoResolution.tooltip": "Auto Performance may lower the world resolution as a last resort. Off by default: it softens every pixel.",
++  "horizon.imc.autoResolution.tooltip": "Safe Mode may lower the world resolution as a last resort. Off by default: it softens every pixel.",
 +  "horizon.imc.autoResolution.cost": "Softens every pixel. Last resort.",
    "horizon.pvp.header.crosshair": "Crosshair",
    "horizon.pvp.crosshair": "Custom crosshair",
@@ -9131,18 +9378,18 @@ index 4ff9bcff..5791105e 100644
    "horizon.recipe_transfer.unavailable": "Recipe does not fit this menu",
    "horizon.recipe_transfer.unsupported": "Server requires a known recipe",
 +  "iMC": "iMC",
-+  "The iPhone app's own settings: Auto Performance, the phone preset and greying what an iPhone doesn't use.": "The iPhone app's own settings: Auto Performance, the phone preset and greying what an iPhone doesn't use.",
++  "The iPhone app's own settings: Safe Mode, the phone preset and greying what an iPhone doesn't use.": "The iPhone app's own settings: Safe Mode, the phone preset and greying what an iPhone doesn't use.",
 +  "Touch": "Touch",
 +  "The on-screen controls, where touches land, and the cursor.": "The on-screen controls, where touches land, and the cursor.",
 +  "Touch alignment": "Touch alignment",
 +  "Touch controls": "Touch controls",
 +  "Screen": "Screen",
 +  "Cursor": "Cursor",
-+  "Auto Performance": "Auto Performance",
++  "Safe Mode": "Safe Mode",
 +  "Presets": "Presets",
-+  "Turn Auto Performance on to use it.": "Turn Auto Performance on to use it.",
++  "Turn Safe Mode on to use it.": "Turn Safe Mode on to use it.",
 +  "horizon.imc.extra_buttons.tooltip": "Six more buttons for the screen while you play: Chat, F3, F2, View and two keys of your choice.",
-+  "horizon.imc.reset.tooltip": "Puts every iMC setting back to its default, Auto Performance included. It does not undo the Mobile preset.",
++  "horizon.imc.reset.tooltip": "Puts every iMC setting back to its default, Safe Mode included. It does not undo the Mobile preset.",
    "horizon.debug.pass_detail.title": "Horizon pass detail (%s)",
    "horizon.debug.pass_detail.inside_passes": "timestamps inside passes",
    "horizon.debug.pass_detail.separate_passes": "separate passes, adds GPU time",
@@ -9166,7 +9413,7 @@ index d5d87910..22add398 100644
  pub use horizon_client_input::keybinds;
  pub use horizon_client_input::keymapping;
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 46b35f54..9ecb1043 100644
+index 46b35f54..da022930 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -94,7 +94,7 @@ use loading_window::{
@@ -9226,8 +9473,8 @@ index 46b35f54..9ecb1043 100644
 +    cursor_mode: touch_cursor::CursorState,
 +    /// When the app last saved because it went inactive (`game/lifecycle.rs`).
 +    last_suspend_save: Option<Instant>,
-+    /// Auto Performance: the memory watcher and the caps it sets (`game/auto_performance.rs`).
-+    auto_performance: auto_performance::AutoPerformance,
++    /// Safe Mode: the memory watcher and the caps it sets (`game/safe_mode.rs`).
++    safe_mode: safe_mode::SafeMode,
      applied_modifiers: Vec<(String, String)>,
      experience: Experience,
      orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
@@ -9326,11 +9573,11 @@ index 46b35f54..9ecb1043 100644
 -                            self.settings.simulation_distance,
 -                            self.settings.entity_distance,
 -                        );
-+                        // Auto Performance's cap reaches the server too: in single player its
++                        // Safe Mode's cap reaches the server too: in single player its
 +                        // own copy of every loaded column is a large part of the memory. The
 +                        // window's saved settings are not changed.
 +                        let render = self.capped_render_distance();
-+                        let simulation = if self.auto_performance.caps.render_distance.is_some() {
++                        let simulation = if self.safe_mode.caps.render_distance.is_some() {
 +                            self.settings.simulation_distance.min(render)
 +                        } else {
 +                            self.settings.simulation_distance
@@ -9398,7 +9645,7 @@ index 46b35f54..9ecb1043 100644
 +            touch: Default::default(),
 +            cursor_mode: Default::default(),
 +            last_suspend_save: None,
-+            auto_performance: Default::default(),
++            safe_mode: Default::default(),
              applied_modifiers: Vec::new(),
              experience: Experience::default(),
              orbs: Default::default(),
@@ -9652,14 +9899,14 @@ index 1d0ead6a..623ebf91 100644
  }
  
 diff --git a/crates/horizon-client/src/game/interface/options.rs b/crates/horizon-client/src/game/interface/options.rs
-index 92ce2448..43b6c0db 100644
+index 92ce2448..d4cb2578 100644
 --- a/crates/horizon-client/src/game/interface/options.rs
 +++ b/crates/horizon-client/src/game/interface/options.rs
 @@ -443,6 +443,7 @@ impl Game<'_> {
                      self.sync_pregen_option();
                      self.sync_agent_control();
                      self.ui.options.agent_status = self.agent_status_lines();
-+                    self.ui.options.perf_status = self.auto_performance_status();
++                    self.ui.options.perf_status = self.safe_mode_status();
                  }
                  Event::SliderDrag => {
                      self.apply_settings();
@@ -9676,7 +9923,7 @@ index 92ce2448..43b6c0db 100644
              self.reload_packs();
          }
          self.apply_fullscreen();
-+        // Auto Performance's cap, worked out before `renderer` is borrowed.
++        // Safe Mode's cap, worked out before `renderer` is borrowed.
 +        let resolution_scale = self.capped_resolution_scale();
          // A failed HDR start that named no driver becomes the window's driver's, and another
          // driver's is dropped, so HDR output is tried again.
@@ -9980,7 +10227,7 @@ index 40325f7b..7d6d4c22 100644
          self.profile.perf.frame_with_gpu(
              t,
 diff --git a/crates/horizon-client/src/game/interface/render_settings.rs b/crates/horizon-client/src/game/interface/render_settings.rs
-index 457eea14..7c53adb7 100644
+index 457eea14..c062b78b 100644
 --- a/crates/horizon-client/src/game/interface/render_settings.rs
 +++ b/crates/horizon-client/src/game/interface/render_settings.rs
 @@ -28,13 +28,13 @@ impl Game<'_> {
@@ -10012,9 +10259,9 @@ index 457eea14..7c53adb7 100644
      pub(super) fn far_terrain_choice(&self) -> (u32, bool) {
          let g = &self.settings.horizon;
          let reduced = g.far_detail == horizon_client::graphics::FarDetail::Reduced;
-+        let wanted = horizon_client_input::auto_performance::capped(
++        let wanted = horizon_client_input::safe_mode::capped(
 +            g.lod_distance,
-+            self.auto_performance.caps.lod_distance,
++            self.safe_mode.caps.lod_distance,
 +        );
          let distance = match self.server_far_terrain() {
 -            Some(offer) => g.lod_distance.min(offer.distance),
@@ -10029,7 +10276,7 @@ index 457eea14..7c53adb7 100644
      /// The client streams to its chosen distance within the server's one-chunk margin.
      pub(super) fn streaming_render_distance(&self, server_distance: Option<i32>) -> i32 {
 -        let distance = self.settings.render_distance;
-+        // iMC: Auto Performance holds the radius to its cap; the saved setting stays the player's.
++        // iMC: Safe Mode holds the radius to its cap; the saved setting stays the player's.
 +        let distance = self.capped_render_distance();
          server_distance.map_or(distance, |server| {
              distance.min(server.saturating_add(1)).max(2)
@@ -12292,7 +12539,7 @@ index 00000000..ad70365a
 +}
 diff --git a/crates/horizon-client/src/game/interface/touch_guide.rs b/crates/horizon-client/src/game/interface/touch_guide.rs
 new file mode 100644
-index 00000000..18491365
+index 00000000..8f2dc873
 --- /dev/null
 +++ b/crates/horizon-client/src/game/interface/touch_guide.rs
 @@ -0,0 +1,170 @@
@@ -12327,7 +12574,7 @@ index 00000000..18491365
 +    "    Cursor settings, Extra buttons.",
 +    "3. The Cursor button in menus switches",
 +    "    between tapping and a pointer.",
-+    "4. iMC page > Auto Performance lowers",
++    "4. iMC page > Safe Mode lowers",
 +    "    detail when memory runs low.",
 +    "The launcher's Controls tab edits the same.",
 +];
@@ -12512,118 +12759,6 @@ index 844225fb..fd6401c9 100644
              Screen::Studio => "studio",
              Screen::EmoteWheel => "emote-wheel",
          }
-diff --git a/crates/horizon-client/src/game/runtime/auto_performance.rs b/crates/horizon-client/src/game/runtime/auto_performance.rs
-new file mode 100644
-index 00000000..2d1d8aa3
---- /dev/null
-+++ b/crates/horizon-client/src/game/runtime/auto_performance.rs
-@@ -0,0 +1,106 @@
-+//! Auto Performance, the game's side (`horizon_client_input::auto_performance` holds the rules).
-+//!
-+//! Every 5 seconds it asks iOS how much more memory the app may use. That is one counter read
-+//! (`os_proc_available_memory`), so the frame loop pays an `Instant` comparison on the other
-+//! frames and a few microseconds on this one. The answer goes to the governor, which says how
-+//! far the render distance, the far terrain and the resolution may go right now. Those caps are
-+//! applied on top of the player's settings where they are read, and the player's own values in
-+//! `options.txt` are never rewritten.
-+use super::Game;
-+use horizon_client_input::auto_performance::{CHECK_EVERY_SECS, Caps, Wanted};
-+use std::time::{Duration, Instant};
-+
-+/// The state the game keeps between frames.
-+#[derive(Debug, Default)]
-+pub(super) struct AutoPerformance {
-+    governor: horizon_client_input::auto_performance::Governor,
-+    last_check: Option<Instant>,
-+    /// The caps in force now.
-+    pub(super) caps: Caps,
-+}
-+
-+impl Game<'_> {
-+    /// Called every frame. Does nothing until the next reading is due.
-+    pub(super) fn auto_performance_frame(&mut self) {
-+        let due = self
-+            .auto_performance
-+            .last_check
-+            .is_none_or(|at| at.elapsed() >= Duration::from_secs_f64(CHECK_EVERY_SECS));
-+        if !due {
-+            return;
-+        }
-+        self.auto_performance.last_check = Some(Instant::now());
-+        let config = self.settings.imc.auto.clone();
-+        let available_mb = horizon_threads::process_memory::available_bytes().map(|b| b >> 20);
-+        let wanted = Wanted {
-+            render_distance: self.settings.render_distance.max(0) as u32,
-+            lod_distance: self.settings.horizon.lod_distance,
-+            resolution_scale: self.settings.horizon.resolution_scale,
-+        };
-+        let now = self.started.elapsed().as_secs_f64();
-+        let caps = self
-+            .auto_performance
-+            .governor
-+            .tick(&config, wanted, available_mb, now);
-+        if caps == self.auto_performance.caps {
-+            return;
-+        }
-+        log::info!(
-+            "Horizon: Auto Performance {} ({} MB available): render distance {:?}, far terrain {:?}, resolution {:?}",
-+            if caps.any() { "holding back" } else { "lifted" },
-+            available_mb.unwrap_or(0),
-+            caps.render_distance,
-+            caps.lod_distance,
-+            caps.resolution_scale,
-+        );
-+        self.auto_performance.caps = caps;
-+        // The same path a change in Options takes: the radius, the sections and the post pass.
-+        self.apply_settings();
-+    }
-+
-+    /// The player's render distance, held to the cap.
-+    pub(super) fn capped_render_distance(&self) -> i32 {
-+        let wanted = self.settings.render_distance;
-+        match self.auto_performance.caps.render_distance {
-+            Some(cap) => wanted.min(cap as i32),
-+            None => wanted,
-+        }
-+    }
-+
-+    /// The player's world resolution scale, held to the cap.
-+    pub(super) fn capped_resolution_scale(&self) -> u32 {
-+        horizon_client_input::auto_performance::capped(
-+            self.settings.horizon.resolution_scale,
-+            self.auto_performance.caps.resolution_scale,
-+        )
-+    }
-+
-+    /// One line for the options page: whether anything is held back right now.
-+    pub(super) fn auto_performance_status(&self) -> Option<String> {
-+        let caps = self.auto_performance.caps;
-+        if !self.settings.imc.auto.enabled {
-+            return None;
-+        }
-+        if !caps.any() {
-+            return Some("Auto Performance: nothing held back".to_owned());
-+        }
-+        let mut parts = Vec::new();
-+        if let Some(d) = caps.render_distance {
-+            parts.push(format!("render distance {d}"));
-+        }
-+        if let Some(d) = caps.lod_distance {
-+            parts.push(if d == 0 {
-+                "far terrain off".to_owned()
-+            } else {
-+                format!("far terrain {d}")
-+            });
-+        }
-+        if let Some(s) = caps.resolution_scale {
-+            parts.push(format!("resolution {s}%"));
-+        }
-+        Some(format!(
-+            "Auto Performance is holding back: {}",
-+            parts.join(", ")
-+        ))
-+    }
-+}
 diff --git a/crates/horizon-client/src/game/runtime/control.rs b/crates/horizon-client/src/game/runtime/control.rs
 index 4dfcb06d..619f6010 100644
 --- a/crates/horizon-client/src/game/runtime/control.rs
@@ -12645,6 +12780,49 @@ index 4dfcb06d..619f6010 100644
              Screen::Studio => "studio",
              Screen::EmoteWheel => "emote-wheel",
          }
+diff --git a/crates/horizon-client/src/game/runtime/event_loop.rs b/crates/horizon-client/src/game/runtime/event_loop.rs
+index 03239972..cf4e2615 100644
+--- a/crates/horizon-client/src/game/runtime/event_loop.rs
++++ b/crates/horizon-client/src/game/runtime/event_loop.rs
+@@ -20,6 +20,18 @@ pub(super) fn redraw_flow(frame_drawn: &mut bool, offscreen: bool, now: Instant)
+     }
+ }
+ 
++/// iMC (iOS): how the loading screen asks for its next turn. It used to ask for `Poll` every turn, and on iOS nothing
++/// slows a polled loop that is not drawing a vsync-paced frame, so the main thread spun at about 100,000 turns a second
++/// for the whole load (tens of seconds, a core at full speed: heat and battery, and a competitor to the loader thread).
++/// A short wait caps it near the screen rate; the title panorama only has to animate.
++#[cfg(any(target_os = "ios", test))]
++pub(super) const LOADING_TURN: Duration = Duration::from_millis(16);
++
++#[cfg(any(target_os = "ios", test))]
++pub(super) fn loading_flow(now: Instant) -> ControlFlow {
++    ControlFlow::WaitUntil(now + LOADING_TURN)
++}
++
+ pub(super) trait EventLoopCtl {
+     /// Ends the loop after the current iteration (`ActiveEventLoop::exit`).
+     fn exit(&self);
+@@ -53,6 +65,19 @@ mod tests {
+         assert_eq!(redraw_flow(&mut frame_drawn, false, now), ControlFlow::Poll);
+     }
+ 
++    #[test]
++    fn the_loading_screen_waits_between_turns_instead_of_polling() {
++        let now = Instant::now();
++        assert_eq!(
++            loading_flow(now),
++            ControlFlow::WaitUntil(now + Duration::from_millis(16))
++        );
++        // Under 100 turns a second would be too slow for a 60 Hz animation; over 125 is no cap at all.
++        assert!(
++            LOADING_TURN >= Duration::from_millis(8) && LOADING_TURN <= Duration::from_millis(17)
++        );
++    }
++
+     #[test]
+     fn offscreen_keeps_polling_without_a_presented_frame() {
+         let mut frame_drawn = false;
 diff --git a/crates/horizon-client/src/game/runtime/export.rs b/crates/horizon-client/src/game/runtime/export.rs
 index 137a1359..6740289b 100644
 --- a/crates/horizon-client/src/game/runtime/export.rs
@@ -12892,7 +13070,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81d368e5..fb1ffd57 100644
+index 81d368e5..14b0b1cc 100644
 --- a/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -22,6 +22,22 @@ pub(super) fn leave_fullscreen_after(
@@ -13083,7 +13261,14 @@ index 81d368e5..fb1ffd57 100644
          if self.title_drawn
              && self
                  .options
-@@ -299,6 +384,10 @@ impl Loading {
+@@ -296,9 +381,17 @@ impl Loading {
+                 w.request_redraw();
+             }
+         }
++        // iMC (iOS): not `Poll`, which spun the main thread at ~100k turns a second for the whole load (see `loading_flow`).
++        #[cfg(target_os = "ios")]
++        event_loop.set_control_flow(super::event_loop::loading_flow(Instant::now()));
++        #[cfg(not(target_os = "ios"))]
          event_loop.set_control_flow(ControlFlow::Poll);
      }
      pub(super) fn draw(&mut self) {
@@ -13094,7 +13279,7 @@ index 81d368e5..fb1ffd57 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +421,24 @@ impl Loading {
+@@ -332,12 +425,24 @@ impl Loading {
              );
          }
      }
@@ -13120,7 +13305,7 @@ index 81d368e5..fb1ffd57 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,13 +456,14 @@ impl Loading {
+@@ -355,13 +460,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -13136,7 +13321,7 @@ index 81d368e5..fb1ffd57 100644
                  loaded.renderer_cpu,
                  self.settings.horizon.effective_api(),
                  self.settings.horizon.translucent_batching,
-@@ -382,7 +484,40 @@ impl Loading {
+@@ -382,7 +488,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -13177,7 +13362,7 @@ index 81d368e5..fb1ffd57 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +534,20 @@ impl Loading {
+@@ -399,10 +538,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -13200,7 +13385,7 @@ index 81d368e5..fb1ffd57 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +561,34 @@ impl Loading {
+@@ -416,12 +565,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -13238,7 +13423,7 @@ index 81d368e5..fb1ffd57 100644
          game.renderer = Some(renderer);
          game.apply_first_launch_preset();
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
-@@ -447,27 +614,157 @@ impl Loading {
+@@ -447,27 +618,157 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -13397,7 +13582,7 @@ index 81d368e5..fb1ffd57 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -481,41 +778,76 @@ impl ApplicationHandler for App {
+@@ -481,41 +782,76 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
@@ -13684,6 +13869,125 @@ index 1bd52bc7..a8ba6649 100644
          App::Ready(mut split) => {
              write_report(split.game())?;
              if let Some(e) = split.game().error.take() {
+diff --git a/crates/horizon-client/src/game/runtime/safe_mode.rs b/crates/horizon-client/src/game/runtime/safe_mode.rs
+new file mode 100644
+index 00000000..e34dc99c
+--- /dev/null
++++ b/crates/horizon-client/src/game/runtime/safe_mode.rs
+@@ -0,0 +1,113 @@
++//! Safe Mode, the game's side (`horizon_client_input::safe_mode` holds the rules).
++//!
++//! Every 5 seconds it asks iOS how much more memory the app may use. That is one counter read
++//! (`os_proc_available_memory`), so the frame loop pays an `Instant` comparison on the other
++//! frames and a few microseconds on this one. The answer goes to the governor, which says how
++//! far the render distance, the far terrain and the resolution may go right now. Those caps are
++//! applied on top of the player's settings where they are read, and the player's own values in
++//! `options.txt` are never rewritten.
++use super::Game;
++use horizon_client_input::safe_mode::{CHECK_EVERY_SECS, Caps, Wanted};
++use std::time::{Duration, Instant};
++
++/// The state the game keeps between frames.
++#[derive(Debug, Default)]
++pub(super) struct SafeMode {
++    governor: horizon_client_input::safe_mode::Governor,
++    last_check: Option<Instant>,
++    /// The caps in force now.
++    pub(super) caps: Caps,
++}
++
++impl Game<'_> {
++    /// Called every frame. Does nothing until the next reading is due.
++    pub(super) fn safe_mode_frame(&mut self) {
++        let due = self
++            .safe_mode
++            .last_check
++            .is_none_or(|at| at.elapsed() >= Duration::from_secs_f64(CHECK_EVERY_SECS));
++        if !due {
++            return;
++        }
++        self.safe_mode.last_check = Some(Instant::now());
++        let config = self.settings.imc.auto.clone();
++        let available_mb = horizon_threads::process_memory::available_bytes().map(|b| b >> 20);
++        let wanted = Wanted {
++            render_distance: self.settings.render_distance.max(0) as u32,
++            lod_distance: self.settings.horizon.lod_distance,
++            resolution_scale: self.settings.horizon.resolution_scale,
++        };
++        let now = self.started.elapsed().as_secs_f64();
++        // iMC (iOS): how hot the phone says it is; no reading anywhere else.
++        #[cfg(target_os = "ios")]
++        let thermal = horizon_client_input::ios_hold::thermal_state()
++            .and_then(horizon_client_input::safe_mode::Thermal::from_ios);
++        #[cfg(not(target_os = "ios"))]
++        let thermal = None;
++        let caps = self
++            .safe_mode
++            .governor
++            .tick_with_thermal(&config, wanted, available_mb, thermal, now);
++        if caps == self.safe_mode.caps {
++            return;
++        }
++        log::info!(
++            "Horizon: Safe Mode {} ({} MB available, phone {}): render distance {:?}, far terrain {:?}, resolution {:?}",
++            if caps.any() { "holding back" } else { "lifted" },
++            available_mb.unwrap_or(0),
++            thermal.map_or("temperature unknown", |t| t.name()),
++            caps.render_distance,
++            caps.lod_distance,
++            caps.resolution_scale,
++        );
++        self.safe_mode.caps = caps;
++        // The same path a change in Options takes: the radius, the sections and the post pass.
++        self.apply_settings();
++    }
++
++    /// The player's render distance, held to the cap.
++    pub(super) fn capped_render_distance(&self) -> i32 {
++        let wanted = self.settings.render_distance;
++        match self.safe_mode.caps.render_distance {
++            Some(cap) => wanted.min(cap as i32),
++            None => wanted,
++        }
++    }
++
++    /// The player's world resolution scale, held to the cap.
++    pub(super) fn capped_resolution_scale(&self) -> u32 {
++        horizon_client_input::safe_mode::capped(
++            self.settings.horizon.resolution_scale,
++            self.safe_mode.caps.resolution_scale,
++        )
++    }
++
++    /// One line for the options page: whether anything is held back right now.
++    pub(super) fn safe_mode_status(&self) -> Option<String> {
++        let caps = self.safe_mode.caps;
++        if !self.settings.imc.auto.enabled {
++            return None;
++        }
++        if !caps.any() {
++            return Some("Safe Mode: nothing held back".to_owned());
++        }
++        let mut parts = Vec::new();
++        if let Some(d) = caps.render_distance {
++            parts.push(format!("render distance {d}"));
++        }
++        if let Some(d) = caps.lod_distance {
++            parts.push(if d == 0 {
++                "far terrain off".to_owned()
++            } else {
++                format!("far terrain {d}")
++            });
++        }
++        if let Some(s) = caps.resolution_scale {
++            parts.push(format!("resolution {s}%"));
++        }
++        Some(format!(
++            "Safe Mode is holding back: {}",
++            parts.join(", ")
++        ))
++    }
++}
 diff --git a/crates/horizon-client/src/game/runtime/split/mod.rs b/crates/horizon-client/src/game/runtime/split/mod.rs
 index d4b566a6..c1ac6820 100644
 --- a/crates/horizon-client/src/game/runtime/split/mod.rs
@@ -13736,7 +14040,7 @@ index de11ef29..77d1c65f 100644
              host.settings.horizon.effective_api(),
              host.settings.horizon.translucent_batching,
 diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
-index e230325f..184ae6d4 100644
+index e230325f..f9088649 100644
 --- a/crates/horizon-client/src/game/runtime/window_handler.rs
 +++ b/crates/horizon-client/src/game/runtime/window_handler.rs
 @@ -514,6 +514,8 @@ impl Game<'_> {
@@ -13744,7 +14048,7 @@ index e230325f..184ae6d4 100644
              return;
          }
 +        self.touch_frame(event_loop);
-+        self.auto_performance_frame();
++        self.safe_mode_frame();
          self.input_frame();
          horizon_client::spans::time("pads", || self.poll_pads(event_loop));
          self.settle_after_run(event_loop);
@@ -14262,10 +14566,10 @@ index 00000000..12d51ca4
 +workspace = true
 diff --git a/platform/ios-bridge/src/lib.rs b/platform/ios-bridge/src/lib.rs
 new file mode 100644
-index 00000000..efc76bbb
+index 00000000..67500379
 --- /dev/null
 +++ b/platform/ios-bridge/src/lib.rs
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,198 @@
 +//! The iOS app's way into Horizon.
 +//!
 +//! winit's `EventLoop::run_app` calls `UIApplicationMain` itself on iOS, so the Xcode project
@@ -14376,6 +14680,13 @@ index 00000000..efc76bbb
 +    let w = horizon_client::frame_probe::take();
 +    // SAFETY: the caller promised room for five u64.
 +    unsafe { out.copy_from_nonoverlapping([w.frames, w.sum_ns, w.max_ns, w.over_60, w.over_30].as_ptr(), 5) };
++}
++
++/// The shell reports the phone's thermal state (`ProcessInfo.thermalState`: 0 nominal to 3 critical), so Safe Mode
++/// can step quality down on heat. Safe to call at any time and from any thread.
++#[unsafe(no_mangle)]
++pub extern "C" fn horizon_ios_set_thermal_state(state: i32) {
++    horizon_client::ios_hold::set_thermal_state(state);
 +}
 +
 +/// The shell allows Quit Game to go back to the launcher instead of ending the process. Call it with

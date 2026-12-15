@@ -19,7 +19,7 @@ The device that decides is the owner's **iPhone 12** (A14, 4 GB). A faster phone
 
 - **No change without a before and after** on the same route and the same phone state. A change that does not move a number is not kept.
 - **One change at a time.** Two at once cannot be told apart.
-- **Chosen by the platform, never global.** A tuning goes in the phone settings (the Mobile preset, Auto Performance, iOS-only code paths), so desktop
+- **Chosen by the platform, never global.** A tuning goes in the phone settings (the Mobile preset, Safe Mode, iOS-only code paths), so desktop
   Horizon behaves as before.
 - **Pixels and parity stay.** Anything that makes the picture worse (lower resolution, shorter far terrain) is a visible trade the owner approves, and is
   a setting before it is a default. Nothing is done that changes what the game computes.
@@ -33,7 +33,7 @@ The device that decides is the owner's **iPhone 12** (A14, 4 GB). A faster phone
 | Render distance, simulation distance | Options; Mobile preset | The biggest single cost driver in most voxel games; the first thing to measure at 4, 8 and 12. |
 | Resolution scale and dynamic resolution | Graphics > General (`ResolutionScale`, `DynamicResolution`) | Cuts GPU work per pixel. A visible trade. |
 | Present mode and pacing | Graphics > Advanced (`PresentMode`, `Pacing`) | What the frame rate is tied to; 60 versus 120 Hz also needs `CADisableMinimumFrameDurationOnPhone`. **To check on the phone.** |
-| Auto Performance | Settings > Graphics > iMC | Gives memory back (render distance, far terrain, resolution) when iOS says the phone is short. Thresholds are guesses until measured. |
+| Safe Mode | Settings > Graphics > iMC | Gives memory back (render distance, far terrain, resolution) when iOS says the phone is short. Thresholds are guesses until measured. **Since 2026-12-14 it also steps down on heat** (iOS `thermalState`: serious takes half the allowed steps, critical all, fair none; quality returns after 2 minutes at nominal; `HORIZON_CHANGES.md`). Not measured on a phone; the thresholds are a first guess. |
 | Phone preset | iMC > Presets | Mobile, Battery saver; sets many of the above in one tap. |
 | Worker threads, upload budget, chunk updates | Graphics > Performance | The A14 has 2 fast and 4 efficient cores; the defaults were set for desktops. |
 | Far terrain / LOD, shader packs, blue map | Off on the phone by default | Large memory and GPU cost; keep off. |
@@ -91,7 +91,7 @@ In this order, each as one measured change against the baseline:
 
 1. **Mobile preset defaults** from the baseline: render distance, resolution scale, particle and entity distance, worker threads for 2 + 4 cores.
 2. **Frame pacing:** a frame cap (30, 45, 60, device maximum) and whether the phone runs at its full refresh rate; menus and the launcher at a low rate (M17).
-3. **Auto Performance thresholds** and a thermal step-down (`serious` lowers a level, `critical` another, slow recovery, no flapping).
+3. **Safe Mode thresholds** and a thermal step-down (`serious` lowers a level, `critical` another, slow recovery, no flapping).
 4. **Memory:** the arena constants, mesh pool and audio cache sizes for the phone (`IOS_MEMORY_STRATEGY.md` tier 1), and the memory-warning handler.
 5. **Structural, only if the numbers point to it:** the integrated server's duplicate chunk data, the render target sizes, an allocator experiment, a
    narrower terrain vertex, texture compression. Each is large and risky; none is started without data that names it.

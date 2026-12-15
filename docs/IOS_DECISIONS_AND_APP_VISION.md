@@ -142,7 +142,7 @@ The game runs, so the question is no longer "does it work" but "is it good on an
 
 1. **Leave the game for the launcher without force-closing it.** A "Back to launcher" entry in the pause menu First I check what the game's own Save and Quit does on iOS; if it does not end the app cleanly, the fix is a small iOS-only edit under `horizon/` (listed in `HORIZON_CHANGES.md`), which needs your approval because `horizon/` is normally off limits. Swiping the app away makes the launcher show a crash notice next time. This is the smallest change that fixes something you hit every session.
 2. **Measure before tuning.** Play a fixed route (a new world, walking and flying at three render distances, five minutes each) and send the `session-log.csv` and `latest.log`. This gives the real memory, heat and battery numbers that M7 needs. Nothing gets tuned without a before and after.
-3. **Tune from the numbers** (M7): defaults for render distance, resolution scale and Auto Performance's thresholds.
+3. **Tune from the numbers** (M7): defaults for render distance, resolution scale and Safe Mode's thresholds.
 4. **Touch polish**: drag to spread a held stack, haptics, a better inventory.
 5. **Launcher extras**: Worlds (list with size and date), Screenshots and Logs. World backup, signature checks, update checks and multiplayer polish were removed from the plan by the owner on 2026-11-10 as not important enough; the two signed Marketplace projects stay refused for now.
 

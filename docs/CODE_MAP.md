@@ -22,7 +22,7 @@ Everything else: `docs/` (design notes, history, the engine change list), `tools
 `horizon/` is **upstream Horizon with our edits**. Every edit inside it must be written down in `docs/HORIZON_CHANGES.md`, and the exact diff is kept as `docs/horizon-changes.patch` and `docs/horizon-changes-upstream.patch` (so the edits can be replayed on a newer upstream). After any edit under `horizon/`: (1) add an entry to `docs/HORIZON_CHANGES.md` (the check fails if a changed path is not mentioned there by its path text), (2) **commit the edit**, (3) run `tools/horizon_diff.sh --patch` and commit the two regenerated patches, (4) `tools/horizon_diff.sh --check` must pass. The diff is taken against the committed `HEAD`, so regenerate the patches **after** committing, never before. The baseline commit is in `docs/HORIZON_BASELINE`; in a shallow clone the check is skipped. CI's "Public tree check" runs it.
 
 ### Who owns what (working split)
-- **In-game work** (touch, cursor, iMC Settings page, Auto Performance, the engine edits): `horizon/crates/...`
+- **In-game work** (touch, cursor, iMC Settings page, Safe Mode, the engine edits): `horizon/crates/...`
 - **App shell work**: `platform/ios/...`
 - The two meet at **files in the game's home folder** (section 5) and the **C functions** in section 4. Anything that changes one side of those must change the other.
 
@@ -61,7 +61,7 @@ Size of the engine: about 1.4 million lines of Rust across the crates counted in
    - **in-process play** (default; `launcher.txt` line `inProcessPlay`, Settings > Game; `false` gives the relaunch route below): the engine is already running behind the launcher, held waiting; Play calls `horizon_ios_play()` and `EngineOverlay.dismiss()` removes the launcher window (`SW/EngineOverlay.swift`, `APP/EngineOverlay.m`).
 4. **Start the engine**: `main.m` sets the working directory to `root/home`, rebuilds `argv` with `--resources`, `--home`, `--session-file` (the signed-in account, `APP/GameSession.m`), and calls `horizon_ios_main()` (declared in the bridge, defined in `horizon/platform/ios-bridge/src/lib.rs`). It never returns: winit's `run_app` owns the process from here.
 5. **Engine startup (Rust)**: `horizon_ios_main` -> `horizon_client::entry::main` (`CL/entry.rs`) -> `game::run_with` (`CL/game.rs` ~12297) -> `run_loading` (`G/resource_loader.rs` ~307) shows the loading screen -> `Loading::finish` builds the game with `Game::new_boxed` (`game.rs` ~11391; boxed on purpose, see "stack budget" in section 10) -> the winit event loop (`G/loading_screen.rs` `run_event_loop`, then `G/window_handler.rs`).
-6. **Every frame** (`G/window_handler.rs` `idle` ~176 / `about_to_wait` ~405): `touch_frame` (time passing for fingers), `auto_performance_frame`, then `tick`/`render` in `game.rs` (`fn tick` ~5519, `fn tick_world` ~5613, `fn render` ~8918). HUD is drawn in `hud_layers` (~5851) and the final overlays in the draw block ending `self.draw_touch_controls(&mut batch)` (~5848).
+6. **Every frame** (`G/window_handler.rs` `idle` ~176 / `about_to_wait` ~405): `touch_frame` (time passing for fingers), `safe_mode_frame`, then `tick`/`render` in `game.rs` (`fn tick` ~5519, `fn tick_world` ~5613, `fn render` ~8918). HUD is drawn in `hud_layers` (~5851) and the final overlays in the draw block ending `self.draw_touch_controls(&mut batch)` (~5848).
 7. **Lifecycle**: `ApplicationHandler::suspended` and `memory_warning` (`G/window_handler.rs` ~204, ~208) call `G/lifecycle.rs` `app_suspended` (saves the world when the app goes to the background) and `app_memory_warning`.
 
 ---
@@ -134,13 +134,13 @@ All pure logic is in `IN/` (crate `horizon-client-input`) and is **unit tested o
 | `IN/touch_extras.rs` | 380 | The six optional buttons (Chat, F3, F2, View, two picked keys): `Extra`, `Extras`, `CHOICES`, file `horizon-imc-buttons.txt`. |
 | `IN/touch_calibration.rs` | 260 | Least-squares touch correction: `Calibration` (`fit`, `apply`), `TARGETS`, file `horizon-imc-touch-calibration.txt`. |
 | `IN/imc_settings.rs` | 1150 | **The iMC settings.** `Item` (every row), `ImcSettings` (`parse`, `serialize`, `value`, `cycle`, `is_active`, `reset`, `apply`), the step tables, `Cost` notices. File `horizon-imc.txt`. |
-| `IN/auto_performance.rs` | 510 | Memory governor: `Governor::tick` -> `Caps`; `Sensitivity`, `Config`. Never changes saved settings, only caps. |
+| `IN/safe_mode.rs` | 510 | Memory governor: `Governor::tick` -> `Caps`; `Sensitivity`, `Config`. Never changes saved settings, only caps. |
 | `IN/ios_hold.rs` | 290 | The wait-for-Play state machine and the quit/landscape flags. |
 | `G/touch.rs` | 1010 | **The glue.** `TouchState`, `PADS` (the nine buttons), `PadKind`, `touch_event` (every finger), `touch_frame` (every frame), `touch_apply` (turns `Action` into game input), `draw_touch_controls`. |
 | `G/touch_cursor.rs` | 330 | Cursor glue: `CursorState`, `cursor_event`, `cursor_frame`, `cursor_switch_event`, `shift_button_event`, `draw_touch_cursor`. |
 | `G/touch_editor.rs` | 520 | The in-game button editor screen (`Screen::TouchEditor`): `open_touch_editor`, `draw_touch_editor`, `touch_editor_press/drag/release`. |
 | `G/touch_calibration.rs` | 155 | The Calibrate overlay (`TouchState::calibrating`). |
-| `G/auto_performance.rs` | 110 | `auto_performance_frame`, `capped_render_distance`, `capped_resolution_scale`, `auto_performance_status`. |
+| `G/safe_mode.rs` | 110 | `safe_mode_frame`, `capped_render_distance`, `capped_resolution_scale`, `safe_mode_status`. |
 | `G/lifecycle.rs` | 47 | `app_suspended` (30 s save throttle), `app_memory_warning`. |
 | `RE/mobile_preset.rs` | 250 | "Phone preset" button: `Kind` (Mobile, Battery saver, Smooth), `apply_kind`, `current`. |
 | `RE/ios_unused.rs` | 270 | "Grey out unused settings": reasons for keyboard/mouse/desktop-only options (`opt`, `graphics`, `extra`, `page`, `pvp`). |
@@ -168,7 +168,7 @@ Buttons on the screen press **controller buttons** (`PADS[i].button`), so the pl
 
 Per frame: `G/window_handler.rs` `idle` -> `touch_frame` (applies settings, `cursor_frame`, `Touch::tick`, `touch_apply`, `touch_pulse_frame`, `touch_air_frame`, writes the stick to the pad, `touch_sprint`).
 
-**Hooks of touch into engine files (all must survive an upstream rebase):** `game.rs` (`mod touch;`, fields `touch`/`last_suspend_save`/`auto_performance`, `touch_event` at the top of `handle_window_event_inner`, `draw_touch_controls` ~7654, `Screen::TouchEditor` draw ~8039 and mouse handling ~15067/~15470, `capped_render_distance` ~15993), `G/window_handler.rs` (~160, ~161, ~205, ~209), `G/options.rs` (~357, ~476, ~477, ~549), `G/play_keys.rs` (~89), `G/remote.rs` (~1033, ~1281, ~5463), `G/render_settings.rs` (~34), `G/dedicated.rs` (~1483), `G/pad.rs`, `G/split.rs` and `G/loading_screen.rs` (suspended/memory_warning forwards). Full list: `docs/HORIZON_CHANGES.md` sections C to Q.
+**Hooks of touch into engine files (all must survive an upstream rebase):** `game.rs` (`mod touch;`, fields `touch`/`last_suspend_save`/`safe_mode`, `touch_event` at the top of `handle_window_event_inner`, `draw_touch_controls` ~7654, `Screen::TouchEditor` draw ~8039 and mouse handling ~15067/~15470, `capped_render_distance` ~15993), `G/window_handler.rs` (~160, ~161, ~205, ~209), `G/options.rs` (~357, ~476, ~477, ~549), `G/play_keys.rs` (~89), `G/remote.rs` (~1033, ~1281, ~5463), `G/render_settings.rs` (~34), `G/dedicated.rs` (~1483), `G/pad.rs`, `G/split.rs` and `G/loading_screen.rs` (suspended/memory_warning forwards). Full list: `docs/HORIZON_CHANGES.md` sections C to Q.
 
 ### 6a.3 The nine fixed buttons
 `G/touch.rs` `PADS` (~201): Jump, Sneak, Run, Use, Pause, `<`, `>`, Drop, Inv, each an anchor (corner + offsets as fractions of the screen) and a controller `Button`. Button slot numbers (index in the layout file) = `PadKind::slot` (~85); extras start at slot 10 (`touch_layout::EXTRA_FIRST`), Cursor = 16, Shift = 17. The Back button is separate (`IN/touch_layout.rs` `back`, glue `touch_back_event`).
@@ -205,8 +205,8 @@ Decision logic -> `IN/touch.rs` (`down/moved/tick/up`, `Feel`, `Layout`, `Action
 ### Add a new **screen** that fingers and the pad can use
 Add a variant to `enum Screen` (`game.rs` ~647), draw it in the screen draw `match` (~6259 shows `Screen::TouchEditor`), handle its mouse in `handle_window_event_inner` (~10301 and ~10726), close it in `G/play_keys.rs` (~100), and name it in the screen-name `match` (`game.rs` ~723, and `G/control.rs` ~1463).
 
-### Add an item to the **Auto Performance** governor
-`IN/auto_performance.rs` (`Step`, `Governor::steps`, `Caps`), apply the cap where the engine reads the setting (see `capped_render_distance` call sites above), expose toggles as iMC `Item`s.
+### Add an item to the **Safe Mode** governor
+`IN/safe_mode.rs` (`Step`, `Governor::steps`, `Caps`), apply the cap where the engine reads the setting (see `capped_render_distance` call sites above), expose toggles as iMC `Item`s.
 
 ### Change what Play does / the hold
 Shell: `SW/LauncherState.swift` `play()`, `playInProcess()`. Engine: `IN/ios_hold.rs`. Bridge: `horizon/platform/ios-bridge/src/lib.rs`. The design is `docs/IN_PROCESS_PLAY_DESIGN.md`.
@@ -251,7 +251,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 
 ### Engine edits made for iOS (outside touch) — all listed with reasons in `docs/HORIZON_CHANGES.md`
 - `target_vendor = "apple"` instead of macOS for Metal: `horizon-hdr`, `RE/gfx.rs` (`open_backend`, `backend_order`), `RE/graphics.rs`, `RE/graphics_ui.rs`, `RE/logging.rs`, `RE/options_ui.rs` (A1).
-- `horizon-client-input/Cargo.toml` (arboard wayland), `IN/keybinds.rs` `learn_layout` (A2, A3), `horizon-threads/src/process_memory.rs` (iOS memory footprint; feeds Auto Performance).
+- `horizon-client-input/Cargo.toml` (arboard wayland), `IN/keybinds.rs` `learn_layout` (A2, A3), `horizon-threads/src/process_memory.rs` (iOS memory footprint; feeds Safe Mode).
 - Window: `IN/window.rs` `creation_size` and landscape-only `with_horizon_icon` (A4, A7); call sites `G/loading_screen.rs`, `G/window_handler.rs` (`resumed`), `G/no_resources.rs`.
 - `RE/gfx/flat.rs`: flat draws need `INDIRECT_EXECUTION` (A6).
 - **Stack budget** (B): `Game::new_boxed`, `run_synchronous`, `Loading::finish*`, `start_game` are `#[inline(never)]` and box the `Game`. See section 10.
@@ -287,7 +287,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | File | Screen / job |
 |---|---|
 | `RootView.swift` | the four tabs; flushes settings on resign/background |
-| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift` | Play tab (incl. the one-time "prepare your game files again" notice, key `reprepareNotice`); `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json` |
+| `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift`, `GameFilesFreshness.swift` | Play tab (incl. the out-of-date files card and the Play confirmation that says why, dismissal key `staleNoticeDismissed`); `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json`; `GameFilesFreshness` reads the manifest's `schema` and `minecraft` and the stamp's `output_version` (`horizon-prepare.json`) and compares them with the preparer's `SCHEMA` and `OUTPUT_VERSION` |
 | `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out while `Features.gameDownload` is false), prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
 | `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |
@@ -298,7 +298,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `StartFailure.m` | main-queue timer started from `main.m`; presents an alert with the engine's recorded start failure (`horizon_ios_take_failure`), once |
 | `RunArchive.swift` | at launch (called first in `main.m`) copies the previous run's `home/logs/latest.log`, `session-log.csv` and `crash.txt` to `Documents/Horizon/runs/<UTC stamp>/` with a `run.txt` (started, app, unclean, played); keeps 5 runs where Play was pressed and 2 others. `RunReading.verdict` reads a kept run into a headline (crashed, loading did not finish, app in background, ended, ran normally); `RunReport.file` builds the one redacted file that is shared |
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
-| `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`) |
+| `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`); the optional Block style (`blockStyle`, `BlockButtonStyle`, `StoneChecker`) |
 | `EngineOverlay.swift`, `LauncherHost.swift` | in-process play overlay; the SwiftUI root host |
 
 ### 7.3 Where do I look to (shell)

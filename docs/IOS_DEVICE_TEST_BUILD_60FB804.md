@@ -75,7 +75,7 @@ Tell me for each: works, doesn't, or didn't try.
 
 - Touch controls: look, move, jump, inventory open and close.
 - Long press on an inventory slot (takes half a stack, or places one).
-- Auto Performance (lowers render distance when memory is low).
+- Safe Mode (lowers render distance when memory is low).
 - iMC Settings page opens and saves.
 
 ## What to send back if anything fails

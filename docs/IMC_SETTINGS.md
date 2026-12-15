@@ -12,7 +12,7 @@ to the touch controls, are checked by the CI run.
 ## What it is
 
 **Split 2026-11-17.** The settings are now on two screens, by what they do. **Options > Video Settings > iMC** (after HDR, beside Shaders and
-Performance) holds the graphics side: *Auto Performance* (its switch, sensitivity, the three things it may lower, the minimum distance), *Grey out
+Performance) holds the graphics side: *Safe Mode* (its switch, sensitivity, the three things it may lower, the minimum distance), *Grey out
 unused settings* (under Interface) and the *Phone preset* and *Reset iMC settings* presses (under Presets). **Options > Controls > Touch Controls...**
 holds the touch side, in three groups: *Touch controls* (on-screen buttons, world controls, air hold and its delay, double tap to jump, look speed, hold
 to mine, stick size, steering area, auto sprint, and the *Edit touch controls* and *Extra buttons* presses), *Touch alignment* (menu touch tolerance,
@@ -41,7 +41,7 @@ is gone. Press rows on it: Edit touch controls, Calibrate touch, Mobile preset, 
 | Menu touch | Precise, Normal, Careful, Very careful, Firm | Normal | How far a finger may drift on a menu and still be a tap: 0.5, 1, 1.75, 2.5 and 3.5 times the screen's own slop (1% of the shorter side, 11.7 px on an iPhone 12). Higher stops accidental presses and slider moves. |
 | Button shift X, Y | -16, -8, 0, +8, +16 px | 0 | Moves where the **on-screen buttons answer**, not how they are drawn and not menus. For the in-game offset (see below). Negative X moves the hit area left, negative Y up. |
 | Mobile preset | button | | One tap to settings that suit a phone. Sets the engine's Performance preset (render distance 8, simulation distance 6, no clouds, minimal particles, no entity shadows, no biome blend, no mipmaps) and adds battery mode, max FPS 60 with vsync, no view bobbing, and resolution 100%, no LOD, no upscaling, no HDR, no frame generation. Leaves alone smooth lighting, FOV, sensitivity, GUI scale, the texture budget, the shader pack and every iMC setting. Every value stays adjustable afterwards. Works from the title screen too. |
-| Reset to defaults | button | | Puts every setting back, Auto Performance included. (It resets the iMC settings only, not what the Mobile preset changed.) |
+| Reset to defaults | button | | Puts every setting back, Safe Mode included. (It resets the iMC settings only, not what the Mobile preset changed.) |
 
 **The defaults are the values touch had before this page existed**, so nothing changes until the
 player changes something. A test pins this (`the_defaults_are_the_values_touch_had_before_it_had_settings`).
@@ -49,22 +49,22 @@ player changes something. A test pins this (`the_defaults_are_the_values_touch_h
 ## The Guide button (2026-12-06)
 
 The title screen has a **Guide** button at the bottom left. It opens a card saying where the phone settings are (Options > Video Settings > iMC for the
-Phone preset and Auto Performance; Options > Controls > Touch Controls for Edit touch controls, Calibrate touch, Cursor and Extra buttons; the Cursor
+Phone preset and Safe Mode; Options > Controls > Touch Controls for Edit touch controls, Calibrate touch, Cursor and Extra buttons; the Cursor
 button in menus) and that the launcher's Controls tab edits the same settings. A tap anywhere closes it. Code: `game/touch_guide.rs`
 (`HORIZON_CHANGES.md` section T). If a page above is renamed, change the card's text there. Not yet seen on a phone.
 
-## Auto Performance
+## Safe Mode
 
 Written 2026-11-09. **Compiled on CI only; never run on a phone.** The rules are pure code with 14
 offline tests; the glue into the game is not covered by any test.
 
 iOS ends an app that holds too much memory, with no warning. The game used to react only to the
-system's own memory warning (`lifecycle.rs`). Auto Performance watches **before** that.
+system's own memory warning (`lifecycle.rs`). Safe Mode watches **before** that.
 
-**How it works.** Every 5 seconds `game/auto_performance.rs` reads
+**How it works.** Every 5 seconds `game/safe_mode.rs` reads
 `os_proc_available_memory()` (how much more memory iOS will let the app use; one kernel counter, no
 allocation, so the frames in between pay one `Instant` comparison). The governor
-(`horizon-client-input/src/auto_performance.rs`) turns that into **caps**, applied on top of the
+(`horizon-client-input/src/safe_mode.rs`) turns that into **caps**, applied on top of the
 player's settings. **The player's saved values are never rewritten**: a bad minute in a crowded
 area does not leave the render distance lower for good, and switching it off puts everything back.
 
@@ -92,7 +92,7 @@ held to the render distance only while a render cap is in force.
 
 | Setting | Choices | Default |
 |---|---|---|
-| Auto Performance | On, Off | **Off** |
+| Safe Mode | On, Off | **Off** |
 | Reacts | Relaxed, Balanced, Early | Balanced |
 | Lowest distance | 2, 4, 6, 8, 10, 12 chunks | 6 |
 | Lower render distance | On, Off | On |
@@ -105,7 +105,7 @@ being held back right now.
 **The thresholds are guesses.** Available memory below which it steps down: Relaxed 350 MB,
 Balanced 500 MB, Early 700 MB; "comfortable" is 300 MB above that; "critical" is 40 % of the low
 line. `IOS_MEMORY_STRATEGY.md` says the real margin must be chosen after seeing run-to-run variance
-on the device, and that has not happened. **First job on the phone: read the `Auto Performance`
+on the device, and that has not happened. **First job on the phone: read the `Safe Mode`
 lines in `latest.log` (they print the available MB at each change) and move the numbers in
 `Sensitivity::low_mb`.** Where the system does not say (the simulator, a desktop), nothing is capped.
 
@@ -153,8 +153,8 @@ something differs from the defaults (the same rule `horizon-extras.txt` follows)
 | Piece | File |
 |---|---|
 | Values, parsing, saving, `apply` to the finger logic, the heavy-setting notices (pure, 25 tests) | `horizon/crates/horizon-client-input/src/imc_settings.rs` |
-| The governor: when to cut what (pure, 14 tests) | `horizon/crates/horizon-client-input/src/auto_performance.rs` |
-| The 5 s memory check and where the caps are applied | `horizon/crates/horizon-client/src/game/auto_performance.rs` |
+| The governor: when to cut what (pure, 14 tests) | `horizon/crates/horizon-client-input/src/safe_mode.rs` |
+| The 5 s memory check and where the caps are applied | `horizon/crates/horizon-client/src/game/safe_mode.rs` |
 | `Settings.imc`: loaded and saved with the other Horizon files | `horizon/crates/horizon-client-render/src/settings.rs` |
 | The page, its rows and press rows (`Item::Imc`, `Item::ImcDo`, `Action::Imc`) | `horizon/crates/horizon-client-render/src/graphics_ui.rs` |
 | Running the press rows (`graphics_events`), `Page::GraphicsImc` | `horizon/crates/horizon-client-render/src/options_ui.rs` |
@@ -168,7 +168,7 @@ These are edits under `horizon/`, which is normally off limits. They were kept t
 the input crate plus small hooks, and no dependency or `Cargo.lock` change was needed
 (`horizon-client-render` already depends on `horizon-client-input`).
 
-## Touch behaviour added with Auto Performance
+## Touch behaviour added with Safe Mode
 
 Written 2026-11-09, **compiled on CI only, never run on a phone**; the pure logic has tests.
 

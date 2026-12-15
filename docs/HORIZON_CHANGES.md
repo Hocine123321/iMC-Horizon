@@ -33,7 +33,7 @@ what `horizon/` holds now, why each exists, and how to put it back.
 
 The standing rule is *never modify `horizon/`*, except minor touch fixes the owner approved on
 2026-11-08. Much of what is listed here was made before that rule was written down (the iOS port
-could not be built without it) and some of it (the iMC Settings page, Auto Performance, grey-out)
+could not be built without it) and some of it (the iMC Settings page, Safe Mode, grey-out)
 goes beyond a touch fix. They are listed here as the facts they are, not as approved. **Each entry
 carries a risk, so you can decide what to keep when you rebase.**
 
@@ -78,7 +78,7 @@ for Metal reasons will also need it.
 - `crates/horizon-threads/src/process_memory.rs`: the Apple `resident_bytes` is rewritten on
   `task_info(TASK_VM_INFO)` and adds `footprint_bytes()` (what iOS charges the process) and
   `available_bytes()` (how much more it may use before being ended), with compile-time offset
-  asserts for the C struct. **~139 lines.** This is what Auto Performance (section D) reads.
+  asserts for the C struct. **~139 lines.** This is what Safe Mode (section D) reads.
   (`476e6ec`, extended in `179931f`)
 
 ### A4. The window must fill the screen
@@ -158,9 +158,9 @@ until it passes. The patch will conflict wherever upstream reshaped `finish` or 
 ### C2. Hooks into existing files
 | File | Change |
 |---|---|
-| `crates/horizon-client-input/src/lib.rs` | `pub mod auto_performance;`, `pub mod imc_settings;`, `pub mod touch;` |
-| `game.rs` | `mod auto_performance; mod touch; mod lifecycle;` and three `Game` fields (`touch`, `last_suspend_save`, `auto_performance`) with their initialisers in `new_boxed`. `self.draw_touch_controls(&mut batch)` in the HUD draw. At the top of `handle_window_event`: `if let WindowEvent::Touch(touch) = &event { self.touch_event(event_loop, touch); return; }` |
-| `game/window_handler.rs` | `self.touch_frame(event_loop); self.auto_performance_frame();` per frame, and `ApplicationHandler::suspended` / `memory_warning` forwarding to `lifecycle.rs`. |
+| `crates/horizon-client-input/src/lib.rs` | `pub mod safe_mode;`, `pub mod imc_settings;`, `pub mod touch;` |
+| `game.rs` | `mod safe_mode; mod touch; mod lifecycle;` and three `Game` fields (`touch`, `last_suspend_save`, `safe_mode`) with their initialisers in `new_boxed`. `self.draw_touch_controls(&mut batch)` in the HUD draw. At the top of `handle_window_event`: `if let WindowEvent::Touch(touch) = &event { self.touch_event(event_loop, touch); return; }` |
+| `game/window_handler.rs` | `self.touch_frame(event_loop); self.safe_mode_frame();` per frame, and `ApplicationHandler::suspended` / `memory_warning` forwarding to `lifecycle.rs`. |
 | `game/split.rs` | The same two `suspended` / `memory_warning` forwards on `Split`. |
 | `game/loading_screen.rs` | `App::suspended` / `memory_warning` forwards. |
 | `game/pad.rs` | `set_injected_left(stick)` added (the steering stick writes the virtual controller's left stick), and `pad_cancel_inputs` made `pub(super)`. Changed again in I2: touch now writes `Pads::touched`. |
@@ -194,7 +194,7 @@ the large `options_ui.rs`, and every upstream change to that file can conflict).
 | `crates/horizon-client-render/src/lib.rs` | `pub mod ios_unused;`, `pub mod mobile_preset;` |
 | `crates/horizon-client-render/src/settings.rs` | `pub imc: ImcSettings` on `Settings`, its default in three constructors, loaded from `horizon-imc.txt` beside `options.txt`, cloned, and saved (only when changed or the file exists). |
 | `crates/horizon-client-render/src/graphics_ui.rs` | In `Item::blocked`: when `s.imc.grey_unused`, return the reason from `ios_unused::opt / graphics / extra`. |
-| `crates/horizon-client-render/src/options_ui.rs` | **17 hunks: 16 pure insertions (4 of them in `mod tests`) and the one-line A1 change.** `Page::Imc` and its entry button; `Act::Imc(Item)`, `Act::ImcReset`; a perf-status field; the button builder for iMC items (36 lines); tooltips (`horizon_page_tooltip`, `tooltip_text`); the page's rows (95 lines: header, Buttons rows, Auto Performance block, heavy-setting notices); click handling; the grey-out check for `Opt`/`Act` buttons; and tests (every item has a button, a click cycles and saves). |
+| `crates/horizon-client-render/src/options_ui.rs` | **17 hunks: 16 pure insertions (4 of them in `mod tests`) and the one-line A1 change.** `Page::Imc` and its entry button; `Act::Imc(Item)`, `Act::ImcReset`; a perf-status field; the button builder for iMC items (36 lines); tooltips (`horizon_page_tooltip`, `tooltip_text`); the page's rows (95 lines: header, Buttons rows, Safe Mode block, heavy-setting notices); click handling; the grey-out check for `Opt`/`Act` buttons; and tests (every item has a button, a click cycles and saves). |
 | `crates/horizon-client/assets/horizon/lang/en_us.json` | **53 added keys, none removed or changed:** 50 `horizon.imc.*` (one caption and one `.tooltip` per setting, plus headers, notices and costs) and 3 `horizon.pages.*` (`imc`, `imc.tooltip`, `open.imc`: the page's title, tooltip and entry button). The tests compare English text in the Rust source to this file, so they must match exactly. |
 
 **Re-apply:** copy the two new files, then re-insert the `options_ui.rs` hunks by finding the same
@@ -203,12 +203,12 @@ anchors (`enum Page`, `enum Act`, `fn horizon_page_tooltip`, the page row builde
 
 The settings, in page order: On-screen buttons, Look speed, Stick size, Steering area, Hold to mine,
 Double tap to jump, Grey out unused settings, **Menu touch**, **Button shift X, Y**, Auto sprint,
-Touch shift X, Y, Screen margin, then the Auto Performance block. `docs/IMC_SETTINGS.md` has the
+Touch shift X, Y, Screen margin, then the Safe Mode block. `docs/IMC_SETTINGS.md` has the
 values.
 
 ---
 
-## E. Auto Performance (memory governor)
+## E. Safe Mode (memory governor)
 
 Polls the process's memory every 5 s and caps render distance, far terrain and resolution when the
 system is short, without changing the player's saved settings. Risk: **medium** (it touches the
@@ -217,17 +217,17 @@ render-distance paths).
 ### E1. New files
 | File | Lines |
 |---|---|
-| `crates/horizon-client-input/src/auto_performance.rs` | 510 (the pure policy, 55 tests) |
-| `crates/horizon-client/src/game/auto_performance.rs` | 106 (the watcher: `auto_performance_frame`, `capped_render_distance`, `capped_resolution_scale`, `auto_performance_status`) |
+| `crates/horizon-client-input/src/safe_mode.rs` | 510 (the pure policy, 55 tests) |
+| `crates/horizon-client/src/game/safe_mode.rs` | 106 (the watcher: `safe_mode_frame`, `capped_render_distance`, `capped_resolution_scale`, `safe_mode_status`) |
 
 ### E2. Hooks (each replaces one read of a setting with its capped value)
 | File | Change |
 |---|---|
 | `game.rs` | `server.set_distances(...)` now takes `capped_render_distance()` and a simulation distance held to it while capped. |
-| `game/render_settings.rs` | `streaming.radius` uses the capped distance, and the LOD distance uses `auto_performance::capped(...)`. |
+| `game/render_settings.rs` | `streaming.radius` uses the capped distance, and the LOD distance uses `safe_mode::capped(...)`. |
 | `game/remote.rs` | Three `streaming.radius = self.settings.render_distance` become `self.capped_render_distance()`. |
 | `game/dedicated.rs` | One read becomes `capped_render_distance()`. |
-| `game/options.rs` | `self.ui.options.perf_status = self.auto_performance_status();` and the resolution scale uses `capped_resolution_scale()`. |
+| `game/options.rs` | `self.ui.options.perf_status = self.safe_mode_status();` and the resolution scale uses `capped_resolution_scale()`. |
 
 **Re-apply:** `grep -n "settings.render_distance" horizon/crates/horizon-client/src/game/*.rs` and
 swap each read that sizes streaming for `capped_render_distance()`.
@@ -408,7 +408,7 @@ and unit tested in the render and input crates; the game crate edits are checked
 
 | File | Change |
 |---|---|
-| `crates/horizon-client-render/src/graphics_ui.rs` | `Page::Imc` (last; `Page::ALL` is 7), `Item::Imc(imc_settings::Item)` and `Item::ImcDo(ImcDo)` with every `match` on `Item` covered, `ImcDo` (Mobile preset, Edit touch controls, Calibrate touch, Extra buttons, Reset), `Action::Imc(ImcDo)`, the page's rows in five groups (Touch controls, Screen, Cursor, Auto Performance, Presets), and `blocked` greying an Auto Performance choice while it is off. Tests that meant "the last page" now name `Page::Imc`. |
+| `crates/horizon-client-render/src/graphics_ui.rs` | `Page::Imc` (last; `Page::ALL` is 7), `Item::Imc(imc_settings::Item)` and `Item::ImcDo(ImcDo)` with every `match` on `Item` covered, `ImcDo` (Mobile preset, Edit touch controls, Calibrate touch, Extra buttons, Reset), `Action::Imc(ImcDo)`, the page's rows in five groups (Touch controls, Screen, Cursor, Safe Mode, Presets), and `blocked` greying an Safe Mode choice while it is off. Tests that meant "the last page" now name `Page::Imc`. |
 | `crates/horizon-client-render/src/options_ui.rs` | Removed: `Page::Imc`, its row builder, its button on Horizon Settings, its title and tooltip, `Act::Imc`, `Act::ImcReset`, `Act::TouchEditor`, `Act::TouchCalibrate`, `Act::MobilePreset`, their tooltips and four click handlers. Added: `Page::GraphicsImc` (the Video screen opened on its iMC page), its arms beside `GraphicsHdr`, and the `Action::Imc` handler in `graphics_events` (the four old actions, plus `Extra buttons` pushing `Page::TouchButtons`). The old page test became "every item is a row of the iMC page, and Horizon Settings has no button for it". |
 | `crates/horizon-client-render/src/ios_unused.rs` | `GraphicsImc` in the "page is used" arm (replaces `Imc`). |
 | `crates/horizon-client/assets/horizon/lang/en_us.json` | Ten keys: the page name and its about line, the group headers that had no key, one blocked reason, and the tooltips of Extra buttons and Reset. |
@@ -507,7 +507,7 @@ app (the packs are loaded separately); after importing or deleting game files, c
 ### P.5 The iMC settings split: graphics side in Video Settings, touch side in Controls (2026-11-17)
 
 The one iMC page of Video Settings is now two screens by what the settings do (`IMC_SETTINGS.md` lists which setting is where). **Video Settings > iMC**
-(`graphics_ui::Page::Imc`) keeps Auto Performance, *Grey out unused settings* (group Interface) and the *Phone preset* and *Reset iMC settings*
+(`graphics_ui::Page::Imc`) keeps Safe Mode, *Grey out unused settings* (group Interface) and the *Phone preset* and *Reset iMC settings*
 presses. **Options > Controls > Touch Controls...** (new `options_ui::Page::ControlsTouch`, a button after *Controller Settings...* on the Controls page)
 holds the touch controls, touch alignment (menu tolerance, safe margin, shifts, *Calibrate touch*) and the cursor, with the *Edit touch controls* and
 *Extra buttons* presses.
@@ -576,7 +576,7 @@ variant (a new match arm in `slot`, `label`, `base`), and the `Tap` and `Hold` a
 M horizon/Cargo.lock                                                     [A5]
 M horizon/Cargo.toml                                                     [A5]
 M horizon/crates/horizon-client-input/Cargo.toml                         [A2]
-A horizon/crates/horizon-client-input/src/auto_performance.rs            [E1]
+A horizon/crates/horizon-client-input/src/safe_mode.rs            [E1]
 M horizon/crates/horizon-client-input/src/gamepad.rs                     [M]
 A horizon/crates/horizon-client-input/src/ios_pad.rs                      [U]
 A horizon/crates/horizon-client-input/src/imc_settings.rs                [D1, N]
@@ -608,7 +608,7 @@ M horizon/crates/horizon-client/assets/horizon/lang/en_us.json           [D2, I2
 M horizon/crates/horizon-client/src/client_lib.rs                       [P]
 M horizon/crates/horizon-client/src/game.rs                              [B, C2, E2, I2, J2, L2, M, N, P, S, T]
 M horizon/crates/horizon-client/src/game/agent.rs                        [I2]
-A horizon/crates/horizon-client/src/game/auto_performance.rs             [E1]
+A horizon/crates/horizon-client/src/game/safe_mode.rs             [E1]
 M horizon/crates/horizon-client/src/game/chat.rs                         [M2]
 M horizon/crates/horizon-client/src/game/control.rs                      [I2, O]
 M horizon/crates/horizon-client/src/game/debug_options.rs                [I2]
@@ -663,7 +663,7 @@ went:
   session read).
 - **The pause-screen list moved to `game/screens.rs`**, which already names `Screen::TouchEditor`, so `game/pointer_capture.rs` is no longer edited.
 - **One edit was lost in the re-port and is restored**: the server's `SetChunkCacheRadius` arm in `game/remote.rs` takes the render distance through
-  `capped_render_distance()` (Auto Performance's cap, E), like the three other streaming-radius sites.
+  `capped_render_distance()` (Safe Mode's cap, E), like the three other streaming-radius sites.
 - **`horizon-threads/src/allocator_stats.rs`**: `CStr::from_ptr(raw.cast())`, because the C character type differs per platform on newer Rust (A3).
 - `game/resource_loader.rs` is new to the list (P.4); the engine moved `run_loading` there.
 
@@ -692,7 +692,7 @@ still does nothing (the veil says so instead); the world renderer and game are s
 
 The fork had no about or help page, and nothing told a new player where the phone settings are. A **Guide** button sits at the title screen's bottom left
 (iOS from the first frame; elsewhere only once touch was used); a tap opens one card of plain text (where the Phone preset, Touch Controls, Edit touch
-controls, Calibrate touch, the Cursor button and Auto Performance are, and that the launcher's Controls tab edits the same), and a tap anywhere closes it.
+controls, Calibrate touch, the Cursor button and Safe Mode are, and that the launcher's Controls tab edits the same), and a tap anywhere closes it.
 While the card is open it takes every finger. It reads and writes no setting, and it shows only on the title's first page, not over Options or a prompt.
 
 | File | Change |
@@ -770,7 +770,7 @@ Why: the shader packs of section W are written for the shader API of upstream `6
 | `game/pad.rs`, `pad/hardware.rs`, `pad/hardware/ios_pad.rs` | `horizon/crates/horizon-client/src/game/interface/pad/mod.rs`, `horizon/crates/horizon-client/src/game/interface/pad/hardware.rs`, `horizon/crates/horizon-client/src/game/interface/pad/hardware/ios_pad.rs` |
 | `game/launch_options.rs`, `loading_screen.rs`, `loading_window.rs`, `no_resources.rs`, `resource_loader.rs`, `window_handler.rs`, `split.rs`, `split/players.rs` | `horizon/crates/horizon-client/src/game/runtime/launch_options.rs`, `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs`, `horizon/crates/horizon-client/src/game/runtime/loading_window.rs`, `horizon/crates/horizon-client/src/game/runtime/no_resources.rs`, `horizon/crates/horizon-client/src/game/runtime/resource_loader.rs`, `horizon/crates/horizon-client/src/game/runtime/window_handler.rs`, `horizon/crates/horizon-client/src/game/runtime/split/mod.rs`, `horizon/crates/horizon-client/src/game/runtime/split/players.rs` |
 | `game/touch.rs`, `touch_calibration.rs`, `touch_cursor.rs`, `touch_editor.rs`, `touch_guide.rs` (our files, C, I, J, L, N) | `horizon/crates/horizon-client/src/game/interface/touch.rs`, `horizon/crates/horizon-client/src/game/interface/touch_calibration.rs`, `horizon/crates/horizon-client/src/game/interface/touch_cursor.rs`, `horizon/crates/horizon-client/src/game/interface/touch_editor.rs`, `horizon/crates/horizon-client/src/game/interface/touch_guide.rs` |
-| `game/lifecycle.rs`, `auto_performance.rs`, `ios_loading_veil.rs` (our files, E, P, S) | `horizon/crates/horizon-client/src/game/runtime/lifecycle.rs`, `horizon/crates/horizon-client/src/game/runtime/auto_performance.rs`, `horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs` |
+| `game/lifecycle.rs`, `safe_mode.rs`, `ios_loading_veil.rs` (our files, E, P, S) | `horizon/crates/horizon-client/src/game/runtime/lifecycle.rs`, `horizon/crates/horizon-client/src/game/runtime/safe_mode.rs`, `horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs` |
 | `game/world_session.rs` | `horizon/crates/horizon-client/src/game/world/world_session.rs` |
 | `game/remote.rs` (deleted upstream) | `horizon/crates/horizon-client/src/game/network/remote/connection.rs`: the two streaming-radius sites take `capped_render_distance()` (E); the third and fourth went through the one function `streaming_render_distance` in `interface/render_settings.rs`, which now calls `capped_render_distance()` |
 | `game/remote.rs` (same move) | `horizon/crates/horizon-client/src/game/network/remote/menus.rs`: the `Screen` match that runs when a screen closes lists `Screen::TouchEditor` with the screens that need no cleanup (the editor closes itself in `close_touch_editor`) |
@@ -783,6 +783,8 @@ Why: the shader packs of section W are written for the shader API of upstream `6
 | (failed start left a frozen frame) | `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` (`ios_hold_failure`, `Loading::about_to_wait`, `App::about_to_wait`), `horizon/crates/horizon-client/src/game/runtime/ios_loading_veil.rs` (`draw_failure`), `horizon/crates/horizon-client/src/game/interface/startup_menu.rs` (`draw_menu`), `horizon/crates/horizon-client/src/game/runtime/resource_load.rs` (the rest loader's error is logged) and `horizon/crates/horizon-client-input/src/ios_hold.rs` (`note_failure`, `failure`): iOS-only. When the start fails (a loader, a renderer or the world resources) the loop is no longer asked to exit, which on iOS ended nothing and left the last frame frozen; the reason is logged as `Horizon: the game could not start: ...` and drawn on the loading screen with what to do. Other platforms still exit. |
 | (game files prepared before the fluid export) | `horizon/crates/horizon-world/src/fluid_definitions.rs` (`legacy_export`, `load`): iOS-only. A preparation without `fluid_state_definitions` made the start fail with "re-run horizon-prepare" after everything had loaded; on iOS vanilla's fluid definitions are rebuilt instead (a unit test checks they pass the same validation), with a log warning. A preparation that has the export is read as before. |
 | (start that hangs or fails after the loading screen) | `horizon/crates/horizon-client-input/src/ios_hold.rs` (`begin_start`, `note_started`, `take_failure`), `horizon/crates/horizon-client/src/game/interface/startup_menu.rs` (`ios_start_watch`), `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` (`finish_started`) and `horizon/platform/ios-bridge/src/lib.rs` (`horizon_ios_take_failure`): iOS-only. The start watchdog records a failure if the game is not built 180 s after Play; the shell's alert (`StartFailure.m`) shows any recorded failure once. |
+| (main thread spun during loading) | `horizon/crates/horizon-client/src/game/runtime/event_loop.rs` (`loading_flow`, `LOADING_TURN`, a test) and `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` (the last line of `Loading::about_to_wait`): iOS-only. The loading screen asked for `ControlFlow::Poll` every turn; the watchdog's turn counter showed the main thread turning ~100,000 times a second for the whole 26 s load on an A14. On iOS it now asks to wake 16 ms later (`WaitUntil`), about the screen rate, as the title screen already does while the engine waits for Play. Other platforms still poll. Not measured on a phone after the change. |
+| (no step-down on heat) | `horizon/crates/horizon-client-input/src/safe_mode.rs` (`Thermal`, `Governor::tick_with_thermal`; `tick` is the same call with no heat reading), `horizon/crates/horizon-client-input/src/ios_hold.rs` (`set_thermal_state`, `thermal_state`), `horizon/platform/ios-bridge/src/lib.rs` (`horizon_ios_set_thermal_state`) and `horizon/crates/horizon-client/src/game/runtime/safe_mode.rs`: iOS-only input to Safe Mode. `SessionLog.m` passes `ProcessInfo.thermalState` to the engine on each 5 s sample. Serious holds back half of the steps the player's Safe Mode settings allow (far terrain, then render distance; resolution only if they opted in), one per 10 s; critical all of them at once; fair nothing. Quality heat cost returns only after 24 readings (2 min) in a row at nominal, and then at the memory pace. Only acts while Safe Mode is on (off by default). Unit-tested in the crate; not seen on a phone, thresholds are untuned. |
 | `gfx.rs` (device open, `backend_order`, `NO_GPU_DRIVER`) | `horizon/crates/horizon-client-render/src/gfx/device.rs` (Metal only on macOS and iOS; the driver message keeps `target_vendor = "apple"`) |
 | `options_ui.rs` (`layout`) | `horizon/crates/horizon-client-render/src/options_ui/layout.rs`: the `grey_unused` call (D); the rest of the iMC rows stay in `options_ui.rs` |
 | `horizon-client-render/src/logging.rs` (`data_dir` for Apple) | `horizon/crates/horizon-mod-package/src/selection/context.rs` (`target_vendor = "apple"`); `logging.rs` is upstream's again |
@@ -839,7 +841,7 @@ any new crate or dependency since `77af961` may need the same Apple treatment as
 3. Resolve conflicts section by section using this file: A is mechanical (`target_vendor = "apple"`),
    B is by intent (measure the stack with `tools/check_stack_budget.py`), the hooks are C2, D2, E2, I2 to O.
    Sections D, I and J name hooks that O removed: follow O for those.
-4. `cargo test -p horizon-client-input` (touch, settings, Auto Performance, cursor logic) needs no engine
+4. `cargo test -p horizon-client-input` (touch, settings, Safe Mode, cursor logic) needs no engine
    build. The render and client crates build on CI only.
 5. Copy the result into this repo's `horizon/` (replacing it), commit it **as one commit with the new
    upstream commit id in the message**, and change the commit id in `README.md` and the roadmap.
