@@ -215,6 +215,12 @@ struct LookSettingsPage: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
+            SectionLabel("Style")
+            GlassGroup {
+                ToggleRow(symbol: "cube.fill", title: "Block style",
+                          detail: "Flat stone greys, redstone red and bevelled buttons, like the game's blocks. It replaces the colour theme while it is on.",
+                          isOn: $prefs.blockStyle)
+            }
             SectionLabel("Colours")
             presetGrid
             GlassGroup {

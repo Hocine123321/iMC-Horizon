@@ -26,6 +26,33 @@ enum Palette {
     static let warn = dyn(0xFBBF24, 0xB45309)
 }
 
+// MARK: - Block style ("Redstone on stone")
+
+/// The optional second look (Settings > Look > Block style): flat stone greys, one loud redstone red, 2 pt borders and
+/// bevelled buttons, like the blocks of the game. The glass look stays the default; nothing below is read unless it is on.
+extension Palette {
+    static let redstone = dyn(0xFF3B30, 0xD4180E)
+    /// Text and symbols that sit on a redstone fill.
+    static let onRedstone = dyn(0x0A0A0A, 0xFFFFFF)
+    static let stoneGround = dyn(0x0A0A0A, 0xE6E6E6)
+    static let stoneSurface = dyn(0x161616, 0xFFFFFF)
+    static let stoneRaised = dyn(0x242424, 0xD4D4D4)
+    static let stoneLine = dyn(0x343434, 0x1F1F1F)
+    /// The dark underside and the light top edge of a bevel.
+    static let bevelShade = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0, alpha: 0.28) : UIColor(white: 0, alpha: 0.45) })
+    static let bevelLight = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1, alpha: 0.55) : UIColor(white: 1, alpha: 0.22) })
+}
+
+private struct BlockStyleKey: EnvironmentKey { static let defaultValue = false }
+private struct BlockPaddedKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    /// The Block style is on.
+    var blockStyle: Bool { get { self[BlockStyleKey.self] } set { self[BlockStyleKey.self] = newValue } }
+    /// Block buttons pad their label; a round (square, here) icon button turns that off.
+    var blockButtonPadded: Bool { get { self[BlockPaddedKey.self] } set { self[BlockPaddedKey.self] = newValue } }
+}
+
 // The two brand colours as the environment sees them, so a change of accent in Settings repaints everything.
 private struct BrandKey: EnvironmentKey { static let defaultValue: Color = Palette.blue }
 private struct Brand2Key: EnvironmentKey { static let defaultValue: Color = Palette.red }

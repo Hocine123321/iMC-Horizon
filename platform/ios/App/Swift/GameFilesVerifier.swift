@@ -227,7 +227,9 @@ final class FilesVerification: ObservableObject {
     /// Called whenever the files were looked at and found ready. A report kept for exactly these files is shown as it was;
     /// files never verified (the first time they are sensed, or after they were replaced) are verified now.
     func noticeFiles(resources: String) {
-        guard !isRunning, let sig = LauncherState.manifestSignature(resources) else { return }
+        guard let sig = LauncherState.manifestSignature(resources) else { return }
+        refreshFreshness(resources: resources, signature: sig)
+        guard !isRunning else { return }
         if let r = report, r.signature == sig { return }
         if let r = load(), r.signature == sig { phase = .done(r); return }
         start(resources: resources)
@@ -256,8 +258,40 @@ final class FilesVerification: ObservableObject {
         if r.ok { Haptics.success() } else { Haptics.warning() }
     }
 
+    // MARK: how current the files are
+
+    /// Whether the prepared folder was made by the preparer this build expects (`GameFilesFreshness`): two small files, read
+    /// once per manifest signature, off the main thread.
+    @Published private(set) var freshness: FilesFreshness?
+    private var freshnessSignature: String?
+
+    /// What the Play tab warns about: files that are out of date (or may be) and that the person has not dismissed.
+    var staleWarning: FilesFreshness? {
+        guard let f = freshness, f.needsAction, LauncherFile.get("staleNoticeDismissed") != f.dismissalKey else { return nil }
+        return f
+    }
+
+    func dismissStaleWarning() {
+        guard let f = freshness else { return }
+        LauncherFile.set("staleNoticeDismissed", f.dismissalKey)
+        objectWillChange.send()
+    }
+
+    private func refreshFreshness(resources: String, signature: String) {
+        guard freshnessSignature != signature else { return }
+        freshnessSignature = signature
+        Task.detached(priority: .utility) {
+            let result = GameFilesFreshness.read(resources: resources, signature: signature)
+            await MainActor.run {
+                if FilesVerification.shared.freshnessSignature == signature { FilesVerification.shared.freshness = result }
+            }
+        }
+    }
+
     /// The files were replaced or deleted: the old answer is about files that are gone.
     func forget() {
+        freshness = nil
+        freshnessSignature = nil
         guard phase != .idle || FileManager.default.fileExists(atPath: reportPath) else { return }
         try? FileManager.default.removeItem(atPath: reportPath)
         phase = .idle

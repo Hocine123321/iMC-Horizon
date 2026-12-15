@@ -7,14 +7,13 @@ struct PlayTab: View {
     @ObservedObject var state: LauncherState
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
+    @Environment(\.blockStyle) private var blockStyle
     var open: (PlayRoute) -> Void
 
     @ObservedObject private var verify = FilesVerification.shared
     @ObservedObject private var updates = UpdateChecker.shared
     @State private var noticeShift = 0
     @State private var confirmPlay = false
-    // One-time advice after an update: game files prepared by an older Horizon should be prepared and imported again.
-    @State private var reprepareDismissed = LauncherFile.get("reprepareNotice") == "seen"
     // The Update banner shows by itself when a newer release exists (UpdateChecker.swift).
 
     var body: some View {
@@ -41,8 +40,7 @@ struct PlayTab: View {
             Button(HZIsInProcessPlay() ? "Play" : "Close app and play") { state.play() }
             Button("Cancel", role: .cancel) { state.cancelPlay() }
         } message: {
-            Text((verify.failed != nil ? "Some game files look missing or changed, so the game may stop at the title screen. " : "")
-                 + (HZIsInProcessPlay() ? "The game loads now." : "iMC Horizon closes now. Open it again and the game starts."))
+            Text(playMessage)
         }
         .alert("Could not start", isPresented: $state.startFailed) {
             Button("OK", role: .cancel) {}
@@ -51,16 +49,29 @@ struct PlayTab: View {
         }
     }
 
+    /// The Play confirmation: what is wrong with the game files first, then what Play does.
+    private var playMessage: String {
+        var text = ""
+        if let stale = verify.staleWarning {
+            text += stale.kind == .outdated
+                ? "Your game files are out of date, so the game may stop at the title screen. " + stale.summary + " "
+                : "Your game files may be out of date, so the game may stop at the title screen. "
+        }
+        if verify.failed != nil { text += "Some game files look missing or changed, so the game may stop at the title screen. " }
+        text += HZIsInProcessPlay() ? "The game loads now." : "iMC Horizon closes now. Open it again and the game starts."
+        return text
+    }
+
     // MARK: one notice at a time
 
-    private enum Notice { case files, crash, reprepare, update }
+    private enum Notice { case files, crash, stale, update }
 
     /// What wants attention, most urgent first: the game files, then a crash report, then a newer release.
     private var notices: [Notice] {
         var list: [Notice] = []
         if state.isReady, filesCardShown { list.append(.files) }
         if state.hasCrash { list.append(.crash) }
-        if state.isReady, !reprepareDismissed { list.append(.reprepare) }
+        if state.isReady, verify.staleWarning != nil { list.append(.stale) }
         if updates.hasUpdate { list.append(.update) }
         return list
     }
@@ -73,7 +84,7 @@ struct PlayTab: View {
                 switch list[noticeShift % list.count] {
                 case .files: filesCard.transition(.opacity.combined(with: .scale(scale: 0.97)))
                 case .crash: crashCard
-                case .reprepare: reprepareCard
+                case .stale: staleCard
                 case .update: UpdateBanner { open(.updates) }
                 }
                 if list.count > 1 {
@@ -96,7 +107,11 @@ struct PlayTab: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("MINECRAFT \(GameVersion.minecraft)  ·  JAVA")
                     .font(.caption.weight(.semibold)).tracking(1.4).foregroundStyle(.secondary)
-                Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
+                if blockStyle {
+                    Text("iMC Horizon").font(.pixel(34, relativeTo: .largeTitle))
+                } else {
+                    Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
+                }
             }
             Spacer(minLength: 0)
             Button { Haptics.tap(); open(.account) } label: {
@@ -112,7 +127,7 @@ struct PlayTab: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
                 Circle().fill(dotColor).frame(width: 12, height: 12)
-                Text(title).font(.title3.weight(.semibold))
+                Text(title).font(blockStyle ? .pixel(24, relativeTo: .title3) : .title3.weight(.semibold))
             }
             Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
@@ -140,7 +155,8 @@ struct PlayTab: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 32, tint: brand.opacity(0.22))
+        .background { if blockStyle { StoneChecker().clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
+        .glassCard(cornerRadius: 32, tint: blockStyle ? nil : brand.opacity(0.22))
         .animation(Motion.smooth, value: state.isReady)
     }
 
@@ -209,35 +225,33 @@ struct PlayTab: View {
         .animation(Motion.smooth, value: verify.phase)
     }
 
-    /// Shown once, to anyone who already has game files: an older preparation can lack data newer versions use.
-    private var reprepareCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                IconTile(symbol: "arrow.triangle.2.circlepath", tone: .brand, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Prepare your game files again").font(.body.weight(.semibold))
-                    Text("If you prepared them a while ago, make a fresh folder on your computer and import it. Older ones can miss data this version needs and may stop the game from starting.")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    /// Shown when the prepared folder was made by an older preparer than this build expects (or does not say), with what differs.
+    @ViewBuilder private var staleCard: some View {
+        if let stale = verify.staleWarning {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 14) {
+                    IconTile(symbol: "arrow.triangle.2.circlepath", tone: .brand, size: 40)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(stale.kind == .outdated ? "Your game files are out of date" : "Your game files may be out of date")
+                            .font(.body.weight(.semibold))
+                        Text(stale.summary + " Prepare the folder again on your computer and import it, or the game may stop at the title screen.")
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button { Haptics.tap(); open(.prepare) } label: {
+                        Text("How to prepare").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .primaryAction().tint(brand)
+                    Button { Haptics.tap(); withAnimation(Motion.smooth) { verify.dismissStaleWarning() } } label: {
+                        Text("Dismiss").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .secondaryAction()
                 }
             }
-            HStack(spacing: 10) {
-                Button { Haptics.tap(); dismissReprepare(); open(.prepare) } label: {
-                    Text("How to prepare").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .primaryAction().tint(brand)
-                Button { Haptics.tap(); dismissReprepare() } label: {
-                    Text("Dismiss").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .secondaryAction()
-            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), repeated: true)
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), repeated: true)
-    }
-
-    private func dismissReprepare() {
-        LauncherFile.set("reprepareNotice", "seen")
-        withAnimation(Motion.smooth) { reprepareDismissed = true }
     }
 
     private var crashCard: some View {
@@ -315,7 +329,7 @@ struct PlayTab: View {
     }
 
     private func tapPlay() {
-        if Prefs.shared.confirmPlay { confirmPlay = true } else { state.play() }
+        if Prefs.shared.confirmPlay || verify.staleWarning != nil { confirmPlay = true } else { state.play() }
     }
 
     // MARK: words

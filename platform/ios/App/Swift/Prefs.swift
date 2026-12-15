@@ -72,6 +72,9 @@ final class Prefs: ObservableObject {
     /// ... and also on their own while Low Power Mode is on.
     @Published var lightweightAuto: Bool { didSet { LauncherFile.set("lightweightAuto", String(lightweightAuto)) } }
 
+    /// The optional Block style (flat stone, redstone red, bevelled buttons). Off: the Liquid Glass look.
+    @Published var blockStyle: Bool { didSet { LauncherFile.set("blockStyle", String(blockStyle)) } }
+
     // Game
     @Published var opensGameDirectly: Bool { didSet { HZLauncherModel.shared()!.opensGameDirectly = opensGameDirectly } }
     /// Play without closing the app. On by default (since v3.0); turn it off if the game does not start. Read by main.m at
@@ -132,6 +135,7 @@ final class Prefs: ObservableObject {
         iconChoice = ThemePreset.all.contains { $0.id == LauncherFile.get("iconChoice") } ? (LauncherFile.get("iconChoice") ?? ThemePreset.standard.id) : ThemePreset.standard.id
         lightweight = LauncherFile.flag("lightweight", default: false)
         lightweightAuto = LauncherFile.flag("lightweightAuto", default: true)
+        blockStyle = LauncherFile.flag("blockStyle", default: false)
         opensGameDirectly = HZLauncherModel.shared()!.opensGameDirectly
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
         checkUpdates = LauncherFile.flag("checkUpdates", default: true)
@@ -160,6 +164,7 @@ final class Prefs: ObservableObject {
         iconChoice = ThemePreset.standard.id
         lightweight = false
         lightweightAuto = true
+        blockStyle = false
         highRefresh = true
         confirmPlay = true
         keepAwake = true
@@ -187,13 +192,15 @@ final class AccentLook: ObservableObject {
     @Published private(set) var colour1: UInt32
     @Published private(set) var colour2: UInt32
     @Published private(set) var lightweight: Bool
+    @Published private(set) var blockStyle: Bool
     private var watch: AnyCancellable?
     private var powerWatch: AnyCancellable?
     private init() {
         colour1 = Prefs.shared.colour1
         colour2 = Prefs.shared.colour2
         lightweight = Self.resolve()
-        watch = Prefs.shared.objectWillChange
+        blockStyle = Prefs.shared.blockStyle
+        watch =Prefs.shared.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sync() }
         powerWatch = NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
@@ -209,11 +216,13 @@ final class AccentLook: ObservableObject {
         if p.colour2 != colour2 { colour2 = p.colour2 }
         let l = Self.resolve()
         if l != lightweight { lightweight = l }
+        if p.blockStyle != blockStyle { blockStyle = p.blockStyle }
     }
-    var brand: Color { Palette.dynamic(hex: colour1) }
-    var brand2: Color { Palette.dynamic(hex: colour2) }
-    var brandDeep: Color { Palette.deep(hex: colour1) }
-    var brand2Deep: Color { Palette.deep(hex: colour2) }
+    // The Block style has one accent, redstone red, whatever colour pair is picked for the glass look.
+    var brand: Color { blockStyle ? Palette.redstone : Palette.dynamic(hex: colour1) }
+    var brand2: Color { blockStyle ? Palette.redstone : Palette.dynamic(hex: colour2) }
+    var brandDeep: Color { blockStyle ? Palette.redstone : Palette.deep(hex: colour1) }
+    var brand2Deep: Color { blockStyle ? Palette.redstone : Palette.deep(hex: colour2) }
 }
 
 enum Haptics {

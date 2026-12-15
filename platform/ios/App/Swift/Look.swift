@@ -20,9 +20,19 @@ struct Backdrop: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
+    @Environment(\.blockStyle) private var blockStyle
     @ObservedObject private var look = BackdropLook.shared
 
     var body: some View {
+        if blockStyle {
+            // Block style: one flat stone grey, no bitmap to draw.
+            Palette.stoneGround.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+            glassGround
+        }
+    }
+
+    private var glassGround: some View {
         GeometryReader { geo in
             if let image = BackdropCache.image(size: geo.size, scheme: scheme, brand: brand, brand2: brand2,
                                                strength: look.strength, balance: look.balance) {
@@ -156,9 +166,12 @@ private struct SurfaceModifier: ViewModifier {
     @Environment(\.lightweight) private var lightweight
     @Environment(\.colorScheme) private var scheme
     @Environment(\.brand) private var brand
+    @Environment(\.blockStyle) private var blockStyle
 
     @ViewBuilder func body(content: Content) -> some View {
-        if forceTinted || (lightweight && repeated) {
+        if blockStyle {
+            content.background { block }
+        } else if forceTinted || (lightweight && repeated) {
             content.background { tinted }
         } else if #available(iOS 26.0, *) {
             switch kind {
@@ -179,6 +192,23 @@ private struct SurfaceModifier: ViewModifier {
         }
     }
 
+    /// Block style: a solid stone surface, a 3 pt dark underside, a 2 pt border. A card that was tinted (a notice, a
+    /// warning) takes the redstone border instead of a wash, so the red marks what needs a look.
+    @ViewBuilder private var block: some View {
+        let r: CGFloat = {
+            switch kind {
+            case .rect(let r): return min(r, 8)
+            case .capsule: return 5
+            case .circle: return 6
+            }
+        }()
+        let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
+        shape.fill(Palette.stoneSurface)
+            .overlay(alignment: .bottom) { Palette.bevelShade.frame(height: 3) }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(tint == nil ? Palette.stoneLine : brand, lineWidth: 2))
+    }
+
     /// A flat fill: a faint neutral, a wash of the tint (or the accent), and a hairline. Nothing samples what is behind it.
     @ViewBuilder private var tinted: some View {
         let wash = (tint ?? brand).opacity(scheme == .dark ? 0.13 : 0.10)
@@ -197,11 +227,55 @@ private struct SurfaceModifier: ViewModifier {
     }
 }
 
+/// Block style buttons: a flat block with a light top edge and a dark underside that sinks a little when pressed.
+/// Prominent ones are redstone red; the others are raised stone.
+private struct BlockButtonStyle: ButtonStyle {
+    let prominent: Bool
+    @Environment(\.brand) private var brand
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.blockButtonPadded) private var padded
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return configuration.label
+            .foregroundStyle(prominent ? Palette.onRedstone : Color.primary)
+            .padding(.horizontal, padded ? 12 : 0)
+            .padding(.vertical, padded ? 8 : 0)
+            .background(prominent ? brand : Palette.stoneRaised)
+            .overlay(alignment: .top) { Palette.bevelLight.frame(height: 2) }
+            .overlay(alignment: .bottom) { Palette.bevelShade.frame(height: 4) }
+            .clipShape(shape)
+            .offset(y: configuration.isPressed ? 2 : 0)
+            .opacity(enabled ? 1 : 0.45)
+            .contentShape(shape)
+    }
+}
+
+private struct PrimaryActionModifier: ViewModifier {
+    @Environment(\.blockStyle) private var blockStyle
+    @ViewBuilder func body(content: Content) -> some View {
+        if blockStyle { content.buttonStyle(BlockButtonStyle(prominent: true)) }
+        else if #available(iOS 26.0, *) { content.buttonStyle(.glassProminent) }
+        else { content.buttonStyle(.borderedProminent) }
+    }
+}
+
+private struct CircleShapeModifier: ViewModifier {
+    @Environment(\.blockStyle) private var blockStyle
+    @ViewBuilder func body(content: Content) -> some View {
+        if blockStyle { content.environment(\.blockButtonPadded, false) }
+        else if #available(iOS 17.0, *) { content.buttonBorderShape(.circle) }
+        else { content }
+    }
+}
+
 /// Secondary buttons: the system glass button, or the plain bordered one in lightweight mode.
 private struct SecondaryActionModifier: ViewModifier {
     @Environment(\.lightweight) private var lightweight
+    @Environment(\.blockStyle) private var blockStyle
     @ViewBuilder func body(content: Content) -> some View {
-        if lightweight { content.buttonStyle(.bordered) }
+        if blockStyle { content.buttonStyle(BlockButtonStyle(prominent: false)) }
+        else if lightweight { content.buttonStyle(.bordered) }
         else if #available(iOS 26.0, *) { content.buttonStyle(.glass) }
         else { content.buttonStyle(.bordered) }
     }
@@ -228,20 +302,43 @@ extension View {
         modifier(SurfaceModifier(kind: .rect(cornerRadius), tint: tint, interactive: false, repeated: true, forceTinted: true))
     }
 
-    @ViewBuilder func primaryAction() -> some View {
-        if #available(iOS 26.0, *) { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.borderedProminent) }
-    }
+    func primaryAction() -> some View { modifier(PrimaryActionModifier()) }
 
     func secondaryAction() -> some View { modifier(SecondaryActionModifier()) }
 
     /// A round button. `buttonBorderShape(.circle)` needs iOS 17; the deployment target is 16.
-    @ViewBuilder func circleShape() -> some View {
-        if #available(iOS 17.0, *) { self.buttonBorderShape(.circle) } else { self }
-    }
+    func circleShape() -> some View { modifier(CircleShapeModifier()) }
 
     /// The scroll content of a screen: the backdrop behind it, side margins and room under the tab bar.
     func screenBackground() -> some View {
         self.background(Backdrop())
+    }
+}
+
+extension Font {
+    /// Pixelify Sans Bold (App/Fonts, registered by UIAppFonts), the Block style's face for titles. It scales with Dynamic
+    /// Type like `relativeTo`'s style. If the file were missing, SwiftUI falls back to the system font.
+    static func pixel(_ size: CGFloat, relativeTo style: Font.TextStyle) -> Font {
+        .custom("PixelifySans-Bold", size: size, relativeTo: style)
+    }
+}
+
+/// The checkered stone of the Block style hero card: 24 pt squares alternating between two greys. Drawn once, as one
+/// Canvas, and only while the Block style is on.
+struct StoneChecker: View {
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Palette.stoneSurface))
+            let cell: CGFloat = 24
+            let cols = Int(size.width / cell) + 1, rows = Int(size.height / cell) + 1
+            for r in 0..<rows {
+                for c in 0..<cols where (r + c) % 2 == 0 {
+                    ctx.fill(Path(CGRect(x: CGFloat(c) * cell, y: CGFloat(r) * cell, width: cell, height: cell)),
+                             with: .color(Palette.stoneRaised))
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -265,10 +362,11 @@ struct GlassStack<Content: View>: View {
 
 struct SectionLabel: View {
     let text: String
+    @Environment(\.blockStyle) private var blockStyle
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.footnote.weight(.semibold)).tracking(1.1)
+            .font(blockStyle ? .pixel(14, relativeTo: .footnote) : .footnote.weight(.semibold)).tracking(1.1)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,6 +405,7 @@ struct IconTile: View {
     @Environment(\.brand2) private var brand2
     @Environment(\.brandDeep) private var brandDeep
     @Environment(\.brand2Deep) private var brand2Deep
+    @Environment(\.blockStyle) private var blockStyle
 
     private var colours: [Color] {
         switch tone {
@@ -319,14 +418,27 @@ struct IconTile: View {
         }
     }
 
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(LinearGradient(colors: colours, startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
-            .accessibilityHidden(true)
+    @ViewBuilder var body: some View {
+        if blockStyle {
+            // A flat square: the tone's colour for the symbol, a soft fill of it, a 2 pt border of it.
+            let tone = colours[0]
+            let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.5, weight: .semibold))
+                .foregroundStyle(tone)
+                .frame(width: size, height: size)
+                .background(tone.opacity(0.16), in: shape)
+                .overlay(shape.strokeBorder(tone, lineWidth: 2))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(LinearGradient(colors: colours, startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+                .accessibilityHidden(true)
+        }
     }
 }
 

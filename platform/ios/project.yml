@@ -58,6 +58,9 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UILaunchScreen: {}
         # The Files app shows Documents/Horizon, where the player puts the prepared game files.
+        # Pixelify Sans Bold (SIL OFL 1.1, licence beside it in App/Fonts) for the Block style's titles.
+        UIAppFonts:
+          - PixelifySans-Bold.ttf
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # Joining or hosting a LAN world sends and listens on the local network (Minecraft's LAN

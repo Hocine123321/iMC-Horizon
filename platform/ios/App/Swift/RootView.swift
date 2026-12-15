@@ -48,6 +48,7 @@ struct RootView: View {
         .environment(\.brandDeep, look.brandDeep)
         .environment(\.brand2Deep, look.brand2Deep)
         .environment(\.lightweight, look.lightweight)
+        .environment(\.blockStyle, look.blockStyle)
         .onAppear { state.refresh(); UpdateChecker.shared.check() }
         .onChange(of: tab) { _ in state.refresh() }
         .onChange(of: path) { _ in state.refresh() }
