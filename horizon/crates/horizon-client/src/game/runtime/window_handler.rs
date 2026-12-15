@@ -515,7 +515,7 @@ impl Game<'_> {
             return;
         }
         self.touch_frame(event_loop);
-        self.auto_performance_frame();
+        self.safe_mode_frame();
         self.input_frame();
         horizon_client::spans::time("pads", || self.poll_pads(event_loop));
         self.settle_after_run(event_loop);

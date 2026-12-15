@@ -134,7 +134,7 @@ enum CrashFiles {
             let mem = line(text, prefix: "last seen:") ?? ""
             return CrashInfo(url: url, date: date, kind: .systemEnd, headline: "The system ended the app",
                              detail: "No crash was recorded, so iOS most likely stopped the app for using too much memory. Last step reached: \(breadcrumb)." + (mem.isEmpty ? "" : " Memory last seen: \(mem).") ,
-                             advice: "Turn on Auto Performance (Controls > Performance), lower the render distance in the game, and close other apps before playing.",
+                             advice: "Turn on Safe Mode (Controls > Performance), lower the render distance in the game, and close other apps before playing.",
                              text: text)
         }
         if text.contains("=== FATAL SIGNAL") {
@@ -297,7 +297,7 @@ enum DiagnosticsSuite {
             let gb = Double(total) / 1_073_741_824
             if gb >= 5.5 { return Outcome(status: .pass, detail: String(format: "%.1f GB. Plenty for the game.", gb)) }
             if gb >= 3.4 { return Outcome(status: .info, detail: String(format: "%.1f GB. Enough with a modest render distance; the game is tuned for this.", gb)) }
-            return Outcome(status: .warn, detail: String(format: "%.1f GB. Tight.", gb), advice: "Keep the render distance low and turn on Auto Performance.")
+            return Outcome(status: .warn, detail: String(format: "%.1f GB. Tight.", gb), advice: "Keep the render distance low and turn on Safe Mode.")
         }
         add("headroom", "Phone", "Memory left for the game", "gauge.with.dots.needle.33percent") {
             let avail = HZDiagAvailableMemory(), foot = HZDiagFootprint()
@@ -305,7 +305,7 @@ enum DiagnosticsSuite {
             let a = mb(UInt64(avail))
             let detail = "\(a) MB left before iOS ends the app, with \(mb(UInt64(foot))) MB in use now."
             if a < 400 { return Outcome(status: .fail, detail: detail, advice: "Close other apps, then reopen iMC Horizon. With this little room the game will be ended.") }
-            if a < 900 { return Outcome(status: .warn, detail: detail, advice: "Close other apps for more room. Auto Performance can lower the render distance when memory runs short.") }
+            if a < 900 { return Outcome(status: .warn, detail: detail, advice: "Close other apps for more room. Safe Mode can lower the render distance when memory runs short.") }
             return Outcome(status: .pass, detail: detail)
         }
         add("thermal", "Phone", "Temperature", "thermometer.medium") {
@@ -504,14 +504,14 @@ enum DiagnosticsSuite {
             if let v = value("maxFps") { parts.append("frame limit \(v)") }
             if let v = value("guiScale") { parts.append("GUI scale \(v)") }
             let rd = Int(value("renderDistance") ?? "") ?? 0
-            if rd > 12 { return Outcome(status: .warn, detail: parts.joined(separator: ", ") + ".", advice: "A render distance above 12 is heavy on a phone. Lower it or turn on Auto Performance.") }
+            if rd > 12 { return Outcome(status: .warn, detail: parts.joined(separator: ", ") + ".", advice: "A render distance above 12 is heavy on a phone. Lower it or turn on Safe Mode.") }
             return Outcome(status: .info, detail: parts.isEmpty ? "options.txt is present." : parts.joined(separator: ", ") + ".")
         }
         add("startup", "Settings", "Start-up", "power") {
             let unclean = Int((DiagFiles.text(DiagFiles.path("unclean-ends")) ?? "0").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
             var parts: [String] = []
             if DiagFiles.exists(DiagFiles.path("open-launcher")) { parts.append("open-launcher flag set") }
-            if unclean >= 3 { return Outcome(status: .warn, detail: "The app was ended without a signal \(unclean) times in a row.", advice: "That pattern means iOS keeps ending it for memory. Lower the render distance and turn on Auto Performance.") }
+            if unclean >= 3 { return Outcome(status: .warn, detail: "The app was ended without a signal \(unclean) times in a row.", advice: "That pattern means iOS keeps ending it for memory. Lower the render distance and turn on Safe Mode.") }
             if unclean > 0 { parts.append("\(unclean) unclean end\(unclean == 1 ? "" : "s") recorded") }
             return Outcome(status: .pass, detail: parts.isEmpty ? "Normal." : parts.joined(separator: ", ") + ".")
         }

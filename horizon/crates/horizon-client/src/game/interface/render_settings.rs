@@ -231,9 +231,9 @@ impl Game<'_> {
     pub(super) fn far_terrain_choice(&self) -> (u32, bool) {
         let g = &self.settings.horizon;
         let reduced = g.far_detail == horizon_client::graphics::FarDetail::Reduced;
-        let wanted = horizon_client_input::auto_performance::capped(
+        let wanted = horizon_client_input::safe_mode::capped(
             g.lod_distance,
-            self.auto_performance.caps.lod_distance,
+            self.safe_mode.caps.lod_distance,
         );
         let distance = match self.server_far_terrain() {
             Some(offer) => wanted.min(offer.distance),
@@ -269,7 +269,7 @@ impl Game<'_> {
 
     /// The client streams to its chosen distance within the server's one-chunk margin.
     pub(super) fn streaming_render_distance(&self, server_distance: Option<i32>) -> i32 {
-        // iMC: Auto Performance holds the radius to its cap; the saved setting stays the player's.
+        // iMC: Safe Mode holds the radius to its cap; the saved setting stays the player's.
         let distance = self.capped_render_distance();
         server_distance.map_or(distance, |server| {
             distance.min(server.saturating_add(1)).max(2)

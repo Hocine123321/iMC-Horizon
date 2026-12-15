@@ -63,7 +63,7 @@ pub enum Page {
     Advanced,
     /// HDR output's own settings.
     Hdr,
-    /// The iOS app's own graphics-side settings (`imc_settings`): Auto Performance, the phone
+    /// The iOS app's own graphics-side settings (`imc_settings`): Safe Mode, the phone
     /// preset and the settings greying. Last of the listed pages, so the ones before it keep
     /// their places.
     Imc,
@@ -106,7 +106,7 @@ impl Page {
             Page::Shaders => "Shader packs, Horizon's and shaders/ folder ones, and their options.",
             Page::Advanced => "How frames reach the screen, and the performance overlay.",
             Page::Hdr => "Brighter-than-white output on an HDR display.",
-            Page::Imc => "The iPhone app's own settings: Auto Performance, the phone preset and greying what an iPhone doesn't use.",
+            Page::Imc => "The iPhone app's own settings: Safe Mode, the phone preset and greying what an iPhone doesn't use.",
             Page::Touch => "The on-screen controls, where touches land, and the cursor.",
             Page::Benchmark => benchmark::ABOUT,
         }
@@ -292,7 +292,7 @@ fn imc_description_key(item: horizon_client_input::imc_settings::Item) -> &'stat
         I::ShiftX => "horizon.imc.shiftX.tooltip",
         I::ShiftY => "horizon.imc.shiftY.tooltip",
         I::SafeMargin => "horizon.imc.safeMargin.tooltip",
-        I::AutoPerformance => "horizon.imc.autoPerformance.tooltip",
+        I::SafeMode => "horizon.imc.autoPerformance.tooltip",
         I::AutoSensitivity => "horizon.imc.autoSensitivity.tooltip",
         I::AutoMinDistance => "horizon.imc.autoMinDistance.tooltip",
         I::AutoFarTerrain => "horizon.imc.autoFarTerrain.tooltip",
@@ -797,9 +797,9 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                 use horizon_client_input::imc_settings::Item as I;
                 vec![
                     (
-                        "Auto Performance",
+                        "Safe Mode",
                         vec![
-                            m(I::AutoPerformance, Saves),
+                            m(I::SafeMode, Saves),
                             m(I::AutoSensitivity, None),
                             m(I::AutoRenderDistance, Saves),
                             m(I::AutoMinDistance, None),
@@ -1580,11 +1580,11 @@ impl Item {
         {
             return Some(reason);
         }
-        // The old page greyed what does nothing: an Auto Performance choice while it is off, and
+        // The old page greyed what does nothing: an Safe Mode choice while it is off, and
         // the touch editor outside a world.
         match self {
             Item::Imc(i) if !s.imc.is_active(i) => {
-                return Some("Turn Auto Performance on to use it.");
+                return Some("Turn Safe Mode on to use it.");
             }
             _ => {}
         }

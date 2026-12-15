@@ -174,7 +174,7 @@ enum RunReading {
             var lines = ["No crash was recorded: the system or the person ended the app."]
             if let crumb { lines.append("Last step reached: \(crumb).") }
             return RunVerdict(kind: .ended, headline: "The app was ended", lines: lines + facts,
-                              advice: "If this repeats during play, memory is the usual cause: turn on Auto Performance and lower the render distance.")
+                              advice: "If this repeats during play, memory is the usual cause: turn on Safe Mode and lower the render distance.")
         }
 
         if !run.played {

@@ -9,7 +9,7 @@
 //! The settings drive the touch controls through [`ImcSettings::apply`], which writes into the
 //! public `layout`, `feel` and `double_tap_jump` of [`crate::touch::Touch`].
 
-use crate::auto_performance::{Config as AutoConfig, Sensitivity};
+use crate::safe_mode::{Config as AutoConfig, Sensitivity};
 use crate::touch::{Touch, menu_slop_for};
 
 /// The file, next to `options.txt`.
@@ -45,17 +45,17 @@ pub enum Item {
     ShiftY,
     /// The edges a notch or rounded corner hides: where the buttons stop.
     SafeMargin,
-    /// Gives memory back when the phone runs short (`auto_performance`).
-    AutoPerformance,
-    /// How early Auto Performance acts.
+    /// Gives memory back when the phone runs short (`safe_mode`).
+    SafeMode,
+    /// How early Safe Mode acts.
     AutoSensitivity,
-    /// The render distance Auto Performance never goes below.
+    /// The render distance Safe Mode never goes below.
     AutoMinDistance,
-    /// Auto Performance may cut far terrain.
+    /// Safe Mode may cut far terrain.
     AutoFarTerrain,
-    /// Auto Performance may lower the render distance.
+    /// Safe Mode may lower the render distance.
     AutoRenderDistance,
-    /// Auto Performance may lower the resolution.
+    /// Safe Mode may lower the resolution.
     AutoResolution,
     /// Inventories open with the cursor, without switching the whole game to it.
     CursorInventory,
@@ -89,7 +89,7 @@ impl Item {
         Item::ShiftX,
         Item::ShiftY,
         Item::SafeMargin,
-        Item::AutoPerformance,
+        Item::SafeMode,
         Item::AutoSensitivity,
         Item::AutoMinDistance,
         Item::AutoFarTerrain,
@@ -121,7 +121,7 @@ impl Item {
             Item::ShiftX => "shiftX",
             Item::ShiftY => "shiftY",
             Item::SafeMargin => "safeMargin",
-            Item::AutoPerformance => "autoPerformance",
+            Item::SafeMode => "autoPerformance",
             Item::AutoSensitivity => "autoSensitivity",
             Item::AutoMinDistance => "autoMinDistance",
             Item::AutoFarTerrain => "autoFarTerrain",
@@ -154,7 +154,7 @@ impl Item {
             Item::ShiftX => "Touch shift X",
             Item::ShiftY => "Touch shift Y",
             Item::SafeMargin => "Screen margin",
-            Item::AutoPerformance => "Auto Performance",
+            Item::SafeMode => "Safe Mode",
             Item::AutoSensitivity => "Reacts",
             Item::AutoMinDistance => "Lowest distance",
             Item::AutoFarTerrain => "Cut far terrain",
@@ -189,7 +189,7 @@ impl Item {
             Item::AutoFarTerrain => Some("Cuts far terrain first: it only shows on the horizon."),
             Item::AutoResolution => Some("Softens every pixel. Last resort."),
             Item::AutoSensitivity => Some("Early reacts sooner and holds back more often."),
-            Item::AutoPerformance => {
+            Item::SafeMode => {
                 Some("Checks memory every 5 s. Your own settings are never changed.")
             }
             _ => None,
@@ -234,23 +234,23 @@ impl Item {
             Item::SafeMargin => {
                 "Keeps the buttons away from the notch, the corners and the home bar."
             }
-            Item::AutoPerformance => {
+            Item::SafeMode => {
                 "Watches the memory iOS still lets the game use, every 5 seconds. When it runs short the game gives some back by capping far terrain, then render distance. Your own settings are never changed: the caps lift again when memory recovers."
             }
             Item::AutoSensitivity => {
-                "How early Auto Performance acts. Early: while there is still room, for a phone running other apps. Relaxed: only close to the limit."
+                "How early Safe Mode acts. Early: while there is still room, for a phone running other apps. Relaxed: only close to the limit."
             }
             Item::AutoMinDistance => {
-                "Auto Performance never lowers the render distance below this many chunks."
+                "Safe Mode never lowers the render distance below this many chunks."
             }
             Item::AutoFarTerrain => {
-                "Auto Performance may shorten or turn off far terrain first. It is only seen on the horizon, so it costs the least picture."
+                "Safe Mode may shorten or turn off far terrain first. It is only seen on the horizon, so it costs the least picture."
             }
             Item::AutoRenderDistance => {
-                "Auto Performance may lower the render distance, two chunks at a time, down to the lowest distance. The biggest saving."
+                "Safe Mode may lower the render distance, two chunks at a time, down to the lowest distance. The biggest saving."
             }
             Item::AutoResolution => {
-                "Auto Performance may lower the world resolution as a last resort. Off by default: it softens every pixel."
+                "Safe Mode may lower the world resolution as a last resort. Off by default: it softens every pixel."
             }
             Item::CursorInventory => {
                 "Shows the cursor whenever an inventory is open (your bag, chests, crafting, creative), without switching the whole game to cursor mode. It goes away when you close it. The Cursor button on the screen still switches everything."
@@ -312,7 +312,7 @@ const MENU_SLOPS: [f32; 5] = [0.5, 1.0, 1.75, 2.5, 3.5];
 const MENU_NAMES: [&str; 5] = ["Precise", "Normal", "Careful", "Very careful", "Firm"];
 const HOLD_NAMES: [&str; 4] = ["Very short", "Short", "Normal", "Long"];
 const MARGIN_NAMES: [&str; 4] = ["None", "Small", "Normal", "Large"];
-/// The lowest render distances Auto Performance can be held to, in chunks.
+/// The lowest render distances Safe Mode can be held to, in chunks.
 const MIN_DISTANCES: [u32; 6] = [2, 4, 6, 8, 10, 12];
 const MIN_DISTANCE_NAMES: [&str; 6] = [
     "2 chunks",
@@ -346,7 +346,7 @@ pub struct ImcSettings {
     /// Index into [`SHIFTS`]: where the on-screen buttons answer.
     pub button_shift_x: u8,
     pub button_shift_y: u8,
-    /// Auto Performance (`auto_performance`).
+    /// Safe Mode (`safe_mode`).
     pub auto: AutoConfig,
     /// Inventories open with the cursor (`touch_cursor`), without the whole game switching.
     pub cursor_inventory: bool,
@@ -554,7 +554,7 @@ impl ImcSettings {
             Item::ButtonShiftY => shift_name(self.button_shift_y),
             Item::ShiftX => shift_name(self.shift_x),
             Item::ShiftY => shift_name(self.shift_y),
-            Item::AutoPerformance => on_off(self.auto.enabled),
+            Item::SafeMode => on_off(self.auto.enabled),
             Item::AutoSensitivity => self.auto.sensitivity.name(),
             Item::AutoMinDistance => name(&MIN_DISTANCE_NAMES, self.auto_min_distance_index()),
             Item::AutoFarTerrain => on_off(self.auto.use_far_terrain),
@@ -618,7 +618,7 @@ impl ImcSettings {
             Item::ButtonShiftY => turn(&mut self.button_shift_y, SHIFTS.len()),
             Item::ShiftX => turn(&mut self.shift_x, SHIFTS.len()),
             Item::ShiftY => turn(&mut self.shift_y, SHIFTS.len()),
-            Item::AutoPerformance => self.auto.enabled = !self.auto.enabled,
+            Item::SafeMode => self.auto.enabled = !self.auto.enabled,
             Item::AutoFarTerrain => self.auto.use_far_terrain = !self.auto.use_far_terrain,
             Item::AutoRenderDistance => {
                 self.auto.use_render_distance = !self.auto.use_render_distance;
@@ -644,7 +644,7 @@ impl ImcSettings {
         }
     }
 
-    /// Whether `item` does anything right now: the settings of Auto Performance do nothing while
+    /// Whether `item` does anything right now: the settings of Safe Mode do nothing while
     /// it is off, and the lowest distance does nothing while the render distance is left alone.
     pub fn is_active(&self, item: Item) -> bool {
         match item {
@@ -997,12 +997,12 @@ mod tests {
     }
 
     #[test]
-    fn auto_performance_is_off_by_default_and_round_trips() {
+    fn safe_mode_is_off_by_default_and_round_trips() {
         let d = ImcSettings::default();
         assert!(!d.auto.enabled);
         assert!(!d.auto.use_resolution, "resolution is opt-in");
         let mut s = d.clone();
-        s.cycle(Item::AutoPerformance, false);
+        s.cycle(Item::SafeMode, false);
         s.cycle(Item::AutoSensitivity, false);
         s.cycle(Item::AutoMinDistance, false);
         s.cycle(Item::AutoFarTerrain, false);
@@ -1016,14 +1016,14 @@ mod tests {
     }
 
     #[test]
-    fn an_old_file_without_auto_performance_still_reads() {
+    fn an_old_file_without_safe_mode_still_reads() {
         let s = ImcSettings::parse("lookSpeed:3\ndoubleTapJump:true\n");
         assert_eq!(s.look_speed, 3);
         assert_eq!(s.auto, AutoConfig::default());
     }
 
     #[test]
-    fn auto_performance_lines_out_of_range_keep_their_defaults() {
+    fn safe_mode_lines_out_of_range_keep_their_defaults() {
         let s = ImcSettings::parse(
             "autoSensitivity:9\nautoMinDistance:77\nautoPerformance:yes\nautoResolution:true\n",
         );
@@ -1037,7 +1037,7 @@ mod tests {
     }
 
     #[test]
-    fn the_auto_performance_settings_are_inert_while_it_is_off() {
+    fn the_safe_mode_settings_are_inert_while_it_is_off() {
         let mut s = ImcSettings::default();
         for item in [
             Item::AutoSensitivity,
@@ -1048,7 +1048,7 @@ mod tests {
         ] {
             assert!(!s.is_active(item), "{item:?}");
         }
-        s.cycle(Item::AutoPerformance, false);
+        s.cycle(Item::SafeMode, false);
         assert!(s.is_active(Item::AutoSensitivity));
         assert!(s.is_active(Item::AutoMinDistance));
         s.cycle(Item::AutoRenderDistance, false);
@@ -1097,7 +1097,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cost_lines_of_auto_performance_fit_one_line() {
+    fn the_cost_lines_of_safe_mode_fit_one_line() {
         for item in Item::ALL {
             if let Some(c) = item.cost() {
                 assert!(c.len() <= 70, "{item:?}: {c}");

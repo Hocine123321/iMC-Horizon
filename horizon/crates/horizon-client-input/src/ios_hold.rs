@@ -132,6 +132,20 @@ pub fn loop_turns() -> u64 {
     LOOP_TICKS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static THERMAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// The shell tells the engine how hot the phone is (`ProcessInfo.thermalState`: 0 nominal, 1 fair, 2 serious,
+/// 3 critical) every few seconds. Safe Mode reads it to step quality down before iOS slows the phone.
+pub fn set_thermal_state(state: i32) {
+    THERMAL.store(state, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The last number [`set_thermal_state`] was given, or `None` while the shell has told nothing (or something unknown).
+pub fn thermal_state() -> Option<i32> {
+    let v = THERMAL.load(std::sync::atomic::Ordering::Relaxed);
+    (0..=3).contains(&v).then_some(v)
+}
+
 /// The current state, for the shell's display.
 pub fn state() -> State {
     *lock()

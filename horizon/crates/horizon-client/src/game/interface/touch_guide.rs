@@ -29,7 +29,7 @@ const LINES: [&str; 10] = [
     "    Cursor settings, Extra buttons.",
     "3. The Cursor button in menus switches",
     "    between tapping and a pointer.",
-    "4. iMC page > Auto Performance lowers",
+    "4. iMC page > Safe Mode lowers",
     "    detail when memory runs low.",
     "The launcher's Controls tab edits the same.",
 ];

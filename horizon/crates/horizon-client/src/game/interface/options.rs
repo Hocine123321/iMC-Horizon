@@ -443,7 +443,7 @@ impl Game<'_> {
                     self.sync_pregen_option();
                     self.sync_agent_control();
                     self.ui.options.agent_status = self.agent_status_lines();
-                    self.ui.options.perf_status = self.auto_performance_status();
+                    self.ui.options.perf_status = self.safe_mode_status();
                 }
                 Event::SliderDrag => {
                     self.apply_settings();
@@ -660,7 +660,7 @@ impl Game<'_> {
             self.reload_packs();
         }
         self.apply_fullscreen();
-        // Auto Performance's cap, worked out before `renderer` is borrowed.
+        // Safe Mode's cap, worked out before `renderer` is borrowed.
         let resolution_scale = self.capped_resolution_scale();
         // A failed HDR start that named no driver becomes the window's driver's, and another
         // driver's is dropped, so HDR output is tried again.

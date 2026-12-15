@@ -1563,7 +1563,7 @@ pub enum Page {
     GraphicsAdvanced,
     GraphicsHdr,
     /// The graphics screen at its iMC page: the iOS app's own graphics-side settings (`imc_settings`):
-    /// Auto Performance, the phone preset and the settings greying.
+    /// Safe Mode, the phone preset and the settings greying.
     GraphicsImc,
     /// Controls > Touch Controls: the iOS app's touch settings (`imc_settings`), the same settings
     /// screen as the graphics one opened on its Touch page alone (`GraphicsScreen::touch_view`).
@@ -1944,7 +1944,7 @@ pub struct OptionsUi {
     pub studio: crate::studio_ui::StudioUi,
     /// The AI Agent page's status lines (set by the game while it shows).
     pub agent_status: Vec<String>,
-    /// iMC Settings' Auto Performance line: what it holds back right now (set by the game).
+    /// iMC Settings' Safe Mode line: what it holds back right now (set by the game).
     pub perf_status: Option<String>,
     /// A repro recording is running: the AI Agent page's button says stop.
     pub agent_recording: bool,
@@ -8547,7 +8547,7 @@ mod tests {
             )),
             "Controls has a Touch Controls button"
         );
-        // Opened from Controls, the screen is the touch page alone: a touch setting is there, an Auto Performance
+        // Opened from Controls, the screen is the touch page alone: a touch setting is there, an Safe Mode
         // one is not, and it is not a video screen.
         ui.show(Page::ControlsTouch);
         assert!(!ui.video_open());
@@ -8565,13 +8565,13 @@ mod tests {
                 .collect()
         };
         assert!(rows_of(&ui).contains(&G::Imc(Item::LookSpeed)));
-        assert!(!rows_of(&ui).contains(&G::Imc(Item::AutoPerformance)));
+        assert!(!rows_of(&ui).contains(&G::Imc(Item::SafeMode)));
         // Opened from Video Settings, the same screen has its tabs and no touch page.
         ui.show(Page::GraphicsImc);
         assert!(ui.video_open());
         assert!(!pages(&ui).contains(&GP::Touch));
         assert!(pages(&ui).contains(&GP::Imc));
-        assert!(rows_of(&ui).contains(&G::Imc(Item::AutoPerformance)));
+        assert!(rows_of(&ui).contains(&G::Imc(Item::SafeMode)));
         assert!(!rows_of(&ui).contains(&G::Imc(Item::LookSpeed)));
         // Back to the Controls side, the flag follows.
         ui.show(Page::ControlsTouch);

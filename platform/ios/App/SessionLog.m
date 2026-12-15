@@ -39,6 +39,8 @@ static NSString *BatteryStateName(NSInteger s) {
 
 // The engine's frame counters (horizon/platform/ios-bridge): five uint64, read and cleared.
 extern void horizon_ios_take_frame_window(uint64_t *out);
+// Tells the engine how hot the phone is, so Safe Mode can step quality down (ios-bridge).
+extern void horizon_ios_set_thermal_state(int32_t state);
 
 static const char *kColumns = "seconds,footprint_mb,available_mb,thermal,low_power,battery_pct,battery_state,foreground,main_ticks_per_s,main_stalls,main_worst_ms,frames_per_s,frame_avg_ms,frame_worst_ms,frames_over_17ms,frames_over_34ms";
 
@@ -174,6 +176,8 @@ static void Sample(void) {
         avgMs = (double)fw[1] / (double)fw[0] / 1e6;
         worstMs = (double)fw[2] / 1e6;
     }
+    // The engine reads the same number every five seconds: thermalState is a plain property read.
+    horizon_ios_set_thermal_state((int32_t)pi.thermalState);
     NSString *line = HorizonSessionLogLineWithFrames(seconds, FootprintMB(), AvailableMB(), pi.thermalState,
                                            pi.lowPowerModeEnabled, dev.batteryLevel,
                                            dev.batteryState, gForeground != 0, rate, stalls, worst,

@@ -381,6 +381,10 @@ impl Loading {
                 w.request_redraw();
             }
         }
+        // iMC (iOS): not `Poll`, which spun the main thread at ~100k turns a second for the whole load (see `loading_flow`).
+        #[cfg(target_os = "ios")]
+        event_loop.set_control_flow(super::event_loop::loading_flow(Instant::now()));
+        #[cfg(not(target_os = "ios"))]
         event_loop.set_control_flow(ControlFlow::Poll);
     }
     pub(super) fn draw(&mut self) {

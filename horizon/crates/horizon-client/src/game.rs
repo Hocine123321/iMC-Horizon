@@ -1488,8 +1488,8 @@ struct Game<'a> {
     cursor_mode: touch_cursor::CursorState,
     /// When the app last saved because it went inactive (`game/lifecycle.rs`).
     last_suspend_save: Option<Instant>,
-    /// Auto Performance: the memory watcher and the caps it sets (`game/auto_performance.rs`).
-    auto_performance: auto_performance::AutoPerformance,
+    /// Safe Mode: the memory watcher and the caps it sets (`game/safe_mode.rs`).
+    safe_mode: safe_mode::SafeMode,
     applied_modifiers: Vec<(String, String)>,
     experience: Experience,
     orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
@@ -11424,11 +11424,11 @@ impl Game<'_> {
                     }
                     if let Some(server) = &self.integrated {
                         server.set_paused(self.pause);
-                        // Auto Performance's cap reaches the server too: in single player its
+                        // Safe Mode's cap reaches the server too: in single player its
                         // own copy of every loaded column is a large part of the memory. The
                         // window's saved settings are not changed.
                         let render = self.capped_render_distance();
-                        let simulation = if self.auto_performance.caps.render_distance.is_some() {
+                        let simulation = if self.safe_mode.caps.render_distance.is_some() {
                             self.settings.simulation_distance.min(render)
                         } else {
                             self.settings.simulation_distance
@@ -11965,7 +11965,7 @@ impl<'a> Game<'a> {
             touch: Default::default(),
             cursor_mode: Default::default(),
             last_suspend_save: None,
-            auto_performance: Default::default(),
+            safe_mode: Default::default(),
             applied_modifiers: Vec::new(),
             experience: Experience::default(),
             orbs: Default::default(),

@@ -110,6 +110,13 @@ pub unsafe extern "C" fn horizon_ios_take_frame_window(out: *mut u64) {
     unsafe { out.copy_from_nonoverlapping([w.frames, w.sum_ns, w.max_ns, w.over_60, w.over_30].as_ptr(), 5) };
 }
 
+/// The shell reports the phone's thermal state (`ProcessInfo.thermalState`: 0 nominal to 3 critical), so Safe Mode
+/// can step quality down on heat. Safe to call at any time and from any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn horizon_ios_set_thermal_state(state: i32) {
+    horizon_client::ios_hold::set_thermal_state(state);
+}
+
 /// The shell allows Quit Game to go back to the launcher instead of ending the process. Call it with
 /// [`horizon_ios_arm_hold`], before [`horizon_ios_main`]; never called, Quit Game ends the process as always.
 #[unsafe(no_mangle)]

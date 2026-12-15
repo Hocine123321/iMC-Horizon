@@ -1,4 +1,4 @@
-//! Auto Performance: gives memory back when the phone is running short, and takes the
+//! Safe Mode: gives memory back when the phone is running short, and takes the
 //! quality back when it is not.
 //!
 //! Pure logic with no game state, so it runs under `cargo test`. Every few seconds the game reads
@@ -21,6 +21,13 @@
 //! Changing the render distance meshes every section again, so the governor is slow to give
 //! quality back: memory has to stay comfortable for several readings in a row before it lifts a
 //! cap by one step, and it never moves twice in one reading.
+//!
+//! **Heat is the second input** (iMC, iOS): the phone's thermal state ([`Thermal`], from
+//! `ProcessInfo.thermalState`). Fair is left alone, because iOS calls it ordinary. Serious
+//! holds back half of the steps this configuration allows, one every [`SETTLE_SECS`], and
+//! critical all of them at once, using only the levers the player allowed above (resolution
+//! stays opt-in). Once heat has cost quality, it is given back only after two minutes at
+//! nominal, because the phone cools slowly and a quicker return would heat it again.
 
 /// How often the game should call [`Governor::tick`], in seconds.
 pub const CHECK_EVERY_SECS: f64 = 5.0;
@@ -94,7 +101,7 @@ impl Sensitivity {
     }
 }
 
-/// What the player has chosen for Auto Performance.
+/// What the player has chosen for Safe Mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     /// The feature's switch.
@@ -137,6 +144,44 @@ pub struct Wanted {
 /// The resolution scales the governor steps through, from the top.
 const SCALE_STEPS: [u32; 4] = [100, 85, 70, 55];
 
+/// iOS's thermal state (`ProcessInfo.thermalState`), in its own order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Thermal {
+    Nominal,
+    /// Ordinary warmth: nothing is done about it.
+    Fair,
+    /// iOS is about to slow the phone down: half of the allowed steps are taken.
+    Serious,
+    /// iOS is slowing the phone down hard: every allowed step is taken.
+    Critical,
+}
+
+impl Thermal {
+    /// From the number the shell passes (`NSProcessInfoThermalState`: 0 nominal to 3 critical).
+    pub fn from_ios(state: i32) -> Option<Thermal> {
+        match state {
+            0 => Some(Thermal::Nominal),
+            1 => Some(Thermal::Fair),
+            2 => Some(Thermal::Serious),
+            3 => Some(Thermal::Critical),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Thermal::Nominal => "nominal",
+            Thermal::Fair => "fair",
+            Thermal::Serious => "serious",
+            Thermal::Critical => "critical",
+        }
+    }
+
+    fn is_hot(self) -> bool {
+        self >= Thermal::Serious
+    }
+}
+
 /// The state between readings.
 #[derive(Clone, Debug, Default)]
 pub struct Governor {
@@ -146,10 +191,17 @@ pub struct Governor {
     comfortable_streak: u32,
     /// When the last step down happened, in the caller's seconds.
     last_step_at: Option<f64>,
+    /// Heat has cost some of the quality now held back.
+    heat_held: bool,
+    /// Readings in a row at nominal temperature.
+    cool_streak: u32,
 }
 
 /// How many comfortable readings in a row it takes to give one step back (6 x 5 s = 30 s).
 const RECOVER_AFTER: u32 = 6;
+
+/// How many nominal readings in a row it takes before quality that heat cost comes back (24 x 5 s = 2 min).
+const COOL_RECOVER_AFTER: u32 = 24;
 
 impl Governor {
     pub fn new() -> Self {
@@ -166,9 +218,7 @@ impl Governor {
         *self = Governor::default();
     }
 
-    /// One reading. `available_mb` is what iOS will still give the app (`None` where the system
-    /// does not say: nothing is capped), `now` the caller's clock in seconds. Returns the caps to
-    /// apply until the next reading.
+    /// One memory reading, no heat reading: [`tick_with_thermal`](Self::tick_with_thermal) with none.
     pub fn tick(
         &mut self,
         config: &Config,
@@ -176,34 +226,86 @@ impl Governor {
         available_mb: Option<u64>,
         now: f64,
     ) -> Caps {
-        let Some(available) = available_mb.filter(|_| config.enabled) else {
+        self.tick_with_thermal(config, wanted, available_mb, None, now)
+    }
+
+    /// One reading. `available_mb` is what iOS will still give the app and `thermal` how hot the
+    /// phone says it is (`None` where the system does not say; with neither, nothing is capped),
+    /// `now` the caller's clock in seconds. Returns the caps to apply until the next reading.
+    pub fn tick_with_thermal(
+        &mut self,
+        config: &Config,
+        wanted: Wanted,
+        available_mb: Option<u64>,
+        thermal: Option<Thermal>,
+        now: f64,
+    ) -> Caps {
+        if !config.enabled || (available_mb.is_none() && thermal.is_none()) {
             self.reset();
             return Caps::default();
-        };
+        }
         let steps = self.steps(config, wanted);
         let max_level = steps.len() as u32;
         let s = config.sensitivity;
         let settled = self.last_step_at.is_none_or(|at| now - at >= SETTLE_SECS);
-        if available < s.critical_mb() {
-            // About to be ended: every lever at once, without waiting for the settle time.
-            self.level = max_level;
-            self.last_step_at = Some(now);
-            self.comfortable_streak = 0;
-        } else if available < s.low_mb() {
-            self.comfortable_streak = 0;
-            if settled && self.level < max_level {
-                self.level += 1;
+        // No memory figure counts as comfortable: only the heat is then in charge.
+        let mut comfortable = true;
+        if let Some(available) = available_mb {
+            if available < s.critical_mb() {
+                // About to be ended: every lever at once, without waiting for the settle time.
+                self.level = max_level;
                 self.last_step_at = Some(now);
+                self.comfortable_streak = 0;
+                comfortable = false;
+            } else if available < s.low_mb() {
+                self.comfortable_streak = 0;
+                comfortable = false;
+                if settled && self.level < max_level {
+                    self.level += 1;
+                    self.last_step_at = Some(now);
+                }
+            } else if available < s.comfortable_mb() {
+                // Between the lines: hold what is set, and count nothing toward recovery.
+                self.comfortable_streak = 0;
+                comfortable = false;
             }
-        } else if available >= s.comfortable_mb() {
+        }
+        match thermal {
+            Some(Thermal::Critical) => {
+                self.level = max_level;
+                self.last_step_at = Some(now);
+                self.heat_held = max_level > 0;
+            }
+            Some(Thermal::Serious) => {
+                let floor = max_level.div_ceil(2);
+                let settled_now = self.last_step_at.is_none_or(|at| now - at >= SETTLE_SECS);
+                if settled_now && self.level < floor {
+                    self.level += 1;
+                    self.last_step_at = Some(now);
+                    self.heat_held = true;
+                }
+            }
+            _ => {}
+        }
+        let hot = thermal.is_some_and(Thermal::is_hot);
+        if hot {
+            self.comfortable_streak = 0;
+        }
+        if hot || thermal == Some(Thermal::Fair) {
+            self.cool_streak = 0;
+        } else {
+            self.cool_streak += 1;
+        }
+        if comfortable && !hot {
             self.comfortable_streak += 1;
-            if self.comfortable_streak >= RECOVER_AFTER && self.level > 0 {
+            let cool_enough = !self.heat_held || self.cool_streak >= COOL_RECOVER_AFTER;
+            if cool_enough && self.comfortable_streak >= RECOVER_AFTER && self.level > 0 {
                 self.level -= 1;
                 self.comfortable_streak = 0;
             }
-        } else {
-            // Between the lines: hold what is set, and count nothing toward recovery.
-            self.comfortable_streak = 0;
+        }
+        if self.level == 0 {
+            self.heat_held = false;
         }
         self.caps_at(self.level.min(max_level), &steps)
     }
@@ -506,5 +608,139 @@ mod tests {
             ..on()
         };
         assert!(!g.tick(&c, wanted, Some(1), 0.0).any());
+    }
+
+    /// Readings of heat 5 s apart with plenty of memory; returns the caps after the last one.
+    fn heat(g: &mut Governor, c: &Config, from: usize, readings: &[Thermal]) -> Caps {
+        let mut caps = Caps::default();
+        for (i, t) in readings.iter().enumerate() {
+            let now = (from + i) as f64 * CHECK_EVERY_SECS;
+            caps = g.tick_with_thermal(c, WANTED, Some(2000), Some(*t), now);
+        }
+        caps
+    }
+
+    #[test]
+    fn ios_thermal_numbers_map_in_order_and_unknown_ones_say_nothing() {
+        assert_eq!(Thermal::from_ios(0), Some(Thermal::Nominal));
+        assert_eq!(Thermal::from_ios(3), Some(Thermal::Critical));
+        assert_eq!(Thermal::from_ios(-1), None);
+        assert_eq!(Thermal::from_ios(4), None);
+        assert!(Thermal::Serious.is_hot() && !Thermal::Fair.is_hot());
+    }
+
+    #[test]
+    fn fair_is_left_alone() {
+        let mut g = Governor::new();
+        assert!(!heat(&mut g, &on(), 0, &[Thermal::Fair; 30]).any());
+    }
+
+    #[test]
+    fn serious_takes_half_of_the_steps_one_at_a_time_and_stops_there() {
+        // WANTED allows 3 far-terrain cuts (8, 4, 0) and 3 render-distance cuts (10, 8, 6): 6 steps, half is 3.
+        let mut g = Governor::new();
+        let c = on();
+        assert_eq!(
+            heat(&mut g, &c, 0, &[Thermal::Serious]).lod_distance,
+            Some(8)
+        );
+        // The next reading is inside the settle time: nothing moves.
+        assert_eq!(
+            heat(&mut g, &c, 1, &[Thermal::Serious]).lod_distance,
+            Some(8)
+        );
+        assert_eq!(g.level(), 1);
+        let caps = heat(&mut g, &c, 2, &[Thermal::Serious; 30]);
+        assert_eq!(g.level(), 3);
+        assert_eq!(caps.lod_distance, Some(0));
+        assert_eq!(
+            caps.render_distance, None,
+            "half the steps leaves the render distance alone"
+        );
+    }
+
+    #[test]
+    fn critical_takes_every_step_at_once() {
+        let mut g = Governor::new();
+        let caps = heat(&mut g, &on(), 0, &[Thermal::Critical]);
+        assert_eq!(g.level(), 6);
+        assert_eq!(
+            (caps.lod_distance, caps.render_distance),
+            (Some(0), Some(6))
+        );
+        assert_eq!(caps.resolution_scale, None, "resolution is still opt-in");
+    }
+
+    #[test]
+    fn heat_works_without_a_memory_figure() {
+        let mut g = Governor::new();
+        let caps = g.tick_with_thermal(&on(), WANTED, None, Some(Thermal::Critical), 0.0);
+        assert!(caps.any());
+        assert!(
+            !Governor::new()
+                .tick_with_thermal(
+                    &Config::default(),
+                    WANTED,
+                    None,
+                    Some(Thermal::Critical),
+                    0.0
+                )
+                .any()
+        );
+    }
+
+    #[test]
+    fn quality_that_heat_cost_returns_only_after_two_minutes_at_nominal() {
+        let mut g = Governor::new();
+        let c = on();
+        heat(&mut g, &c, 0, &[Thermal::Serious; 10]);
+        assert_eq!(g.level(), 3);
+        // Fair, however long, brings nothing back.
+        heat(&mut g, &c, 10, &[Thermal::Fair; 60]);
+        assert_eq!(g.level(), 3);
+        // 23 nominal readings are not enough; the 24th gives one step back.
+        heat(&mut g, &c, 70, &[Thermal::Nominal; 23]);
+        assert_eq!(g.level(), 3);
+        heat(&mut g, &c, 93, &[Thermal::Nominal]);
+        assert_eq!(g.level(), 2);
+        // After that memory's own pace applies: 6 comfortable readings per step.
+        heat(&mut g, &c, 94, &[Thermal::Nominal; 12]);
+        assert_eq!(g.level(), 0);
+    }
+
+    #[test]
+    fn a_return_of_heat_during_recovery_stops_it() {
+        let mut g = Governor::new();
+        let c = on();
+        heat(&mut g, &c, 0, &[Thermal::Serious; 10]);
+        heat(&mut g, &c, 10, &[Thermal::Nominal; 20]);
+        heat(&mut g, &c, 30, &[Thermal::Serious]);
+        heat(&mut g, &c, 31, &[Thermal::Nominal; 23]);
+        assert_eq!(g.level(), 3, "the cool count started over");
+    }
+
+    #[test]
+    fn memory_pressure_without_heat_recovers_at_the_old_pace() {
+        let mut g = Governor::new();
+        let c = on();
+        assert_eq!(
+            g.tick_with_thermal(&c, WANTED, Some(450), Some(Thermal::Nominal), 0.0)
+                .lod_distance,
+            Some(8)
+        );
+        let mut caps = Caps::default();
+        for i in 1..=6 {
+            caps = g.tick_with_thermal(
+                &c,
+                WANTED,
+                Some(2000),
+                Some(Thermal::Nominal),
+                f64::from(i) * 5.0,
+            );
+        }
+        assert!(
+            !caps.any(),
+            "six comfortable readings lift one step, no heat waits"
+        );
     }
 }

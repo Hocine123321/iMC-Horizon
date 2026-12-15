@@ -16,7 +16,7 @@
 //!
 //! What it leaves alone, on purpose: smooth lighting (cheap, a large visual gain), the texture
 //! budget and leaf culling (no phone data yet: milestone M6 measures them), the shader pack
-//! (the port keeps shader packs off), and the iMC Settings page, whose Auto Performance block
+//! (the port keeps shader packs off), and the iMC Settings page, whose Safe Mode block
 //! keeps its own caps.
 
 use crate::graphics::{self, FrameGeneration, Preset, Upscaling};

@@ -125,7 +125,7 @@ struct ControlsTab: View {
                         }
                         FoldSection(folds, "performance", "Performance") {
                             GlassGroup {
-                                ToggleRow(symbol: "bolt.heart.fill", title: "Auto Performance", detail: "Frees memory when iOS runs low: far terrain first, then render distance.",
+                                ToggleRow(symbol: "bolt.heart.fill", title: "Safe Mode", detail: "Frees memory when iOS runs low: far terrain first, then render distance.",
                                           isOn: store.binding("autoPerformance"))
                                 if store.bool("autoPerformance") {
                                     Sep()
