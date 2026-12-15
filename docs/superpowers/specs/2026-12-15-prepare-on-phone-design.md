@@ -70,3 +70,6 @@ A player with an iPhone and a Minecraft account that owns Java Edition should be
 
 ## Open questions
 None.
+
+## #1750 findings (2026-12-15)
+Not read. The fetch tool was rate-limited twice and this session has no GitHub API access to `arismoko/horizon`. Until the owner or a later session reads it, `pack-facts` and `assemble` are designed from scratch with the names in the plan. If upstream has a format, renaming is mechanical (the pack is read in one place, `tables::read_index`). Checking #1750 before the first release is a gate, recorded in the plan ledger.

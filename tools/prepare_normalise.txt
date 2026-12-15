@@ -1,0 +1,2 @@
+# Fields that legitimately differ between two prepares of the same inputs: "<relative path> <dotted json key>" and a reason.
+# Filled in by the first real run (plan Task 1 step 6, on a computer or CI with the player's Minecraft).
