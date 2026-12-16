@@ -153,7 +153,7 @@ If the flag is set but the files fail the check, the launcher opens instead of t
 Checked against the tree on 2026-12-06. The paragraphs under this list that describe upgrading winit, or refusing to start the launcher inside winit's run, are the 2026-11-09 options. The second of those was built later, behind Developer options (`IN_PROCESS_PLAY_DESIGN.md`, `HORIZON_CHANGES.md` section P).
 
 - Launcher controls for the engine's graphics API and render-distance preset. The Controls tab edits the iMC touch and performance settings (`horizon-imc.txt`). The graphics side of iMC Settings stays in the game, under **Options > Video Settings > iMC** (`IMC_SETTINGS.md`).
-- Preparing the game files on the phone, with no PC (M8). The download is written but **greyed out** (Play tile, Settings row; one switch, `Features.gameDownload` in `Swift/Features.swift`) because nothing on the phone can prepare the downloaded files yet. Game files come from a folder prepared on a computer (`PC_PREPARATION_GUIDE.md`).
+- Preparing the game files on the phone, with no PC (M8). The download is written but **greyed out** (Play tile, Settings row; one switch, `Features.gameDownload` in `Swift/Features.swift`) because nothing on the phone can prepare the downloaded files yet (the flow for it is written and dark: `TablesPack.swift`, `TablesPackPin.swift`, see `IOS_DOWNLOAD_PLAN.md`). Game files come from a folder prepared on a computer (`PC_PREPARATION_GUIDE.md`).
 - Worlds and Screenshots pages (M12). Logs exist (`LogsView.swift`).
 - With Play without closing the app off, closing the app is how you get back to the launcher. The switch is on by default.
 

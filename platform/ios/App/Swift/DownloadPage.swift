@@ -7,7 +7,7 @@ import UIKit
 final class DownloadCenter: ObservableObject {
     static let shared = DownloadCenter()
 
-    enum Phase { case idle, gate, looking, checking, downloading, done, failed, cancelled }
+    enum Phase { case idle, gate, looking, checking, downloading, fetchingPack, assembling, verifying, done, failed, cancelled }
 
     @Published var phase: Phase = .idle
     @Published var detail = ""
@@ -20,17 +20,20 @@ final class DownloadCenter: ObservableObject {
     @Published var filesTotal = 0
     @Published var speed: String? = nil
     @Published var timeLeft: String? = nil
+    /// 0...1 while the preparation runs its own steps (pack, assemble); nil while bytes are coming in.
+    @Published var stepFraction: Double? = nil
 
     let version = GameVersion.minecraft
     private var downloader: HZDownloader?
     private var rate = HZDownloadRate()
+    private var prepareTask: Task<Void, Never>?
     private var model: HZLauncherModel { HZLauncherModel.shared()! }
 
-    var busy: Bool { [.gate, .looking, .checking, .downloading].contains(phase) }
+    var busy: Bool { [.gate, .looking, .checking, .downloading, .fetchingPack, .assembling, .verifying].contains(phase) }
     var gameFolder: String { (model.root as NSString).appendingPathComponent("minecraft") }
     /// A file named developer-download in the Horizon folder skips the account check (for testing only).
     var overrideOn: Bool { FileManager.default.fileExists(atPath: (model.root as NSString).appendingPathComponent("developer-download")) }
-    var fraction: Double { bytesTotal > 0 ? min(1, Double(bytesDone) / Double(bytesTotal)) : 0 }
+    var fraction: Double { if let f = stepFraction { return f }; return bytesTotal > 0 ? min(1, Double(bytesDone) / Double(bytesTotal)) : 0 }
 
     func start() {
         guard !busy else { return }
@@ -76,6 +79,7 @@ final class DownloadCenter: ObservableObject {
     func stop() {
         detail = "Stopping..."
         downloader?.cancel()
+        prepareTask?.cancel()
     }
 
     private func apply(_ p: HZDownloadProgress) {
@@ -84,7 +88,9 @@ final class DownloadCenter: ObservableObject {
         case 1: phase = .looking; detail = p.message
         case 2: phase = .checking; detail = p.message
         case 3: phase = .downloading; detail = "Keep the app open. Stopping is safe: finished files are kept."; fileLine = p.message
-        case 4: phase = .done; detail = p.message; finish(); Haptics.success()
+        case 4:
+            detail = p.message
+            if TablesPackPin.published && PhoneAssembler.available { prepare() } else { phase = .done; finish(); Haptics.success() }
         case 5: phase = .failed; error = p.error ?? "Unknown error."; finish(); Haptics.warning()
         case 6: phase = .cancelled; detail = p.message; finish()
         default: break
@@ -101,9 +107,47 @@ final class DownloadCenter: ObservableObject {
         }
     }
 
+    /// After the game files are here: the tables pack, then the Rust stages, then the check. The folder only looks prepared
+    /// when the last step wrote its manifest (horizon-prepare writes it last), so a stop or a kill leaves it unprepared.
+    private func prepare() {
+        stepFraction = 0
+        prepareTask = Task { @MainActor in
+            let pack = URL(fileURLWithPath: gameFolder).appendingPathComponent(TablesPackPin.fileName)
+            defer { try? FileManager.default.removeItem(at: pack) }
+            do {
+                guard TablesPackPin.version == version else {
+                    throw TablesPackError.versionMismatch(pack: TablesPackPin.version, app: version)
+                }
+                phase = .fetchingPack
+                detail = "Downloading the tables for the game files."
+                _ = try await TablesPack.fetch(to: pack) { f in Task { @MainActor in self.stepFraction = f } }
+                try Task.checkCancellation()
+                phase = .assembling
+                stepFraction = 0
+                detail = "Preparing the game files. Keep the app open."
+                let free = LauncherState.freeSpace(at: LauncherFile.root)
+                try await PhoneAssembler.run(gameFolder: gameFolder, serverJar: (gameFolder as NSString).appendingPathComponent("versions/\(version)/\(version)-server.jar"), pack: pack, resources: model.resources as String, freeBytes: free) { f, line in
+                    Task { @MainActor in self.stepFraction = f; if !line.isEmpty { self.fileLine = line } }
+                }
+                phase = .verifying
+                detail = "Checking the prepared files."
+                FilesVerification.shared.start(resources: model.resources as String)
+                phase = .done
+                detail = "The game files are ready."
+                finish(); Haptics.success()
+            } catch is CancellationError {
+                phase = .cancelled; detail = "Stopped. Nothing was left half prepared."; finish()
+            } catch {
+                phase = .failed
+                self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                finish(); Haptics.warning()
+            }
+        }
+    }
+
     private func finish() {
         UIApplication.shared.isIdleTimerDisabled = false
-        fileLine = ""; speed = nil; timeLeft = nil
+        fileLine = ""; speed = nil; timeLeft = nil; stepFraction = nil
     }
 }
 
@@ -117,7 +161,7 @@ struct DownloadPage: View {
     var body: some View {
         Page("Download") {
             hero
-            if d.phase == .downloading || d.phase == .looking || d.phase == .checking || d.bytesTotal > 0 { progressCard }
+            if d.busy && d.phase != .gate || d.bytesTotal > 0 { progressCard }
             if let why = d.refusal { notice(why) }
             actions
             infoCard
@@ -132,6 +176,9 @@ struct DownloadPage: View {
         case .looking: return "Preparing the download..."
         case .checking: return "Checking what is already here..."
         case .downloading: return "Downloading Minecraft \(d.version)"
+        case .fetchingPack: return "Downloading the tables..."
+        case .assembling: return "Preparing the game files..."
+        case .verifying: return "Checking the game files..."
         case .done: return "Download finished"
         case .failed: return "The download stopped"
         case .cancelled: return "Stopped"
@@ -166,6 +213,7 @@ struct DownloadPage: View {
         case .failed: return "exclamationmark"
         case .cancelled: return "pause.fill"
         case .idle: return "arrow.down"
+        case .assembling, .verifying: return "gearshape.2"
         default: return "arrow.down.circle"
         }
     }
@@ -178,12 +226,12 @@ struct DownloadPage: View {
                 if let speed = d.speed { Text(speed).font(.subheadline.weight(.semibold)).monospacedDigit() }
             }
             MixBar(fraction: d.fraction, height: 12)
-            HStack {
+            if d.stepFraction == nil { HStack {
                 Text("\(ByteText.string(Int64(clamping: d.bytesDone))) of \(ByteText.string(Int64(clamping: d.bytesTotal)))")
                 Spacer()
                 if let left = d.timeLeft { Text(left) }
             }
-            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            .font(.footnote).foregroundStyle(.secondary).monospacedDigit() }
             if d.filesTotal > 0 {
                 Text("\(d.filesDone) of \(d.filesTotal) files").font(.footnote).foregroundStyle(.secondary)
             }
@@ -211,7 +259,7 @@ struct DownloadPage: View {
                 Text(startTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 52)
             }
             .primaryAction().tint(brand).controlSize(.large).disabled(d.busy)
-            if d.phase == .downloading || d.phase == .looking || d.phase == .checking {
+            if d.busy && d.phase != .gate {
                 Button(role: .cancel) { d.stop() } label: {
                     Text("Stop").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
                 }
@@ -227,6 +275,7 @@ struct DownloadPage: View {
         case .cancelled: return "Continue"
         case .gate: return "Checking..."
         case .looking, .checking, .downloading: return "Downloading..."
+        case .fetchingPack, .assembling, .verifying: return "Preparing..."
         case .idle: return "Download"
         }
     }

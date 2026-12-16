@@ -135,3 +135,7 @@ rules, not the Objective-C text. **No Objective-C was compiled here;** CI is the
 - **A check of the whole folder at the end** against the plan (the per-file checks cover each file; a
   final "everything the plan lists is present" sweep is not written).
 - **Deleting the downloaded copy** after preparation to save space (decision for M8b step 3).
+
+## After the download: preparing on the phone (written 2026-12-16, dark)
+
+`DownloadCenter` (`DownloadPage.swift`) now carries on after the game files are in: the tables pack is fetched (`TablesPack.swift`, SHA-256 checked against `TablesPackPin.swift`; a differing file is deleted), `PhoneAssembler.run` assembles the game folder with horizon-prepare's `assemble` (no Java), then `FilesVerification` checks it. The ownership check still comes first, before any download. It only runs when `TablesPackPin.published` (the hash is not all zeros) and `PhoneAssembler.available` (the bridge call, plan Task 6) are both true; today neither is, so the flow ends after the download as before, and `Features.gameDownload` stays `false`. Design: `docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md`. Check: `python3 platform/ios/tests/tables_pack_check.py`. The server jar the assemble step needs is already downloaded (`versions/26.3/26.3-server.jar`, above).
