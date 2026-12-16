@@ -5,6 +5,8 @@ summary: Every realistic route for getting prepared Horizon resources onto an iP
 
 # Preparing the game files on the phone without JIT
 
+> **Status (2026-12-16).** The owner chose Route B (the tables pack) with Route D (Zero JVM) as a parallel spike. Design: `docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md`; plan: `docs/superpowers/plans/2026-12-15-prepare-on-phone.md`. Built on branch `prepare-on-phone`: `pack-facts` and `assemble` in `horizon-prepare` (so the "not in our checkout" lines below are out of date), `tools/compare_prepared.py` and the manually dispatched `.github/workflows/tables-equivalence.yml`, which downloads 26.3 from Mojang on the runner and checks that an assembled folder equals a prepared one. Not yet run: that workflow, and everything on the phone. Nothing is published, and `Features.gameDownload` stays `false`.
+
 Written 2026-11-11. Labels: **VERIFIED** (read in a file or run), **SOURCE** (stated in a public document I read, not run by me), **GUESS** (reasoning, not checked), **UNPROVEN** (nobody has shown it).
 
 ## 1. The problem, with the evidence
