@@ -1,20 +1,25 @@
 //! The tables pack (`horizon-prepare pack-facts`): only what the Java exporters and the data
 //! generator compute, packed so a phone with no JVM can assemble a game folder from it.
 //!
-//! The pack holds nothing of Mojang's: client assets (`assets/`, `pack.png`) are never packed,
-//! a `data/` file is packed only when no jar member has the same path and bytes (the assembler
-//! copies those from the player's own jar), and any other file that equals a jar member is an
-//! error, so a copy of a jar file cannot slip in under another name.
+//! The pack holds nothing of Mojang's: client assets (`assets/`, `pack.png`) are never packed, a
+//! file that `assemble`'s own Rust stages regenerate from the player's jars (the `derived` folder:
+//! the data and sounds copied from the jars and asset store, the worldgen bundle) is left out, and
+//! any other file that equals a jar member is an error, so a copy of a jar file cannot slip in
+//! under another name. The desktop manifest travels as a template (`TEMPLATE`).
 
 use crate::pyjson::{self, Value};
 use crate::{open_zip, sha256_hex, zip_bytes, OUTPUT_VERSION, SCHEMA, STAMP};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 
 /// The pack's first entry: what it holds and which build it is for.
 pub const INDEX: &str = "tables-index.json";
+
+/// The desktop's `horizon-resources.json`, kept in the pack so the assembled folder's manifest
+/// has the same keys in the same order, with the Java stages' exporter hashes.
+pub const TEMPLATE: &str = "horizon-resources.template.json";
 
 /// A computed file shorter than this is never compared with the jars: a few bytes (`{}`, `[]`)
 /// carry nobody's work, and many files in a game folder are that short.
@@ -57,9 +62,9 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Every jar member's SHA-256, by path, and the set of all of them.
-fn jar_hashes(jars: &[&Path]) -> Result<(HashMap<String, String>, HashSet<String>), String> {
-    let (mut by_path, mut all) = (HashMap::new(), HashSet::new());
+/// The set of every jar member's SHA-256.
+fn jar_hashes(jars: &[&Path]) -> Result<HashSet<String>, String> {
+    let mut all = HashSet::new();
     for jar in jars {
         let mut archive = open_zip(jar)?;
         for name in crate::zip_names(&archive)? {
@@ -67,22 +72,23 @@ fn jar_hashes(jars: &[&Path]) -> Result<(HashMap<String, String>, HashSet<String
                 continue;
             }
             let hash = sha256_hex(&zip_bytes(&mut archive, &name)?);
-            all.insert(hash.clone());
-            by_path.insert(name, hash);
+            all.insert(hash);
         }
     }
-    Ok((by_path, all))
+    Ok(all)
 }
 
 /// Packs the computed files of a prepared folder into `out` (a zip with `tables-index.json`
-/// first). `jars` are the pinned client and server jars the folder was prepared from.
+/// first). `derived` is the folder `assemble`'s Rust stages make from the same jars; `jars` are
+/// the pinned client and server jars the folder was prepared from.
 pub fn pack_facts(
     resources: &Path,
+    derived: &Path,
     jars: &[&Path],
     minecraft: &str,
     out: &Path,
 ) -> Result<TablesIndex, String> {
-    let (by_path, all) = jar_hashes(jars)?;
+    let all = jar_hashes(jars)?;
     let mut names = Vec::new();
     walk(resources, resources, &mut names)?;
     names.sort();
@@ -101,7 +107,8 @@ pub fn pack_facts(
         }
         let bytes = fs::read(resources.join(&name)).map_err(|e| format!("{name}: {e}"))?;
         let hash = sha256_hex(&bytes);
-        if name.starts_with("data/") && by_path.get(&name) == Some(&hash) {
+        let regenerated = fs::read(derived.join(&name)).is_ok_and(|b| sha256_hex(&b) == hash);
+        if regenerated {
             continue;
         }
         if bytes.len() >= COMPARE_FROM && all.contains(&hash) {
@@ -112,6 +119,10 @@ pub fn pack_facts(
         files.push((name, hash));
         data.push(bytes);
     }
+    let manifest = fs::read(resources.join("horizon-resources.json"))
+        .map_err(|e| format!("horizon-resources.json: {e}"))?;
+    files.push((TEMPLATE.to_string(), sha256_hex(&manifest)));
+    data.push(manifest);
     let index = TablesIndex {
         minecraft: minecraft.to_string(),
         schema: SCHEMA,
@@ -228,8 +239,24 @@ mod tests {
 
     const LANG: &[u8] = b"{\"menu.singleplayer\":\"Singleplayer\",\"menu.multiplayer\":\"Multiplayer\",\"menu.quit\":\"Quit Game\"}";
 
-    /// A resources folder as a desktop prepare leaves it, and the jar it copied from.
+    /// A resources folder as a desktop prepare leaves it, the folder `assemble`'s Rust stages make
+    /// from the same jars (`derived`), and the jar. Only `facts.json` and the damage type are computed.
     fn prepared(dir: &Path) -> std::path::PathBuf {
+        let derived = dir.join("derived");
+        for (name, data) in [
+            ("assets/minecraft/lang/en_us.json", LANG),
+            ("pack.png", b"png"),
+            ("data/minecraft/tags/a.json", LANG),
+            ("worldgen/structure/minecraft/house.nbt", LANG),
+            (
+                "sounds/ding.ogg",
+                b"ogg-bytes-from-the-asset-store-0123456789",
+            ),
+        ] {
+            let p = derived.join(name);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, data).unwrap();
+        }
         let jar = dir.join("client.jar");
         write_zip(
             &jar,
@@ -248,7 +275,7 @@ mod tests {
                 b"{\"computed\":true}",
             ),
             ("facts.json", b"hello"),
-            ("horizon-resources.json", b"{}"),
+            ("horizon-resources.json", b"{\"schema\": 7}"),
             ("horizon-prepare.json", b"{}"),
         ] {
             let p = res.join(name);
@@ -262,11 +289,22 @@ mod tests {
     fn pack_holds_only_computed_files() {
         let dir = scratch("only");
         let jar = prepared(&dir);
-        let index = pack_facts(&dir.join("res"), &[&jar], "26.3", &dir.join("pack.zip")).unwrap();
+        let index = pack_facts(
+            &dir.join("res"),
+            &dir.join("derived"),
+            &[&jar],
+            "26.3",
+            &dir.join("pack.zip"),
+        )
+        .unwrap();
         let names: Vec<&str> = index.files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
             names,
-            ["data/minecraft/damage_type/fall.json", "facts.json"]
+            [
+                "data/minecraft/damage_type/fall.json",
+                "facts.json",
+                TEMPLATE
+            ]
         );
     }
 
@@ -275,7 +313,14 @@ mod tests {
         let dir = scratch("copy");
         let jar = prepared(&dir);
         fs::write(dir.join("res/sneaky.json"), LANG).unwrap();
-        let err = pack_facts(&dir.join("res"), &[&jar], "26.3", &dir.join("pack.zip")).unwrap_err();
+        let err = pack_facts(
+            &dir.join("res"),
+            &dir.join("derived"),
+            &[&jar],
+            "26.3",
+            &dir.join("pack.zip"),
+        )
+        .unwrap_err();
         assert!(err.contains("sneaky.json"), "{err}");
     }
 
@@ -298,7 +343,14 @@ mod tests {
         let dir = scratch("index");
         let jar = prepared(&dir);
         let pack = dir.join("pack.zip");
-        let made = pack_facts(&dir.join("res"), &[&jar], "26.3", &pack).unwrap();
+        let made = pack_facts(
+            &dir.join("res"),
+            &dir.join("derived"),
+            &[&jar],
+            "26.3",
+            &pack,
+        )
+        .unwrap();
         let read = read_index(&pack).unwrap();
         assert_eq!(
             (read.minecraft.as_str(), read.schema, read.output_version),
@@ -313,11 +365,38 @@ mod tests {
     }
 
     #[test]
+    fn pack_carries_the_manifest_as_a_template() {
+        let dir = scratch("template");
+        let jar = prepared(&dir);
+        let pack = dir.join("pack.zip");
+        pack_facts(
+            &dir.join("res"),
+            &dir.join("derived"),
+            &[&jar],
+            "26.3",
+            &pack,
+        )
+        .unwrap();
+        let mut archive = open_zip(&pack).unwrap();
+        assert_eq!(
+            zip_bytes(&mut archive, TEMPLATE).unwrap(),
+            b"{\"schema\": 7}"
+        );
+    }
+
+    #[test]
     fn read_index_rejects_a_changed_entry() {
         let dir = scratch("changed");
         let jar = prepared(&dir);
         let pack = dir.join("pack.zip");
-        pack_facts(&dir.join("res"), &[&jar], "26.3", &pack).unwrap();
+        pack_facts(
+            &dir.join("res"),
+            &dir.join("derived"),
+            &[&jar],
+            "26.3",
+            &pack,
+        )
+        .unwrap();
         let mut archive = open_zip(&pack).unwrap();
         let index = zip_bytes(&mut archive, INDEX).unwrap();
         let tampered = dir.join("tampered.zip");

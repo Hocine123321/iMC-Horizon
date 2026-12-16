@@ -21,7 +21,8 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
        horizon-prepare --check [--root PATH] [--output PATH]
        horizon-prepare --launch-api [--root PATH]
        horizon-prepare compile-exporters [--root PATH]
-       horizon-prepare pack-facts --output PATH --pack PATH --client-jar PATH [--server-jar PATH]
+       horizon-prepare pack-facts --output PATH --pack PATH --client-jar PATH --server-jar PATH [--prepare]
+       horizon-prepare assemble --tables PATH [--output PATH] [--root PATH] [--prepare] [--server-jar PATH] [--client-jar PATH] ...
        horizon-prepare sounds [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare panorama [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare fonts [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
@@ -80,6 +81,25 @@ game is silent. Nothing is downloaded; it needs the version played once from the
 
 /// The folder with research-lock.json: beside the executable in a release folder, else the
 /// current folder or one above it (a checkout, with the binary in target/).
+/// `assemble`: prepares the game folder from the player's jars and `--tables`, with no Java.
+fn assemble(
+    prepare: horizon_prepare::Options,
+    tables: Option<PathBuf>,
+    log: &dyn Fn(&str),
+    progress: &dyn Fn(f32),
+) -> Result<PathBuf, String> {
+    let tables = tables.ok_or("assemble needs --tables")?;
+    horizon_prepare::assemble::assemble(
+        &horizon_prepare::assemble::AssembleOptions {
+            prepare,
+            tables,
+            free_bytes: None,
+        },
+        log,
+        progress,
+    )
+}
+
 /// `pack-facts`: packs the computed files of the prepared folder (`--output`) into `--pack`,
 /// checked against the client jar (`--client-jar`) and the server jar (`--server-jar`).
 fn pack_facts(
@@ -111,7 +131,9 @@ fn pack_facts(
         .and_then(|v| v.as_str())
         .map(str::to_string)
         .ok_or("horizon-resources.json has no minecraft version")?;
-    let index = horizon_prepare::tables::pack_facts(resources, &jars, &minecraft, pack)?;
+    let derived = options.root.join(".local").join("tables-derived");
+    horizon_prepare::assemble::derive(options, &derived, log)?;
+    let index = horizon_prepare::tables::pack_facts(resources, &derived, &jars, &minecraft, pack)?;
     log(&format!(
         "Packed {} files for Minecraft {minecraft}",
         index.files.len()
@@ -148,6 +170,7 @@ fn main() -> ExitCode {
     let mut json = false;
     let mut launch_api = false;
     let mut pack = None;
+    let mut tables = None;
     let mut args = std::env::args_os().skip(1).peekable();
     let assets = args.next_if(|a| {
         matches!(
@@ -160,6 +183,7 @@ fn main() -> ExitCode {
                     | "languages"
                     | "compile-exporters"
                     | "pack-facts"
+                    | "assemble"
             )
         )
     });
@@ -180,8 +204,12 @@ fn main() -> ExitCode {
                     .ok_or_else(|| format!("{name} needs a path")),
             }
         };
+        let jars = matches!(
+            assets.as_deref().and_then(|a| a.to_str()),
+            Some("pack-facts" | "assemble")
+        );
         let parsed = match flag.as_str() {
-            "--prepare" | "--server-jar" | "--check" if assets.is_some() => {
+            "--prepare" | "--server-jar" | "--check" if assets.is_some() && !jars => {
                 Err(format!("{flag} is for preparing, not for asset copying"))
             }
             "--prepare" if inline.is_none() => {
@@ -202,6 +230,7 @@ fn main() -> ExitCode {
             "--java-home" => value("--java-home").map(|v| options.java_home = Some(v)),
             "--root" => value("--root").map(|v| root = Some(v)),
             "--pack" if assets.is_some() => value("--pack").map(|v| pack = Some(v)),
+            "--tables" if assets.is_some() => value("--tables").map(|v| tables = Some(v)),
             "--output" => value("--output").map(|v| options.output = Some(v)),
             "--check" if inline.is_none() => {
                 check = true;
@@ -290,6 +319,7 @@ fn main() -> ExitCode {
     };
     let result = match assets.as_deref().and_then(|a| a.to_str()) {
         Some("pack-facts") => pack_facts(&options, pack.as_deref(), &log),
+        Some("assemble") => assemble(options, tables, &log, &progress),
         Some("compile-exporters") => horizon_prepare::compile_exporters(&options, &log)
             .inspect(|dir| log(&dir.display().to_string())),
         Some(kind @ ("sounds" | "panorama" | "fonts" | "packs" | "languages")) => {

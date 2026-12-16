@@ -11,6 +11,7 @@
 //! run, keyed by the sha256 of their inputs and outputs recorded in the manifest, as before.
 
 pub mod artifacts;
+pub mod assemble;
 mod check;
 pub mod exporters;
 mod files;
@@ -787,6 +788,33 @@ type Entries = Vec<(&'static str, Value)>;
 /// idle: a 6-core laptop finished its other JVMs 20 s before the server lane.
 const SPLIT_BLOCKS_JOBS: usize = 6;
 
+/// The copy that needs no Java: the client's assets and data from the jar and the asset store,
+/// and the world generator's bundle from the jars. `assemble` runs just this and `worldgen_tables`
+/// on a phone. (The lane of `steps` opens its stage before calling it.)
+fn client_files(run: &Run, minecraft: Option<&Path>) -> Result<Entries, String> {
+    let (root, repo) = (&run.resources, &run.root);
+    (run.log)("Copying the client's assets and data");
+    let started = Instant::now();
+    let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
+    let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
+    sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
+    (run.log)(&format!(
+        "Copied the client's assets and data{}",
+        took(started)
+    ));
+    worldgen_bundles(run)?;
+    Ok(vec![
+        (
+            "data_version",
+            version
+                .get("world_version")
+                .cloned()
+                .ok_or("version.json has no world_version")?,
+        ),
+        ("resource_files", Value::Int(count.to_string())),
+    ])
+}
+
 fn steps(
     run: &Run,
     lock: &artifacts::Lock,
@@ -1243,26 +1271,7 @@ fn steps(
     // the vanilla pack's icon (`pack.png`) for the pack screen.
     let files: pool::Lane<Entries> = Box::new(|| {
         run.stage();
-        (run.log)("Copying the client's assets and data");
-        let started = Instant::now();
-        let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
-        let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
-        sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
-        (run.log)(&format!(
-            "Copied the client's assets and data{}",
-            took(started)
-        ));
-        worldgen_bundles(run)?;
-        Ok(vec![
-            (
-                "data_version",
-                version
-                    .get("world_version")
-                    .cloned()
-                    .ok_or("version.json has no world_version")?,
-            ),
-            ("resource_files", Value::Int(count.to_string())),
-        ])
+        client_files(run, minecraft)
     });
 
     let mut lanes = vec![server, client, reports, files];
