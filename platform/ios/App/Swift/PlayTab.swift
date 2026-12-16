@@ -234,13 +234,15 @@ struct PlayTab: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(stale.kind == .outdated ? "Your game files are out of date" : "Your game files may be out of date")
                             .font(.body.weight(.semibold))
-                        Text(stale.summary + " Prepare the folder again on your computer and import it, or the game may stop at the title screen.")
+                        Text(stale.summary + (onPhone
+                             ? " Download the game files again to prepare them on this phone, or the game may stop at the title screen."
+                             : " Prepare the folder again on your computer and import it, or the game may stop at the title screen."))
                             .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 HStack(spacing: 10) {
-                    Button { Haptics.tap(); open(.prepare) } label: {
-                        Text("How to prepare").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                    Button { Haptics.tap(); open(onPhone ? .download : .prepare) } label: {
+                        Text(onPhone ? "Prepare again" : "How to prepare").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .primaryAction().tint(brand)
                     Button { Haptics.tap(); withAnimation(Motion.smooth) { verify.dismissStaleWarning() } } label: {
@@ -253,6 +255,9 @@ struct PlayTab: View {
             .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), repeated: true)
         }
     }
+
+    /// Whether the files can be made again on this phone (the tables pack is published and the bridge can assemble).
+    private var onPhone: Bool { TablesPackPin.published && PhoneAssembler.available && Features.gameDownload }
 
     private var crashCard: some View {
         Button { Haptics.tap(); open(.diagnostics) } label: {

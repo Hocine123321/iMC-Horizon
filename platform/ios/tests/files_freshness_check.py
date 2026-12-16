@@ -67,5 +67,12 @@ play = read("platform", "ios", "App", "Swift", "PlayTab.swift")
 check("the blanket re-prepare notice is gone from the Play tab", "reprepareNotice" not in play and "reprepareCard" not in play)
 check("Play asks first while a warning stands", "verify.staleWarning != nil" in play and "confirmPlay = true" in play)
 
+# --- the tables pack and the stale files (plan Task 8) ----------------------------------------------------------------------
+pin = read("platform", "ios", "App", "Swift", "TablesPackPin.swift")
+check("the pinned pack's output version equals the launcher's, so a newer pack than the stamp reads as out of date",
+      grab(pin, r"static let outputVersion = (\d+)") == OUTPUT, (grab(pin, r"static let outputVersion = (\d+)"), OUTPUT))
+check("a stamp older than the pinned pack is outdated", assess(ok, {"output_version": grab(pin, r"static let outputVersion = (\d+)") - 1})[0] == "outdated")
+check("the stale card offers the on-phone route only when it can run", "TablesPackPin.published && PhoneAssembler.available" in play and "open(.download)" in play)
+
 print("\n" + ("all passed" if not fails else f"{fails} failed"))
 raise SystemExit(1 if fails else 0)
