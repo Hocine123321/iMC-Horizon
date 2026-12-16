@@ -1,0 +1,100 @@
+name: Tables pack (draft release)
+
+# Prepare on the phone, Task 5 (docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md).
+# Builds the tables pack for the pinned Minecraft version, proves that assembling from it equals a
+# normal preparation (the same gate as tables-equivalence.yml), and uploads it as a DRAFT release
+# `tables-<version>-o<OUTPUT_VERSION>` with a SHA256SUMS file. It never publishes: making a draft
+# public is the owner's action, in writing, per release. Until then the app does not download it.
+# Manual only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Minecraft version (must equal horizon/research-lock.json)"
+        default: "26.3"
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: horizon
+
+      - name: JDK 25 (the exporters and the data generator need it)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: The version is the pinned one
+        run: |
+          PINNED=$(python3 -c "import json;print(json.load(open('horizon/research-lock.json'))['minecraft']['version'])")
+          test "$PINNED" = "${{ inputs.version }}" || { echo "research-lock.json pins $PINNED, not ${{ inputs.version }}"; exit 1; }
+
+      - name: Tool tests
+        run: |
+          python3 -m unittest discover -s tools/tests -p 'test_compare_prepared.py'
+          python3 -m unittest discover -s tools/tests -p 'test_fetch_minecraft_dir.py'
+
+      - name: Download the pinned game from Mojang
+        run: python3 tools/fetch_minecraft_dir.py --lock horizon/research-lock.json --out "$RUNNER_TEMP/mc"
+
+      - name: Build horizon-prepare
+        working-directory: horizon
+        run: cargo build --locked --release -p horizon-prepare
+
+      - name: Prepare with Java (the reference)
+        working-directory: horizon
+        run: |
+          ./target/release/horizon-prepare --prepare --root . \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --output "$RUNNER_TEMP/prepared"
+
+      - name: Pack the computed tables
+        working-directory: horizon
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('research-lock.json'))['minecraft']['version'])")
+          ./target/release/horizon-prepare pack-facts --prepare --root . \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --client-jar "$RUNNER_TEMP/mc/versions/$VERSION/$VERSION.jar" \
+            --output "$RUNNER_TEMP/prepared" --pack "$RUNNER_TEMP/tables.zip"
+          ls -l "$RUNNER_TEMP/tables.zip"
+
+      - name: Assemble with no Java, in a fresh root
+        working-directory: horizon
+        run: |
+          mkdir "$RUNNER_TEMP/root2" && cp research-lock.json "$RUNNER_TEMP/root2/"
+          ./target/release/horizon-prepare assemble --prepare --root "$RUNNER_TEMP/root2" \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --tables "$RUNNER_TEMP/tables.zip" --output "$RUNNER_TEMP/assembled"
+
+      - name: Compare
+        run: |
+          python3 tools/compare_prepared.py "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/assembled" \
+            --normalise tools/prepare_normalise.txt
+
+      - name: Draft release (never published here)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OUT=$(grep -oE 'OUTPUT_VERSION: u32 = [0-9]+' horizon/crates/horizon-prepare/src/lib.rs | grep -oE '[0-9]+$')
+          TAG="tables-${{ inputs.version }}-o$OUT"
+          cp "$RUNNER_TEMP/tables.zip" "$RUNNER_TEMP/$TAG.zip"
+          (cd "$RUNNER_TEMP" && shasum -a 256 "$TAG.zip" > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$TAG" --draft --repo "$GITHUB_REPOSITORY" \
+            --title "Tables pack ${{ inputs.version }} (output $OUT)" \
+            --notes "Computed tables only; holds nothing of Mojang's. Draft: not for download until the owner publishes it." \
+            "$RUNNER_TEMP/$TAG.zip" "$RUNNER_TEMP/SHA256SUMS"
