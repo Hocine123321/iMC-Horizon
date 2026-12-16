@@ -1,0 +1,99 @@
+name: Zero JVM spike (throwaway)
+
+# Prepare on the phone, Task 9 (docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md, Track 2).
+# Question: can HotSpot's Zero variant (a plain bytecode interpreter, no generated code, so no
+# MAP_JIT) run horizon-prepare's Java stages fast enough and small enough to matter on an A14?
+# This builds Zero for macOS arm64 from upstream jdk25u (no iOS patches: speed and memory only, no
+# iOS risk), then times the exporter compile and the whole preparation under it, with
+# /usr/bin/time -l (wall time and peak memory). The gate in the spec: a few minutes and under about
+# 1.5 GB; slower or larger on a Mac means not viable on a phone.
+# Nothing is committed or redistributed. Manual only. At most two CI iterations to get it building;
+# if it does not build, docs/ios-evidence/zero-jvm-spike.md says so and the spike stops.
+
+on:
+  workflow_dispatch:
+    inputs:
+      jdk_tag:
+        description: "openjdk/jdk25u tag"
+        default: "jdk-25.0.5.0.3-ga"
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Boot JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: horizon
+
+      - name: Tools (libffi is what Zero calls native code through)
+        run: |
+          brew install libffi autoconf 2>&1 | tail -2 || true
+          echo "libffi: $(brew --prefix libffi)"
+
+      - name: Get jdk25u at the pinned tag
+        run: git clone --depth 1 --branch "${{ inputs.jdk_tag }}" https://github.com/openjdk/jdk25u zero-src
+
+      - name: Configure and build Zero (headless, release)
+        working-directory: zero-src
+        run: |
+          bash configure --with-jvm-variants=zero --with-libffi="$(brew --prefix libffi)" \
+            --with-boot-jdk="$JAVA_HOME" --enable-headless-only --with-debug-level=release \
+            --with-native-debug-symbols=none 2>&1 | tail -40
+          make images JOBS=$(sysctl -n hw.ncpu) 2>&1 | tee ../zero-build.log | tail -30
+          exit ${PIPESTATUS[0]}
+
+      - name: Which JDK came out
+        working-directory: zero-src
+        run: |
+          ZERO=$(ls -d build/*/images/jdk | head -1)
+          echo "ZERO_HOME=$PWD/$ZERO" >> "$GITHUB_ENV"
+          "$ZERO/bin/java" -version 2>&1
+          "$ZERO/bin/java" -XshowSettings:vm -version 2>&1 | head -8
+          ls "$ZERO/lib" | grep -i "server\|zero" | head
+
+      - name: Download the pinned game from Mojang
+        run: python3 tools/fetch_minecraft_dir.py --lock horizon/research-lock.json --out "$RUNNER_TEMP/mc"
+
+      - name: Build horizon-prepare
+        working-directory: horizon
+        run: cargo build --locked --release -p horizon-prepare
+
+      - name: One step, timed - compile the exporters on Zero
+        working-directory: horizon
+        run: |
+          /usr/bin/time -l ./target/release/horizon-prepare compile-exporters --prepare --root . \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --java-home "$ZERO_HOME" 2>&1 | tail -25
+
+      - name: The whole preparation on Zero, timed (the full server lane)
+        timeout-minutes: 200
+        continue-on-error: true
+        working-directory: horizon
+        run: |
+          /usr/bin/time -l ./target/release/horizon-prepare --prepare --root . \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --java-home "$ZERO_HOME" --output "$RUNNER_TEMP/zero-prepared" 2>&1 | tail -40
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zero-build-log
+          path: zero-build.log
+          retention-days: 7
