@@ -15,7 +15,7 @@ on:
         default: "26.3"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   pack:
@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain
         run: |
@@ -40,9 +42,11 @@ jobs:
           java-version: "25"
 
       - name: The version is the pinned one
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           PINNED=$(python3 -c "import json;print(json.load(open('horizon/research-lock.json'))['minecraft']['version'])")
-          test "$PINNED" = "${{ inputs.version }}" || { echo "research-lock.json pins $PINNED, not ${{ inputs.version }}"; exit 1; }
+          test "$PINNED" = "$VERSION" || { echo "research-lock.json pins $PINNED, not $VERSION"; exit 1; }
 
       - name: Tool tests
         run: |
@@ -66,10 +70,8 @@ jobs:
       - name: Pack the computed tables
         working-directory: horizon
         run: |
-          VERSION=$(python3 -c "import json;print(json.load(open('research-lock.json'))['minecraft']['version'])")
           ./target/release/horizon-prepare pack-facts --prepare --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
-            --client-jar "$RUNNER_TEMP/mc/versions/$VERSION/$VERSION.jar" \
             --output "$RUNNER_TEMP/prepared" --pack "$RUNNER_TEMP/tables.zip"
           ls -l "$RUNNER_TEMP/tables.zip"
 
@@ -86,15 +88,43 @@ jobs:
           python3 tools/compare_prepared.py "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/assembled" \
             --normalise tools/prepare_normalise.txt
 
+      - name: Name the pack and sum it
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          OUT=$(grep -oE 'OUTPUT_VERSION: u32 = [0-9]+' horizon/crates/horizon-prepare/src/lib.rs | grep -oE '[0-9]+$')
+          TAG="tables-$VERSION-o$OUT"
+          mkdir "$RUNNER_TEMP/release"
+          cp "$RUNNER_TEMP/tables.zip" "$RUNNER_TEMP/release/$TAG.zip"
+          (cd "$RUNNER_TEMP/release" && shasum -a 256 "$TAG.zip" > SHA256SUMS && cat SHA256SUMS)
+          echo "$TAG" > "$RUNNER_TEMP/release/TAG"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tables-release
+          path: ${{ runner.temp }}/release
+          retention-days: 7
+
+  draft:
+    # The only job with a write token, and it runs no code from the build: it only uploads the
+    # checked pack as a DRAFT release. Never published here.
+    needs: pack
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tables-release
+          path: release
       - name: Draft release (never published here)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          OUT=$(grep -oE 'OUTPUT_VERSION: u32 = [0-9]+' horizon/crates/horizon-prepare/src/lib.rs | grep -oE '[0-9]+$')
-          TAG="tables-${{ inputs.version }}-o$OUT"
-          cp "$RUNNER_TEMP/tables.zip" "$RUNNER_TEMP/$TAG.zip"
-          (cd "$RUNNER_TEMP" && shasum -a 256 "$TAG.zip" > SHA256SUMS && cat SHA256SUMS)
+          TAG=$(cat release/TAG)
           gh release create "$TAG" --draft --repo "$GITHUB_REPOSITORY" \
-            --title "Tables pack ${{ inputs.version }} (output $OUT)" \
+            --title "Tables pack $VERSION ($TAG)" \
             --notes "Computed tables only; holds nothing of Mojang's. Draft: not for download until the owner publishes it." \
-            "$RUNNER_TEMP/$TAG.zip" "$RUNNER_TEMP/SHA256SUMS"
+            "release/$TAG.zip" release/SHA256SUMS

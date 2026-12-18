@@ -72,7 +72,6 @@ enum TablesPack {
                 }
             }
             try out.write(contentsOf: buffer)
-            try out.close()
             guard try sha256Hex(of: partial) == TablesPackPin.sha256 else { throw TablesPackError.hashMismatch }
             try? fm.removeItem(at: destination)
             try fm.moveItem(at: partial, to: destination)

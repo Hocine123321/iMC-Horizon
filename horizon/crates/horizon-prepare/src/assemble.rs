@@ -48,6 +48,14 @@ fn check_pack(index: &TablesIndex, minecraft: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The desktop manifest the pack carries (its `TEMPLATE` entry); `read_index` has verified it.
+fn read_template(pack: &Path) -> Result<Value, String> {
+    let mut archive = open_zip(pack)?;
+    let text = String::from_utf8(zip_bytes(&mut archive, tables::TEMPLATE)?)
+        .map_err(|e| format!("{}: {e}", tables::TEMPLATE))?;
+    pyjson::loads(&text)
+}
+
 /// Verifies the pack, then writes every file except the manifest template into `resources`.
 /// Returns the template.
 fn place_tables(pack: &Path, resources: &Path) -> Result<Value, String> {
@@ -90,10 +98,59 @@ fn guarded<T>(
     remove_if_present(&resources.join(MANIFEST))?;
     check::remove_stamp(resources)?;
     let result = body();
-    if result.is_err() && created {
-        let _ = fs::remove_dir_all(resources);
+    if result.is_err() {
+        // A manifest half written (the disk filled, the app was killed) must not stay.
+        let _ = remove_if_present(&resources.join(MANIFEST));
+        let _ = remove_if_present(&resources.join(format!("{MANIFEST}.tmp")));
+        let _ = check::remove_stamp(resources);
+        if created {
+            let _ = fs::remove_dir_all(resources);
+        }
     }
     result
+}
+
+/// Refuses a pack whose manifest template is for another build or was made from other game files.
+fn check_template(
+    template: &Value,
+    minecraft: &str,
+    client_sha256: &str,
+    server_sha256: &str,
+) -> Result<(), String> {
+    let text = |key: &str| template.get(key).and_then(Value::as_str);
+    if template.get("schema").and_then(Value::as_i64) != Some(SCHEMA) {
+        return Err(format!(
+            "The tables pack's manifest is for another layout (schema); this build writes schema {SCHEMA}"
+        ));
+    }
+    if text("minecraft") != Some(minecraft) {
+        return Err(format!(
+            "The tables pack's manifest is for Minecraft {}, not {minecraft}",
+            text("minecraft").unwrap_or("?")
+        ));
+    }
+    for (key, found) in [
+        ("client_sha256", client_sha256),
+        ("server_sha256", server_sha256),
+    ] {
+        if text(key) != Some(found) {
+            return Err(format!(
+                "The tables pack was made from other game files ({key} differs); the game files here are not the ones it was made for"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A full disk reads as the room needed, not as `os error 28`.
+fn explain(error: String, needed: u64) -> String {
+    if error.contains("No space left") || error.contains("os error 28") {
+        return format!(
+            "Not enough space to prepare the game files: about {} needed ({error})",
+            gigabytes(needed)
+        );
+    }
+    error
 }
 
 fn gigabytes(bytes: u64) -> String {
@@ -226,7 +283,8 @@ fn rust_stages(
 
 /// What `prepare` would copy from the jars with no Java, into `out` (cleaned first): the files
 /// `pack-facts` leaves out of the pack because `assemble` makes them again.
-pub fn derive(options: &Options, out: &Path, log: Log) -> Result<(), String> {
+/// Returns the client and server game jars it found and checked, for the packer to compare with.
+pub fn derive(options: &Options, out: &Path, log: Log) -> Result<(PathBuf, PathBuf), String> {
     let root = std::path::absolute(&options.root)
         .map_err(|e| format!("{}: {e}", options.root.display()))?;
     let lock = Lock::read(&root)?;
@@ -237,7 +295,7 @@ pub fn derive(options: &Options, out: &Path, log: Log) -> Result<(), String> {
     }
     mkdir(out)?;
     rust_stages(options, &root, out, &found, &lock, false, log, &|_| {})?;
-    Ok(())
+    Ok((found.jars["client"].clone(), found.jars["server"].clone()))
 }
 
 /// Prepares the game folder from the player's jars and the tables pack, with no Java; returns
@@ -264,7 +322,16 @@ pub fn assemble(
     };
     let client = &found.jars["client"];
     let server = &found.jars["server"];
-    check_space(needed_bytes(&options.tables, client)?, options.free_bytes)?;
+    // Everything that can refuse comes before the folder is touched: a refusal must not cost the
+    // player a working folder.
+    check_template(
+        &read_template(&options.tables)?,
+        &lock.version,
+        &digest(client, "sha256")?,
+        &digest(server, "sha256")?,
+    )?;
+    let needed = needed_bytes(&options.tables, client)?;
+    check_space(needed, options.free_bytes)?;
     let created = !resources.exists();
     let _resources_lock = if same_dir(&resources, &root.join(".local"))? {
         None
@@ -274,22 +341,20 @@ pub fn assemble(
     log(&format!("Checked the game files{}", took(started)));
     let result = guarded(&resources, created, || {
         let mut manifest = place_tables(&options.tables, &resources)?;
-        for (key, jar) in [("client_sha256", client), ("server_sha256", server)] {
-            if manifest.get(key).and_then(Value::as_str) != Some(digest(jar, "sha256")?.as_str()) {
-                return Err(format!(
-                    "The tables pack was made from other game files ({key} differs)"
-                ));
-            }
-        }
         let entries = rust_stages(
             prepare, &root, &resources, &found, &lock, true, log, progress,
         )?;
         for (key, value) in entries {
             manifest.insert(key, value);
         }
-        write_json(&resources.join(MANIFEST), &manifest)?;
+        // Whole or not at all: a half-written manifest would read as a prepared folder.
+        let temporary = resources.join(format!("{MANIFEST}.tmp"));
+        write_json(&temporary, &manifest)?;
+        fs::rename(&temporary, resources.join(MANIFEST))
+            .map_err(|e| format!("{}: {e}", resources.join(MANIFEST).display()))?;
         check::write_stamp(&resources)
-    });
+    })
+    .map_err(|e| explain(e, needed));
     result?;
     progress(1.0);
     log(&format!(
@@ -303,6 +368,7 @@ pub fn assemble(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pyjson;
     use std::io::Write;
 
     fn scratch(name: &str) -> PathBuf {
@@ -426,6 +492,57 @@ mod tests {
         });
         assert!(result.is_err());
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn assemble_removes_a_truncated_manifest_when_the_folder_existed() {
+        let dir = scratch("truncated");
+        let result: Result<(), String> = guarded(&dir, false, || {
+            fs::write(dir.join("horizon-resources.json"), b"{\"sche").unwrap();
+            Err("No space left on device (os error 28)".into())
+        });
+        assert!(result.is_err());
+        assert!(dir.exists());
+        assert!(!dir.join("horizon-resources.json").exists());
+        assert!(!dir.join(crate::STAMP).exists());
+    }
+
+    #[test]
+    fn assemble_names_the_room_needed_when_the_disk_fills() {
+        let said = explain(
+            "x/y.json: No space left on device (os error 28)".into(),
+            3 << 30,
+        );
+        assert!(
+            said.contains("Not enough space") && said.contains("3.0 GB"),
+            "{said}"
+        );
+        assert_eq!(explain("a stage failed".into(), 3 << 30), "a stage failed");
+    }
+
+    #[test]
+    fn assemble_refuses_a_pack_made_from_other_game_files() {
+        let template = |schema: i64, minecraft: &str, client: &str, server: &str| {
+            pyjson::loads(&format!(
+                "{{\"schema\": {schema}, \"minecraft\": \"{minecraft}\", \"client_sha256\": \"{client}\", \"server_sha256\": \"{server}\"}}"
+            ))
+            .unwrap()
+        };
+        let good = template(crate::SCHEMA, "26.3", "c", "s");
+        check_template(&good, "26.3", "c", "s").unwrap();
+        let other_client = check_template(&good, "26.3", "x", "s").unwrap_err();
+        assert!(other_client.contains("client_sha256"), "{other_client}");
+        assert!(check_template(&good, "26.3", "c", "x")
+            .unwrap_err()
+            .contains("server_sha256"));
+        assert!(check_template(&good, "26.4", "c", "s").is_err());
+        assert!(check_template(
+            &template(crate::SCHEMA + 1, "26.3", "c", "s"),
+            "26.3",
+            "c",
+            "s"
+        )
+        .is_err());
     }
 
     #[test]

@@ -788,6 +788,18 @@ type Entries = Vec<(&'static str, Value)>;
 /// idle: a 6-core laptop finished its other JVMs 20 s before the server lane.
 const SPLIT_BLOCKS_JOBS: usize = 6;
 
+/// The block tags of the jars (they must agree), written to `block-tags.json`. Plain jar text, so
+/// `assemble` makes it from the player's jars and the tables pack never carries it.
+fn block_tags(run: &Run) -> Result<Value, String> {
+    let prefix = "data/minecraft/tags/block/";
+    let tags = json_resources(&mut open_zip(&run.server)?, prefix)?;
+    if tags != json_resources(&mut open_zip(&run.client)?, prefix)? {
+        return Err("Reference block tags disagree".into());
+    }
+    write_json(&run.resources.join("block-tags.json"), &tags)?;
+    Ok(tags)
+}
+
 /// The copy that needs no Java: the client's assets and data from the jar and the asset store,
 /// and the world generator's bundle from the jars. `assemble` runs just this and `worldgen_tables`
 /// on a phone. (The lane of `steps` opens its stage before calling it.)
@@ -803,6 +815,7 @@ fn client_files(run: &Run, minecraft: Option<&Path>) -> Result<Entries, String> 
         took(started)
     ));
     worldgen_bundles(run)?;
+    block_tags(run)?;
     Ok(vec![
         (
             "data_version",
@@ -827,12 +840,7 @@ fn steps(
     let client_cp = run.client_classpath.as_str();
 
     run.stage();
-    let block_tags = "data/minecraft/tags/block/";
-    let tags = json_resources(&mut open_zip(&run.server)?, block_tags)?;
-    if tags != json_resources(&mut open_zip(&run.client)?, block_tags)? {
-        return Err("Reference block tags disagree".into());
-    }
-    write_json(&root.join("block-tags.json"), &tags)?;
+    let tags = block_tags(run)?;
     let tags = &tags;
 
     let binding = run.oracle("VanillaBlockStateBindingOracle.java");

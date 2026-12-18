@@ -40,10 +40,15 @@ def drop(doc, dotted):
 def fingerprint(path: Path, keys):
     data = path.read_bytes()
     if keys:
-        doc = json.loads(data)
+        try:
+            doc = json.loads(data)
+        except ValueError:
+            # A file listed for normalising that is not JSON is compared as bytes.
+            return digest(data)
         for key in keys:
             drop(doc, key)
-        data = json.dumps(doc, sort_keys=True).encode()
+        # Key order and layout stay in the comparison: only the listed values are hidden.
+        data = json.dumps(doc).encode()
     return digest(data)
 
 

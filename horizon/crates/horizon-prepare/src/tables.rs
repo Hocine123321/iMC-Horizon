@@ -96,6 +96,9 @@ pub fn pack_facts(
     let mut data = Vec::new();
     for name in names {
         if name.starts_with("assets/")
+            || name.starts_with("sounds/")
+            || name == "asset-index.json"
+            || name == crate::LOCK
             || name == "pack.png"
             || name == "horizon-resources.json"
             || name == STAMP
@@ -322,6 +325,34 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("sneaky.json"), "{err}");
+    }
+
+    #[test]
+    fn pack_leaves_out_files_that_are_not_computed() {
+        let dir = scratch("notcomputed");
+        let jar = prepared(&dir);
+        let res = dir.join("res");
+        for name in [
+            crate::LOCK,
+            "asset-index.json",
+            "sounds/ding.ogg",
+            "assets/x.json",
+        ] {
+            let p = res.join(name);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"not the tables, and not for the pack at all").unwrap();
+        }
+        let out = dir.join("pack.zip");
+        let index = pack_facts(&res, &dir.join("derived"), &[&jar], "26.3", &out).unwrap();
+        let names: Vec<&str> = index.files.iter().map(|(n, _)| n.as_str()).collect();
+        for bad in [
+            crate::LOCK,
+            "asset-index.json",
+            "sounds/ding.ogg",
+            "assets/x.json",
+        ] {
+            assert!(!names.contains(&bad), "{bad} was packed: {names:?}");
+        }
     }
 
     #[test]

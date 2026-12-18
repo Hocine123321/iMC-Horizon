@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import CryptoKit
 
@@ -246,6 +247,24 @@ final class FilesVerification: ObservableObject {
                 }
             }
             await MainActor.run { FilesVerification.shared.finish(result) }
+        }
+    }
+
+    /// Verifies these files now and waits for the report; nil when there is no manifest to verify. A report kept for older
+    /// files never answers for these: the phase is reset before the run starts.
+    func verified(resources: String) async -> VerifyReport? {
+        guard LauncherState.manifestSignature(resources) != nil else { return nil }
+        if !isRunning { phase = .idle }
+        start(resources: resources)
+        guard isRunning else { return nil }
+        return await withCheckedContinuation { continuation in
+            var token: AnyCancellable?
+            token = $phase.sink { phase in
+                if case .done(let report) = phase {
+                    token?.cancel()
+                    continuation.resume(returning: report)
+                }
+            }
         }
     }
 

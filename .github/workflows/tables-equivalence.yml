@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain
         run: |
@@ -58,12 +60,12 @@ jobs:
       - name: Pack the computed tables
         working-directory: horizon
         run: |
-          VERSION=$(python3 -c "import json;print(json.load(open('research-lock.json'))['minecraft']['version'])")
           ./target/release/horizon-prepare pack-facts --prepare --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
-            --client-jar "$RUNNER_TEMP/mc/versions/$VERSION/$VERSION.jar" \
             --output "$RUNNER_TEMP/prepared" --pack "$RUNNER_TEMP/tables.zip"
           ls -l "$RUNNER_TEMP/tables.zip"
+          # What the pack holds, for the owner to read: nothing of Mojang's belongs here.
+          unzip -l "$RUNNER_TEMP/tables.zip" | tail -n +4 | awk '{print $4}' | sort | head -300
 
       - name: Assemble with no Java, in a fresh root
         working-directory: horizon
@@ -73,13 +75,19 @@ jobs:
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --tables "$RUNNER_TEMP/tables.zip" --output "$RUNNER_TEMP/assembled"
 
+      - name: What each folder lacks (the extras the copy only logs when missing)
+        working-directory: horizon
+        run: |
+          ./target/release/horizon-prepare --check --root . --output "$RUNNER_TEMP/prepared" || true
+          ./target/release/horizon-prepare --check --root "$RUNNER_TEMP/root2" --output "$RUNNER_TEMP/assembled" || true
+
       - name: Compare
         run: |
           python3 tools/compare_prepared.py "$RUNNER_TEMP/prepared" "$RUNNER_TEMP/assembled" \
             --normalise tools/prepare_normalise.txt
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
           name: tables-pack
           path: ${{ runner.temp }}/tables.zip

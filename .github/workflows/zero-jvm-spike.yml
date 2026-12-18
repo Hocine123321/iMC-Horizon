@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Boot JDK 25
         uses: actions/setup-java@v4
@@ -44,11 +46,13 @@ jobs:
 
       - name: Tools (libffi is what Zero calls native code through)
         run: |
-          brew install libffi autoconf 2>&1 | tail -2 || true
+          brew install libffi autoconf
           echo "libffi: $(brew --prefix libffi)"
 
       - name: Get jdk25u at the pinned tag
-        run: git clone --depth 1 --branch "${{ inputs.jdk_tag }}" https://github.com/openjdk/jdk25u zero-src
+        env:
+          JDK_TAG: ${{ inputs.jdk_tag }}
+        run: git clone --depth 1 --branch "$JDK_TAG" https://github.com/openjdk/jdk25u zero-src
 
       - name: Configure and build Zero (headless, release)
         working-directory: zero-src
@@ -77,7 +81,9 @@ jobs:
 
       - name: One step, timed - compile the exporters on Zero
         working-directory: horizon
+        shell: bash
         run: |
+          set -o pipefail
           /usr/bin/time -l ./target/release/horizon-prepare compile-exporters --prepare --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --java-home "$ZERO_HOME" 2>&1 | tail -25
@@ -86,7 +92,9 @@ jobs:
         timeout-minutes: 200
         continue-on-error: true
         working-directory: horizon
+        shell: bash
         run: |
+          set -o pipefail
           /usr/bin/time -l ./target/release/horizon-prepare --prepare --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --java-home "$ZERO_HOME" --output "$RUNNER_TEMP/zero-prepared" 2>&1 | tail -40

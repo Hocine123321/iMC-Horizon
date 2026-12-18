@@ -47,14 +47,19 @@ final class DownloadCenter: ObservableObject {
         phase = .gate
         detail = "Asking Microsoft and Mojang that this account owns Minecraft: Java Edition."
         // A fresh answer when the services can be reached; offline, the last answer stands (HZMayDownload).
-        HZAccountClient.shared().recheck { [weak self] reachable, owns, _ in
+        HZAccountClient.shared().recheck { [weak self] reachable, owns, problem in
             Task { @MainActor in
                 guard let self else { return }
                 let now = HZAccountStore.shared().account()
                 if !HZMayDownload(now != nil, now?.owns ?? false, reachable, owns) {
                     self.phase = .idle
-                    self.refusal = reachable ? "This account does not own Minecraft: Java Edition, so the game cannot be downloaded."
-                                             : "Could not check your account and it has not passed before. Connect to the internet and try again."
+                    if !reachable {
+                        self.refusal = "Could not check your account and it has not passed before. Connect to the internet and try again."
+                    } else if let problem {
+                        self.refusal = "Could not confirm that this account owns Minecraft: Java Edition (\(problem)). Try again."
+                    } else {
+                        self.refusal = "This account does not own Minecraft: Java Edition, so the game cannot be downloaded."
+                    }
                     Haptics.warning()
                     return
                 }
@@ -129,15 +134,22 @@ final class DownloadCenter: ObservableObject {
                 try await PhoneAssembler.run(gameFolder: gameFolder, serverJar: (gameFolder as NSString).appendingPathComponent("versions/\(version)/\(version)-server.jar"), pack: pack, resources: model.resources as String, freeBytes: free) { f, line in
                     Task { @MainActor in self.stepFraction = f; if !line.isEmpty { self.fileLine = line } }
                 }
+                try Task.checkCancellation()
                 phase = .verifying
                 detail = "Checking the prepared files."
-                FilesVerification.shared.start(resources: model.resources as String)
+                let report = await FilesVerification.shared.verified(resources: model.resources as String)
+                guard let report, report.ok else {
+                    throw TablesPackError.assembleFailed("The prepared game files did not pass the check. " + (report?.summary ?? ""))
+                }
                 phase = .done
                 detail = "The game files are ready."
                 finish(); Haptics.success()
-            } catch is CancellationError {
-                phase = .cancelled; detail = "Stopped. Nothing was left half prepared."; finish()
             } catch {
+                // A stop reaches here as a CancellationError, or as a cancelled URLSession request.
+                if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    phase = .cancelled; detail = "Stopped. Nothing was left half prepared."; finish()
+                    return
+                }
                 phase = .failed
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 finish(); Haptics.warning()

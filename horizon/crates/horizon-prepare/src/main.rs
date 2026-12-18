@@ -21,7 +21,7 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
        horizon-prepare --check [--root PATH] [--output PATH]
        horizon-prepare --launch-api [--root PATH]
        horizon-prepare compile-exporters [--root PATH]
-       horizon-prepare pack-facts --output PATH --pack PATH --client-jar PATH --server-jar PATH [--prepare]
+       horizon-prepare pack-facts --output PATH --pack PATH [--prepare] [--server-jar PATH] [--minecraft-dir PATH]
        horizon-prepare assemble --tables PATH [--output PATH] [--root PATH] [--prepare] [--server-jar PATH] [--client-jar PATH] ...
        horizon-prepare sounds [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare panorama [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
@@ -79,8 +79,6 @@ launcher's asset store into the same folder, checking every file. It is optional
 game is silent. Nothing is downloaded; it needs the version played once from the official launcher.
 ";
 
-/// The folder with research-lock.json: beside the executable in a release folder, else the
-/// current folder or one above it (a checkout, with the binary in target/).
 /// `assemble`: prepares the game folder from the player's jars and `--tables`, with no Java.
 fn assemble(
     prepare: horizon_prepare::Options,
@@ -101,7 +99,7 @@ fn assemble(
 }
 
 /// `pack-facts`: packs the computed files of the prepared folder (`--output`) into `--pack`,
-/// checked against the client jar (`--client-jar`) and the server jar (`--server-jar`).
+/// checked against the client and server game jars the preparer finds.
 fn pack_facts(
     options: &horizon_prepare::Options,
     pack: Option<&Path>,
@@ -112,17 +110,12 @@ fn pack_facts(
         .output
         .as_deref()
         .ok_or("pack-facts needs --output (the prepared folder)")?;
-    let jars: Vec<&Path> = [
-        options.inputs.client_jar.as_deref(),
-        options.server_jar.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if jars.is_empty() {
-        return Err(
-            "pack-facts needs --client-jar (and --server-jar) to check the pack against".into(),
-        );
+    let stale = horizon_prepare::check(&options.root, resources)?;
+    if !stale.is_empty() {
+        return Err(format!(
+            "pack-facts needs a current prepared folder; it lacks: {}",
+            stale.join("; ")
+        ));
     }
     let manifest = std::fs::read_to_string(resources.join("horizon-resources.json"))
         .map_err(|e| format!("horizon-resources.json: {e}"))?;
@@ -132,8 +125,16 @@ fn pack_facts(
         .map(str::to_string)
         .ok_or("horizon-resources.json has no minecraft version")?;
     let derived = options.root.join(".local").join("tables-derived");
-    horizon_prepare::assemble::derive(options, &derived, log)?;
-    let index = horizon_prepare::tables::pack_facts(resources, &derived, &jars, &minecraft, pack)?;
+    // The packer compares with the game jars as the preparer checked them: the client jar and
+    // the server game jar (not the bundler jar a download names).
+    let (client, server) = horizon_prepare::assemble::derive(options, &derived, log)?;
+    let index = horizon_prepare::tables::pack_facts(
+        resources,
+        &derived,
+        &[client.as_path(), server.as_path()],
+        &minecraft,
+        pack,
+    )?;
     log(&format!(
         "Packed {} files for Minecraft {minecraft}",
         index.files.len()
@@ -141,6 +142,8 @@ fn pack_facts(
     Ok(pack.to_path_buf())
 }
 
+/// The folder with research-lock.json: beside the executable in a release folder, else the
+/// current folder or one above it (a checkout, with the binary in target/).
 fn default_root() -> Option<PathBuf> {
     let beside = std::env::current_exe()
         .ok()

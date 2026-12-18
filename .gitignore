@@ -12,3 +12,5 @@ platform/ios/Horizon.xcodeproj/
 .local/
 *.jar
 fabric-layer/target/
+__pycache__/
+*.pyc
