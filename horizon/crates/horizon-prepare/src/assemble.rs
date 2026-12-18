@@ -14,8 +14,60 @@ use crate::{
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
+
+/// What the user sees when `cancel` stops an assemble.
+pub const STOPPED: &str = "Stopped";
+
+fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), String> {
+    match cancel {
+        Some(flag) if flag.load(Ordering::SeqCst) => Err(STOPPED.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// `assemble` for a caller that has paths and no `Options` (the iOS bridge): `root` holds
+/// research-lock.json and is where the working files go, `game_dir` is the launcher-layout folder
+/// the downloader filled (with the server jar at `versions/<v>/<v>-server.jar`), `output` is where
+/// the game folder goes. `free_bytes` 0 means unknown.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_at(
+    root: &Path,
+    tables: &Path,
+    game_dir: &Path,
+    output: &Path,
+    free_bytes: u64,
+    cancel: Option<&'static AtomicBool>,
+    log: Log,
+    progress: Progress,
+) -> Result<PathBuf, String> {
+    let root = std::path::absolute(root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let version = Lock::read(&root)?.version;
+    let server = game_dir
+        .join("versions")
+        .join(&version)
+        .join(format!("{version}-server.jar"));
+    assemble(
+        &AssembleOptions {
+            prepare: Options {
+                root,
+                import: true,
+                minecraft_dir: Some(game_dir.to_path_buf()),
+                server_jar: Some(server),
+                java_home: None,
+                inputs: Default::default(),
+                output: Some(output.to_path_buf()),
+            },
+            tables: tables.to_path_buf(),
+            free_bytes: (free_bytes > 0).then_some(free_bytes),
+            cancel,
+        },
+        log,
+        progress,
+    )
+}
 
 /// What `assemble` needs beyond the preparation's own `Options`.
 pub struct AssembleOptions {
@@ -24,6 +76,9 @@ pub struct AssembleOptions {
     pub tables: PathBuf,
     /// Free bytes where the folder goes, when the caller can tell (iOS has no `statvfs` here).
     pub free_bytes: Option<u64>,
+    /// Set by another thread to stop: checked between steps (the folder is then left unprepared, as
+    /// after any failure).
+    pub cancel: Option<&'static AtomicBool>,
 }
 
 /// Spare room on top of the files themselves: the asset store's sounds, the worldgen bundle.
@@ -221,6 +276,7 @@ fn rust_stages(
     found: &Artifacts,
     lock: &Lock,
     tables: bool,
+    cancel: Option<&AtomicBool>,
     log: Log,
     progress: Progress,
 ) -> Result<Entries, String> {
@@ -258,9 +314,11 @@ fn rust_stages(
                 stage: &stage,
                 inputs: options.inputs.clone(),
             };
+            check_cancel(cancel)?;
             run.stage();
             let entries = client_files(&run, minecraft)?;
             if tables {
+                check_cancel(cancel)?;
                 run.stage();
                 worldgen_tables(&run)?;
             }
@@ -294,7 +352,17 @@ pub fn derive(options: &Options, out: &Path, log: Log) -> Result<(PathBuf, PathB
         fs::remove_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
     mkdir(out)?;
-    rust_stages(options, &root, out, &found, &lock, false, log, &|_| {})?;
+    rust_stages(
+        options,
+        &root,
+        out,
+        &found,
+        &lock,
+        false,
+        None,
+        log,
+        &|_| {},
+    )?;
     Ok((found.jars["client"].clone(), found.jars["server"].clone()))
 }
 
@@ -342,8 +410,17 @@ pub fn assemble(
     let result = guarded(&resources, created, || {
         let mut manifest = place_tables(&options.tables, &resources)?;
         let entries = rust_stages(
-            prepare, &root, &resources, &found, &lock, true, log, progress,
+            prepare,
+            &root,
+            &resources,
+            &found,
+            &lock,
+            true,
+            options.cancel,
+            log,
+            progress,
         )?;
+        check_cancel(options.cancel)?;
         for (key, value) in entries {
             manifest.insert(key, value);
         }
@@ -543,6 +620,47 @@ mod tests {
             "s"
         )
         .is_err());
+    }
+
+    #[test]
+    fn assemble_stops_when_the_flag_is_set() {
+        static STOP: AtomicBool = AtomicBool::new(false);
+        check_cancel(None).unwrap();
+        check_cancel(Some(&STOP)).unwrap();
+        STOP.store(true, Ordering::SeqCst);
+        assert_eq!(check_cancel(Some(&STOP)).unwrap_err(), STOPPED);
+    }
+
+    #[test]
+    fn assemble_entry_reports_a_refusal() {
+        // A pack for a Minecraft version the lock does not pin: refused, naming both, before any
+        // file is written.
+        let dir = scratch("entry");
+        let res = dir.join("res");
+        fs::create_dir_all(&res).unwrap();
+        fs::write(res.join("facts.json"), b"[1]").unwrap();
+        fs::write(res.join("horizon-resources.json"), b"{\"schema\": 7}").unwrap();
+        let jar = dir.join("client.jar");
+        write_zip(&jar, &[("a.txt", b"x")]);
+        let derived = dir.join("derived");
+        fs::create_dir_all(&derived).unwrap();
+        let pack = dir.join("pack.zip");
+        tables::pack_facts(&res, &derived, &[jar.as_path()], "26.99", &pack).unwrap();
+        let horizon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        static NEVER: AtomicBool = AtomicBool::new(false);
+        let error = assemble_at(
+            &horizon,
+            &pack,
+            &dir.join("game"),
+            &dir.join("out"),
+            0,
+            Some(&NEVER),
+            &|_| {},
+            &|_| {},
+        )
+        .unwrap_err();
+        assert!(error.contains("26.99") && error.contains("26.3"), "{error}");
+        assert!(!dir.join("out").exists());
     }
 
     #[test]

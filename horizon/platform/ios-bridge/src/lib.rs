@@ -196,3 +196,113 @@ fn breadcrumb(step: &str) {
         unsafe { horizon_ios_breadcrumb(step.as_ptr()) };
     }
 }
+
+/// research-lock.json as this build pins it: the preparer reads it from its `root`, and an app has no checkout, so the
+/// bridge writes it there before it assembles.
+const RESEARCH_LOCK: &str = include_str!("../../../research-lock.json");
+
+/// Set by [`horizon_ios_assemble_cancel`]; [`horizon_ios_assemble`] clears it when it starts.
+static ASSEMBLE_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Stops a running [`horizon_ios_assemble`] at its next step; the folder is then left unprepared. Safe from any thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn horizon_ios_assemble_cancel() {
+    ASSEMBLE_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// A NUL-terminated UTF-8 argument as a path; None when it is null or not UTF-8.
+///
+/// # Safety
+/// `text` must be null or a valid NUL-terminated string.
+unsafe fn c_path(text: *const std::ffi::c_char) -> Option<std::path::PathBuf> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: the caller promised a valid NUL-terminated string.
+    unsafe { std::ffi::CStr::from_ptr(text) }.to_str().ok().map(std::path::PathBuf::from)
+}
+
+/// UTF-8 `text` written to `out` (at most `cap - 1` bytes) and a NUL after it. Does nothing when `out` is null or `cap` is 0.
+///
+/// # Safety
+/// `out` must be null or point to room for `cap` bytes.
+unsafe fn write_c_string(text: &str, out: *mut u8, cap: usize) {
+    if out.is_null() || cap == 0 {
+        return;
+    }
+    let mut n = text.len().min(cap - 1);
+    while !text.is_char_boundary(n) {
+        n -= 1;
+    }
+    // SAFETY: the caller promised room for `cap` bytes and n < cap.
+    unsafe {
+        out.copy_from_nonoverlapping(text.as_ptr(), n);
+        *out.add(n) = 0;
+    }
+}
+
+/// Prepares the game folder with no Java: `horizon-prepare`'s `assemble` over the jars the downloader put in `game_dir`
+/// (launcher layout, the server jar at `versions/<v>/<v>-server.jar`) and the tables pack at `tables`, writing the result
+/// to `output`. `root` is a writable folder for the working files (this writes research-lock.json into it). `free_bytes`
+/// is the free space where `output` goes, 0 when unknown. `progress` (may be null) gets the fraction done and either an
+/// empty string or a line of text; it runs on the calling thread. Blocks until done: call it from a background thread.
+/// Returns false on any failure, with the reason (UTF-8, NUL-terminated) in `error`; a stop reads "Stopped". Nothing
+/// unwinds out of it. See docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md.
+///
+/// # Safety
+/// The string arguments must be null or NUL-terminated; `error` must be null or point to room for `error_cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn horizon_ios_assemble(
+    root: *const std::ffi::c_char,
+    tables: *const std::ffi::c_char,
+    game_dir: *const std::ffi::c_char,
+    output: *const std::ffi::c_char,
+    free_bytes: u64,
+    progress: Option<extern "C" fn(f32, *const std::ffi::c_char)>,
+    error: *mut u8,
+    error_cap: usize,
+) -> bool {
+    // SAFETY: forwarded from this function's own contract.
+    let paths = unsafe { (c_path(root), c_path(tables), c_path(game_dir), c_path(output)) };
+    let outcome = std::panic::catch_unwind(|| {
+        let (Some(root), Some(tables), Some(game_dir), Some(output)) = paths else {
+            return Err("The preparation was given a path it cannot read".to_string());
+        };
+        ASSEMBLE_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
+        std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let lock = root.join("research-lock.json");
+        if std::fs::read_to_string(&lock).ok().as_deref() != Some(RESEARCH_LOCK) {
+            std::fs::write(&lock, RESEARCH_LOCK).map_err(|e| format!("{}: {e}", lock.display()))?;
+        }
+        let last = std::cell::Cell::new(0.0f32);
+        let tell = |fraction: f32, line: &str| {
+            if let Some(report) = progress {
+                if let Ok(line) = std::ffi::CString::new(line.replace('\0', "")) {
+                    report(fraction, line.as_ptr());
+                }
+            }
+        };
+        horizon_prepare::assemble::assemble_at(
+            &root,
+            &tables,
+            &game_dir,
+            &output,
+            free_bytes,
+            Some(&ASSEMBLE_CANCEL),
+            &|line| tell(last.get(), line),
+            &|fraction| {
+                last.set(fraction);
+                tell(fraction, "");
+            },
+        )
+        .map(|_| ())
+    });
+    let reason = match outcome {
+        Ok(Ok(())) => return true,
+        Ok(Err(reason)) => reason,
+        Err(_) => "The preparation stopped unexpectedly".to_string(),
+    };
+    // SAFETY: forwarded from this function's own contract.
+    unsafe { write_c_string(&reason, error, error_cap) };
+    false
+}

@@ -84,15 +84,35 @@ enum TablesPack {
     }
 }
 
-/// Prepares the game folder on the phone with no Java: horizon-prepare's `assemble` (the Rust stages plus the tables pack).
-/// `available` turns on with the bridge call (`horizon_ios_assemble`, plan Task 6, which waits for the owner's approval of the
-/// `Cargo.lock` change). Until then the flow stops after the game download, as it did before.
+/// Prepares the game folder on the phone with no Java: horizon-prepare's `assemble` (the Rust stages plus the tables pack), through
+/// `HZAssembler` and the bridge's `horizon_ios_assemble`. It runs off the main thread; a stop of the calling task reaches the Rust
+/// side between its steps and leaves the folder unprepared (the manifest is written last).
 enum PhoneAssembler {
-    static var available: Bool { false }
+    static var available: Bool { true }
 
-    /// `gameFolder` is the launcher-layout folder HZDownloader fills; `serverJar` is its `versions/<v>/<v>-server.jar`.
+    /// `gameFolder` is the launcher-layout folder HZDownloader fills; the server jar is read from its `versions/<v>/<v>-server.jar`.
+    /// `serverJar` is that path, kept for the caller's own checks. Working files go to `Horizon/prepare`.
     static func run(gameFolder: String, serverJar: String, pack: URL, resources: String, freeBytes: Int64,
                     progress: @escaping (Double, String) -> Void) async throws {
-        throw TablesPackError.assembleUnavailable
+        guard FileManager.default.fileExists(atPath: serverJar) else {
+            throw TablesPackError.assembleFailed("The server file is missing from the download, so the game files cannot be prepared. Download again.")
+        }
+        let work = (LauncherFile.root as NSString).appendingPathComponent("prepare")
+        let reason: String? = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+                HZAssembler.assemble(withRoot: work, tables: pack.path, gameDir: gameFolder, output: resources,
+                                     freeBytes: UInt64(max(0, freeBytes)), progress: { fraction, line in
+                    progress(fraction, line)
+                }, completion: { error in
+                    continuation.resume(returning: error)
+                })
+            }
+        } onCancel: {
+            HZAssembler.cancel()
+        }
+        if let reason {
+            if reason == "Stopped" { throw CancellationError() }
+            throw TablesPackError.assembleFailed(reason)
+        }
     }
 }

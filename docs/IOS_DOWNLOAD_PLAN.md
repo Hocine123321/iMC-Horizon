@@ -110,9 +110,7 @@ flight (six at a time), and starting again carries on.
 
 **The gate.** The screen calls `HZMayDownload` with a fresh ownership check. No account blocks it with a
 message; a fresh "no" blocks it; offline, a past "yes" stands (but the download itself needs the network, so
-it then fails with a plain message). **Developer override:** create a file named `developer-download` in the
-Horizon folder (Files app) to skip the check, so this can be tried before Mojang approves the app's sign-in.
-The screen says when the override is on. It is meant for the owner's own phone.
+it then fails with a plain message). There is no override: the download needs a signed-in account that passed the check (owner, 2026-12-18; the earlier `developer-download` file is gone).
 
 **Verified.** `python3 platform/ios/tests/downloader_check.py` (41 offline checks, 48 with `--live`: retry and backoff rules,
 the manifest lookup and its refusals, path containment including a planted symlink, the resume decision for

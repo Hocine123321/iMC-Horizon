@@ -92,6 +92,7 @@ fn assemble(
             prepare,
             tables,
             free_bytes: None,
+            cancel: None,
         },
         log,
         progress,

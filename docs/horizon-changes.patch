@@ -14291,10 +14291,10 @@ index dbfde041..912e43e4 100644
          }
 diff --git a/horizon/crates/horizon-prepare/src/assemble.rs b/horizon/crates/horizon-prepare/src/assemble.rs
 new file mode 100644
-index 00000000..1d2a7a0c
+index 00000000..2d2e4127
 --- /dev/null
 +++ b/horizon/crates/horizon-prepare/src/assemble.rs
-@@ -0,0 +1,464 @@
+@@ -0,0 +1,581 @@
 +//! `assemble`: a prepared game folder with no Java. The player's own jars supply what Mojang's is
 +//! (assets, data, sounds, the world generator's bundle: the Rust stages of `prepare`), and the
 +//! tables pack (`tables`) supplies what only the Java exporters and the data generator compute.
@@ -14345,6 +14345,14 @@ index 00000000..1d2a7a0c
 +    Ok(())
 +}
 +
++/// The desktop manifest the pack carries (its `TEMPLATE` entry); `read_index` has verified it.
++fn read_template(pack: &Path) -> Result<Value, String> {
++    let mut archive = open_zip(pack)?;
++    let text = String::from_utf8(zip_bytes(&mut archive, tables::TEMPLATE)?)
++        .map_err(|e| format!("{}: {e}", tables::TEMPLATE))?;
++    pyjson::loads(&text)
++}
++
 +/// Verifies the pack, then writes every file except the manifest template into `resources`.
 +/// Returns the template.
 +fn place_tables(pack: &Path, resources: &Path) -> Result<Value, String> {
@@ -14387,10 +14395,59 @@ index 00000000..1d2a7a0c
 +    remove_if_present(&resources.join(MANIFEST))?;
 +    check::remove_stamp(resources)?;
 +    let result = body();
-+    if result.is_err() && created {
-+        let _ = fs::remove_dir_all(resources);
++    if result.is_err() {
++        // A manifest half written (the disk filled, the app was killed) must not stay.
++        let _ = remove_if_present(&resources.join(MANIFEST));
++        let _ = remove_if_present(&resources.join(format!("{MANIFEST}.tmp")));
++        let _ = check::remove_stamp(resources);
++        if created {
++            let _ = fs::remove_dir_all(resources);
++        }
 +    }
 +    result
++}
++
++/// Refuses a pack whose manifest template is for another build or was made from other game files.
++fn check_template(
++    template: &Value,
++    minecraft: &str,
++    client_sha256: &str,
++    server_sha256: &str,
++) -> Result<(), String> {
++    let text = |key: &str| template.get(key).and_then(Value::as_str);
++    if template.get("schema").and_then(Value::as_i64) != Some(SCHEMA) {
++        return Err(format!(
++            "The tables pack's manifest is for another layout (schema); this build writes schema {SCHEMA}"
++        ));
++    }
++    if text("minecraft") != Some(minecraft) {
++        return Err(format!(
++            "The tables pack's manifest is for Minecraft {}, not {minecraft}",
++            text("minecraft").unwrap_or("?")
++        ));
++    }
++    for (key, found) in [
++        ("client_sha256", client_sha256),
++        ("server_sha256", server_sha256),
++    ] {
++        if text(key) != Some(found) {
++            return Err(format!(
++                "The tables pack was made from other game files ({key} differs); the game files here are not the ones it was made for"
++            ));
++        }
++    }
++    Ok(())
++}
++
++/// A full disk reads as the room needed, not as `os error 28`.
++fn explain(error: String, needed: u64) -> String {
++    if error.contains("No space left") || error.contains("os error 28") {
++        return format!(
++            "Not enough space to prepare the game files: about {} needed ({error})",
++            gigabytes(needed)
++        );
++    }
++    error
 +}
 +
 +fn gigabytes(bytes: u64) -> String {
@@ -14523,7 +14580,8 @@ index 00000000..1d2a7a0c
 +
 +/// What `prepare` would copy from the jars with no Java, into `out` (cleaned first): the files
 +/// `pack-facts` leaves out of the pack because `assemble` makes them again.
-+pub fn derive(options: &Options, out: &Path, log: Log) -> Result<(), String> {
++/// Returns the client and server game jars it found and checked, for the packer to compare with.
++pub fn derive(options: &Options, out: &Path, log: Log) -> Result<(PathBuf, PathBuf), String> {
 +    let root = std::path::absolute(&options.root)
 +        .map_err(|e| format!("{}: {e}", options.root.display()))?;
 +    let lock = Lock::read(&root)?;
@@ -14534,7 +14592,7 @@ index 00000000..1d2a7a0c
 +    }
 +    mkdir(out)?;
 +    rust_stages(options, &root, out, &found, &lock, false, log, &|_| {})?;
-+    Ok(())
++    Ok((found.jars["client"].clone(), found.jars["server"].clone()))
 +}
 +
 +/// Prepares the game folder from the player's jars and the tables pack, with no Java; returns
@@ -14561,7 +14619,16 @@ index 00000000..1d2a7a0c
 +    };
 +    let client = &found.jars["client"];
 +    let server = &found.jars["server"];
-+    check_space(needed_bytes(&options.tables, client)?, options.free_bytes)?;
++    // Everything that can refuse comes before the folder is touched: a refusal must not cost the
++    // player a working folder.
++    check_template(
++        &read_template(&options.tables)?,
++        &lock.version,
++        &digest(client, "sha256")?,
++        &digest(server, "sha256")?,
++    )?;
++    let needed = needed_bytes(&options.tables, client)?;
++    check_space(needed, options.free_bytes)?;
 +    let created = !resources.exists();
 +    let _resources_lock = if same_dir(&resources, &root.join(".local"))? {
 +        None
@@ -14571,22 +14638,20 @@ index 00000000..1d2a7a0c
 +    log(&format!("Checked the game files{}", took(started)));
 +    let result = guarded(&resources, created, || {
 +        let mut manifest = place_tables(&options.tables, &resources)?;
-+        for (key, jar) in [("client_sha256", client), ("server_sha256", server)] {
-+            if manifest.get(key).and_then(Value::as_str) != Some(digest(jar, "sha256")?.as_str()) {
-+                return Err(format!(
-+                    "The tables pack was made from other game files ({key} differs)"
-+                ));
-+            }
-+        }
 +        let entries = rust_stages(
 +            prepare, &root, &resources, &found, &lock, true, log, progress,
 +        )?;
 +        for (key, value) in entries {
 +            manifest.insert(key, value);
 +        }
-+        write_json(&resources.join(MANIFEST), &manifest)?;
++        // Whole or not at all: a half-written manifest would read as a prepared folder.
++        let temporary = resources.join(format!("{MANIFEST}.tmp"));
++        write_json(&temporary, &manifest)?;
++        fs::rename(&temporary, resources.join(MANIFEST))
++            .map_err(|e| format!("{}: {e}", resources.join(MANIFEST).display()))?;
 +        check::write_stamp(&resources)
-+    });
++    })
++    .map_err(|e| explain(e, needed));
 +    result?;
 +    progress(1.0);
 +    log(&format!(
@@ -14600,6 +14665,7 @@ index 00000000..1d2a7a0c
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++    use crate::pyjson;
 +    use std::io::Write;
 +
 +    fn scratch(name: &str) -> PathBuf {
@@ -14726,6 +14792,57 @@ index 00000000..1d2a7a0c
 +    }
 +
 +    #[test]
++    fn assemble_removes_a_truncated_manifest_when_the_folder_existed() {
++        let dir = scratch("truncated");
++        let result: Result<(), String> = guarded(&dir, false, || {
++            fs::write(dir.join("horizon-resources.json"), b"{\"sche").unwrap();
++            Err("No space left on device (os error 28)".into())
++        });
++        assert!(result.is_err());
++        assert!(dir.exists());
++        assert!(!dir.join("horizon-resources.json").exists());
++        assert!(!dir.join(crate::STAMP).exists());
++    }
++
++    #[test]
++    fn assemble_names_the_room_needed_when_the_disk_fills() {
++        let said = explain(
++            "x/y.json: No space left on device (os error 28)".into(),
++            3 << 30,
++        );
++        assert!(
++            said.contains("Not enough space") && said.contains("3.0 GB"),
++            "{said}"
++        );
++        assert_eq!(explain("a stage failed".into(), 3 << 30), "a stage failed");
++    }
++
++    #[test]
++    fn assemble_refuses_a_pack_made_from_other_game_files() {
++        let template = |schema: i64, minecraft: &str, client: &str, server: &str| {
++            pyjson::loads(&format!(
++                "{{\"schema\": {schema}, \"minecraft\": \"{minecraft}\", \"client_sha256\": \"{client}\", \"server_sha256\": \"{server}\"}}"
++            ))
++            .unwrap()
++        };
++        let good = template(crate::SCHEMA, "26.3", "c", "s");
++        check_template(&good, "26.3", "c", "s").unwrap();
++        let other_client = check_template(&good, "26.3", "x", "s").unwrap_err();
++        assert!(other_client.contains("client_sha256"), "{other_client}");
++        assert!(check_template(&good, "26.3", "c", "x")
++            .unwrap_err()
++            .contains("server_sha256"));
++        assert!(check_template(&good, "26.4", "c", "s").is_err());
++        assert!(check_template(
++            &template(crate::SCHEMA + 1, "26.3", "c", "s"),
++            "26.3",
++            "c",
++            "s"
++        )
++        .is_err());
++    }
++
++    #[test]
 +    fn assemble_keeps_what_a_successful_body_wrote() {
 +        let dir = scratch("kept");
 +        let value = guarded(&dir, true, || {
@@ -14760,7 +14877,7 @@ index 00000000..1d2a7a0c
 +    }
 +}
 diff --git a/horizon/crates/horizon-prepare/src/lib.rs b/horizon/crates/horizon-prepare/src/lib.rs
-index 8c4d3b6f..47f577cf 100644
+index 8c4d3b6f..78b82788 100644
 --- a/horizon/crates/horizon-prepare/src/lib.rs
 +++ b/horizon/crates/horizon-prepare/src/lib.rs
 @@ -11,6 +11,7 @@
@@ -14788,10 +14905,22 @@ index 8c4d3b6f..47f577cf 100644
      archive
          .file_names()
          .map(|name| name.map(|name| name.into_owned()))
-@@ -786,6 +788,33 @@ type Entries = Vec<(&'static str, Value)>;
+@@ -786,6 +788,46 @@ type Entries = Vec<(&'static str, Value)>;
  /// idle: a 6-core laptop finished its other JVMs 20 s before the server lane.
  const SPLIT_BLOCKS_JOBS: usize = 6;
  
++/// The block tags of the jars (they must agree), written to `block-tags.json`. Plain jar text, so
++/// `assemble` makes it from the player's jars and the tables pack never carries it.
++fn block_tags(run: &Run) -> Result<Value, String> {
++    let prefix = "data/minecraft/tags/block/";
++    let tags = json_resources(&mut open_zip(&run.server)?, prefix)?;
++    if tags != json_resources(&mut open_zip(&run.client)?, prefix)? {
++        return Err("Reference block tags disagree".into());
++    }
++    write_json(&run.resources.join("block-tags.json"), &tags)?;
++    Ok(tags)
++}
++
 +/// The copy that needs no Java: the client's assets and data from the jar and the asset store,
 +/// and the world generator's bundle from the jars. `assemble` runs just this and `worldgen_tables`
 +/// on a phone. (The lane of `steps` opens its stage before calling it.)
@@ -14807,6 +14936,7 @@ index 8c4d3b6f..47f577cf 100644
 +        took(started)
 +    ));
 +    worldgen_bundles(run)?;
++    block_tags(run)?;
 +    Ok(vec![
 +        (
 +            "data_version",
@@ -14822,7 +14952,21 @@ index 8c4d3b6f..47f577cf 100644
  fn steps(
      run: &Run,
      lock: &artifacts::Lock,
-@@ -1242,26 +1271,7 @@ fn steps(
+@@ -798,12 +840,7 @@ fn steps(
+     let client_cp = run.client_classpath.as_str();
+ 
+     run.stage();
+-    let block_tags = "data/minecraft/tags/block/";
+-    let tags = json_resources(&mut open_zip(&run.server)?, block_tags)?;
+-    if tags != json_resources(&mut open_zip(&run.client)?, block_tags)? {
+-        return Err("Reference block tags disagree".into());
+-    }
+-    write_json(&root.join("block-tags.json"), &tags)?;
++    let tags = block_tags(run)?;
+     let tags = &tags;
+ 
+     let binding = run.oracle("VanillaBlockStateBindingOracle.java");
+@@ -1242,26 +1279,7 @@ fn steps(
      // the vanilla pack's icon (`pack.png`) for the pack screen.
      let files: pool::Lane<Entries> = Box::new(|| {
          run.stage();
@@ -14851,22 +14995,22 @@ index 8c4d3b6f..47f577cf 100644
  
      let mut lanes = vec![server, client, reports, files];
 diff --git a/horizon/crates/horizon-prepare/src/main.rs b/horizon/crates/horizon-prepare/src/main.rs
-index a54e0c23..7b54a0b1 100644
+index a54e0c23..06fc328a 100644
 --- a/horizon/crates/horizon-prepare/src/main.rs
 +++ b/horizon/crates/horizon-prepare/src/main.rs
 @@ -21,6 +21,8 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
         horizon-prepare --check [--root PATH] [--output PATH]
         horizon-prepare --launch-api [--root PATH]
         horizon-prepare compile-exporters [--root PATH]
-+       horizon-prepare pack-facts --output PATH --pack PATH --client-jar PATH --server-jar PATH [--prepare]
++       horizon-prepare pack-facts --output PATH --pack PATH [--prepare] [--server-jar PATH] [--minecraft-dir PATH]
 +       horizon-prepare assemble --tables PATH [--output PATH] [--root PATH] [--prepare] [--server-jar PATH] [--client-jar PATH] ...
         horizon-prepare sounds [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
         horizon-prepare panorama [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
         horizon-prepare fonts [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
-@@ -79,6 +81,66 @@ game is silent. Nothing is downloaded; it needs the version played once from the
+@@ -77,6 +79,69 @@ launcher's asset store into the same folder, checking every file. It is optional
+ game is silent. Nothing is downloaded; it needs the version played once from the official launcher.
+ ";
  
- /// The folder with research-lock.json: beside the executable in a release folder, else the
- /// current folder or one above it (a checkout, with the binary in target/).
 +/// `assemble`: prepares the game folder from the player's jars and `--tables`, with no Java.
 +fn assemble(
 +    prepare: horizon_prepare::Options,
@@ -14887,7 +15031,7 @@ index a54e0c23..7b54a0b1 100644
 +}
 +
 +/// `pack-facts`: packs the computed files of the prepared folder (`--output`) into `--pack`,
-+/// checked against the client jar (`--client-jar`) and the server jar (`--server-jar`).
++/// checked against the client and server game jars the preparer finds.
 +fn pack_facts(
 +    options: &horizon_prepare::Options,
 +    pack: Option<&Path>,
@@ -14898,17 +15042,12 @@ index a54e0c23..7b54a0b1 100644
 +        .output
 +        .as_deref()
 +        .ok_or("pack-facts needs --output (the prepared folder)")?;
-+    let jars: Vec<&Path> = [
-+        options.inputs.client_jar.as_deref(),
-+        options.server_jar.as_deref(),
-+    ]
-+    .into_iter()
-+    .flatten()
-+    .collect();
-+    if jars.is_empty() {
-+        return Err(
-+            "pack-facts needs --client-jar (and --server-jar) to check the pack against".into(),
-+        );
++    let stale = horizon_prepare::check(&options.root, resources)?;
++    if !stale.is_empty() {
++        return Err(format!(
++            "pack-facts needs a current prepared folder; it lacks: {}",
++            stale.join("; ")
++        ));
 +    }
 +    let manifest = std::fs::read_to_string(resources.join("horizon-resources.json"))
 +        .map_err(|e| format!("horizon-resources.json: {e}"))?;
@@ -14918,8 +15057,16 @@ index a54e0c23..7b54a0b1 100644
 +        .map(str::to_string)
 +        .ok_or("horizon-resources.json has no minecraft version")?;
 +    let derived = options.root.join(".local").join("tables-derived");
-+    horizon_prepare::assemble::derive(options, &derived, log)?;
-+    let index = horizon_prepare::tables::pack_facts(resources, &derived, &jars, &minecraft, pack)?;
++    // The packer compares with the game jars as the preparer checked them: the client jar and
++    // the server game jar (not the bundler jar a download names).
++    let (client, server) = horizon_prepare::assemble::derive(options, &derived, log)?;
++    let index = horizon_prepare::tables::pack_facts(
++        resources,
++        &derived,
++        &[client.as_path(), server.as_path()],
++        &minecraft,
++        pack,
++    )?;
 +    log(&format!(
 +        "Packed {} files for Minecraft {minecraft}",
 +        index.files.len()
@@ -14927,10 +15074,10 @@ index a54e0c23..7b54a0b1 100644
 +    Ok(pack.to_path_buf())
 +}
 +
+ /// The folder with research-lock.json: beside the executable in a release folder, else the
+ /// current folder or one above it (a checkout, with the binary in target/).
  fn default_root() -> Option<PathBuf> {
-     let beside = std::env::current_exe()
-         .ok()
-@@ -107,11 +169,22 @@ fn main() -> ExitCode {
+@@ -107,11 +172,22 @@ fn main() -> ExitCode {
      let mut complete = false;
      let mut json = false;
      let mut launch_api = false;
@@ -14954,7 +15101,7 @@ index a54e0c23..7b54a0b1 100644
          )
      });
      while let Some(arg) = args.next() {
-@@ -131,8 +204,12 @@ fn main() -> ExitCode {
+@@ -131,8 +207,12 @@ fn main() -> ExitCode {
                      .ok_or_else(|| format!("{name} needs a path")),
              }
          };
@@ -14968,7 +15115,7 @@ index a54e0c23..7b54a0b1 100644
                  Err(format!("{flag} is for preparing, not for asset copying"))
              }
              "--prepare" if inline.is_none() => {
-@@ -152,6 +229,8 @@ fn main() -> ExitCode {
+@@ -152,6 +232,8 @@ fn main() -> ExitCode {
              "--assets-dir" => value("--assets-dir").map(|v| options.inputs.assets_dir = Some(v)),
              "--java-home" => value("--java-home").map(|v| options.java_home = Some(v)),
              "--root" => value("--root").map(|v| root = Some(v)),
@@ -14977,7 +15124,7 @@ index a54e0c23..7b54a0b1 100644
              "--output" => value("--output").map(|v| options.output = Some(v)),
              "--check" if inline.is_none() => {
                  check = true;
-@@ -239,6 +318,8 @@ fn main() -> ExitCode {
+@@ -239,6 +321,8 @@ fn main() -> ExitCode {
          }
      };
      let result = match assets.as_deref().and_then(|a| a.to_str()) {
@@ -14988,10 +15135,10 @@ index a54e0c23..7b54a0b1 100644
          Some(kind @ ("sounds" | "panorama" | "fonts" | "packs" | "languages")) => {
 diff --git a/horizon/crates/horizon-prepare/src/tables.rs b/horizon/crates/horizon-prepare/src/tables.rs
 new file mode 100644
-index 00000000..32d97052
+index 00000000..82eedf52
 --- /dev/null
 +++ b/horizon/crates/horizon-prepare/src/tables.rs
-@@ -0,0 +1,417 @@
+@@ -0,0 +1,448 @@
 +//! The tables pack (`horizon-prepare pack-facts`): only what the Java exporters and the data
 +//! generator compute, packed so a phone with no JVM can assemble a game folder from it.
 +//!
@@ -15090,6 +15237,9 @@ index 00000000..32d97052
 +    let mut data = Vec::new();
 +    for name in names {
 +        if name.starts_with("assets/")
++            || name.starts_with("sounds/")
++            || name == "asset-index.json"
++            || name == crate::LOCK
 +            || name == "pack.png"
 +            || name == "horizon-resources.json"
 +            || name == STAMP
@@ -15316,6 +15466,34 @@ index 00000000..32d97052
 +        )
 +        .unwrap_err();
 +        assert!(err.contains("sneaky.json"), "{err}");
++    }
++
++    #[test]
++    fn pack_leaves_out_files_that_are_not_computed() {
++        let dir = scratch("notcomputed");
++        let jar = prepared(&dir);
++        let res = dir.join("res");
++        for name in [
++            crate::LOCK,
++            "asset-index.json",
++            "sounds/ding.ogg",
++            "assets/x.json",
++        ] {
++            let p = res.join(name);
++            fs::create_dir_all(p.parent().unwrap()).unwrap();
++            fs::write(p, b"not the tables, and not for the pack at all").unwrap();
++        }
++        let out = dir.join("pack.zip");
++        let index = pack_facts(&res, &dir.join("derived"), &[&jar], "26.3", &out).unwrap();
++        let names: Vec<&str> = index.files.iter().map(|(n, _)| n.as_str()).collect();
++        for bad in [
++            crate::LOCK,
++            "asset-index.json",
++            "sounds/ding.ogg",
++            "assets/x.json",
++        ] {
++            assert!(!names.contains(&bad), "{bad} was packed: {names:?}");
++        }
 +    }
 +
 +    #[test]

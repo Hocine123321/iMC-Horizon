@@ -7,6 +7,7 @@
 #import "AccountClient.h"
 #import "Downloader.h"
 #import "DownloadRate.h"
+#import "Assembler.h"
 #import "MarketClient.h"
 #import "MarketIndex.h"
 #import "MarketInstaller.h"

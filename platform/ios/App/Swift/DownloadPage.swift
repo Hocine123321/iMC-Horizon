@@ -31,15 +31,12 @@ final class DownloadCenter: ObservableObject {
 
     var busy: Bool { [.gate, .looking, .checking, .downloading, .fetchingPack, .assembling, .verifying].contains(phase) }
     var gameFolder: String { (model.root as NSString).appendingPathComponent("minecraft") }
-    /// A file named developer-download in the Horizon folder skips the account check (for testing only).
-    var overrideOn: Bool { FileManager.default.fileExists(atPath: (model.root as NSString).appendingPathComponent("developer-download")) }
     var fraction: Double { if let f = stepFraction { return f }; return bytesTotal > 0 ? min(1, Double(bytesDone) / Double(bytesTotal)) : 0 }
 
     func start() {
         guard !busy else { return }
         refusal = nil
         error = nil
-        if overrideOn { begin(); return }
         guard HZAccountStore.shared().account() != nil else {
             refusal = "Sign in first. Open Account and sign in with the Microsoft account that owns Minecraft: Java Edition."
             return
