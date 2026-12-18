@@ -200,7 +200,7 @@ final class AccentLook: ObservableObject {
         colour2 = Prefs.shared.colour2
         lightweight = Self.resolve()
         blockStyle = Prefs.shared.blockStyle
-        watch =Prefs.shared.objectWillChange
+        watch = Prefs.shared.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sync() }
         powerWatch = NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
