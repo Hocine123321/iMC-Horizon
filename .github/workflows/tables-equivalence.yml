@@ -53,7 +53,7 @@ jobs:
       - name: Prepare with Java (the reference)
         working-directory: horizon
         run: |
-          ./target/release/horizon-prepare --complete --root . \
+          ./target/release/horizon-prepare --prepare --complete --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --output "$RUNNER_TEMP/prepared"
 
