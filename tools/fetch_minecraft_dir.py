@@ -46,6 +46,26 @@ def check_manifest(sha1, lock):
         sys.exit(f"The version JSON Mojang serves ({sha1}) is not one research-lock.json accepts")
 
 
+def describe_republish(sha1, meta, game):
+    """(jars_unchanged, text) for a version JSON the lock does not know: what horizon/tools/ci/mojang_republish.py
+    reports. The jars and the Java major are compared with the lock; libraries are not in the lock and are not checked."""
+    found = {
+        "client_sha1": meta.get("downloads", {}).get("client", {}).get("sha1"),
+        "server_sha1": meta.get("downloads", {}).get("server", {}).get("sha1"),
+        "java_major": meta.get("javaVersion", {}).get("majorVersion"),
+    }
+    changed = sorted(key for key, value in found.items() if value != game.get(key))
+    if changed:
+        return False, f"Mojang republished the version JSON ({sha1}) and these differ from the lock: {', '.join(changed)}. Do not accept."
+    snippet = {"accepted_manifest_sha1": game.get("accepted_manifest_sha1", []) + [sha1]}
+    asset_index = meta.get("assetIndex", {}).get("sha1")
+    if asset_index and asset_index not in game.get("accepted_asset_index_sha1", []):
+        snippet["accepted_asset_index_sha1"] = game.get("accepted_asset_index_sha1", []) + [asset_index]
+    return True, ("Mojang republished the version JSON (" + sha1 + "). Client jar, server jar and Java major match the lock "
+                  "(libraries are not in the lock and were not checked). To accept it, set in research-lock.json minecraft:\n"
+                  + json.dumps(snippet, indent=2))
+
+
 def fetch(url, destination, sha1):
     if destination.exists() and hashlib.sha1(destination.read_bytes()).hexdigest() == sha1:
         return
@@ -69,7 +89,15 @@ def main():
     version = game["version"]
     index = json.load(urllib.request.urlopen(MANIFEST, timeout=120))
     entry = next(v for v in index["versions"] if v["id"] == version)
-    check_manifest(entry["sha1"], lock)
+    try:
+        check_manifest(entry["sha1"], lock)
+    except SystemExit as refusal:
+        # Say whether the jars are the pinned ones, so the owner can decide on the lock; still refuse.
+        request = urllib.request.Request(entry["url"], headers={"User-Agent": "imc-ci/0.1"})
+        data = urllib.request.urlopen(request, timeout=120).read()
+        if hashlib.sha1(data).hexdigest() == entry["sha1"]:
+            print(describe_republish(entry["sha1"], json.loads(data), game)[1])
+        raise refusal
     fetch(entry["url"], args.out / "versions" / version / f"{version}.json", entry["sha1"])
     meta = json.loads((args.out / "versions" / version / f"{version}.json").read_text())
     for kind, key, destination in (

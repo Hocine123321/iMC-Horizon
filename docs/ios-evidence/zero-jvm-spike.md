@@ -15,7 +15,7 @@ Zero is OpenJDK's portable bytecode interpreter: no JIT and no generated machine
 
 On a macOS arm64 runner, with upstream `jdk25u` at tag `jdk-25.0.5.0.3-ga` and no iOS patches (so it measures interpreter speed and memory, not iOS risk):
 
-1. Builds Zero (`--with-jvm-variants=zero`, libffi from Homebrew, headless).
+1. Builds Zero (`--with-jvm-variants=zero`, libffi from Homebrew; the headless-only switch is not supported on macOS).
 2. Times `horizon-prepare compile-exporters` on it (`/usr/bin/time -l`: wall time, peak memory).
 3. Times the whole preparation on it, with a 200 minute cap (`continue-on-error`, so a timeout is a recorded result, not a lost run).
 

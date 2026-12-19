@@ -35,5 +35,25 @@ class Libraries(unittest.TestCase):
             f.check_manifest("c", lock)
 
 
+class Republish(unittest.TestCase):
+    GAME = {"client_sha1": "c1", "server_sha1": "s1", "java_major": 25, "accepted_manifest_sha1": ["old"]}
+
+    def meta(self, client="c1", server="s1", java=25):
+        return {"downloads": {"client": {"sha1": client}, "server": {"sha1": server}},
+                "javaVersion": {"majorVersion": java}, "assetIndex": {"sha1": "ai"}}
+
+    def test_unchanged_jars_are_reported_with_a_snippet_to_paste(self):
+        unchanged, text = f.describe_republish("new", self.meta(), self.GAME)
+        self.assertTrue(unchanged)
+        self.assertIn('"accepted_manifest_sha1": [\n    "old",\n    "new"', text)
+        self.assertIn("ai", text)
+
+    def test_a_changed_jar_is_named_and_gets_no_snippet(self):
+        unchanged, text = f.describe_republish("new", self.meta(server="s2"), self.GAME)
+        self.assertFalse(unchanged)
+        self.assertIn("server_sha1", text)
+        self.assertNotIn("accepted_manifest_sha1", text)
+
+
 if __name__ == "__main__":
     unittest.main()
