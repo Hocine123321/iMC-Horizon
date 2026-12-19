@@ -81,8 +81,7 @@ jobs:
         working-directory: horizon
         run: |
           ./target/release/horizon-prepare sounds --root "$RUNNER_TEMP/root2" \
-            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
-            --output "$RUNNER_TEMP/assembled"
+            --minecraft-dir "$RUNNER_TEMP/mc" --output "$RUNNER_TEMP/assembled"
 
       - name: What each folder lacks (the extras the copy only logs when missing)
         working-directory: horizon
