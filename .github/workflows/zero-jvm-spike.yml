@@ -54,11 +54,11 @@ jobs:
           JDK_TAG: ${{ inputs.jdk_tag }}
         run: git clone --depth 1 --branch "$JDK_TAG" https://github.com/openjdk/jdk25u zero-src
 
-      - name: Configure and build Zero (release; --enable-headless-only is refused on macOS)
+      - name: Configure and build Zero (release, warnings not errors)
         working-directory: zero-src
         run: |
           bash configure --with-jvm-variants=zero --with-libffi="$(brew --prefix libffi)" \
-            --with-boot-jdk="$JAVA_HOME" --with-debug-level=release \
+            --with-boot-jdk="$JAVA_HOME" --with-debug-level=release --disable-warnings-as-errors \
             --with-native-debug-symbols=none 2>&1 | tail -40
           make images JOBS=$(sysctl -n hw.ncpu) 2>&1 | tee ../zero-build.log | tail -30
           exit ${PIPESTATUS[0]}

@@ -53,7 +53,7 @@ jobs:
       - name: Prepare with Java (the reference)
         working-directory: horizon
         run: |
-          ./target/release/horizon-prepare --prepare --root . \
+          ./target/release/horizon-prepare --complete --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --output "$RUNNER_TEMP/prepared"
 
@@ -74,6 +74,15 @@ jobs:
           ./target/release/horizon-prepare assemble --prepare --root "$RUNNER_TEMP/root2" \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --tables "$RUNNER_TEMP/tables.zip" --output "$RUNNER_TEMP/assembled"
+
+      # `assemble` leaves the sounds (about 380 MB, optional for the iOS verifier) to the same Rust step the
+      # desktop's --complete runs, so the reference (--complete) and the assembled folder are compared whole.
+      - name: Add the sounds to the assembled folder (Rust, no Java)
+        working-directory: horizon
+        run: |
+          ./target/release/horizon-prepare sounds --root "$RUNNER_TEMP/root2" \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --output "$RUNNER_TEMP/assembled"
 
       - name: What each folder lacks (the extras the copy only logs when missing)
         working-directory: horizon
