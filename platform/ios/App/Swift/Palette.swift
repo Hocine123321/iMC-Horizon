@@ -26,14 +26,19 @@ enum Palette {
     static let warn = dyn(0xFBBF24, 0xB45309)
 }
 
-// MARK: - Block style ("Redstone on stone")
+// MARK: - Block style (stone and the picked accent)
 
-/// The optional second look (Settings > Look > Block style): flat stone greys, one loud redstone red, 2 pt borders and
+/// The optional second look (Settings > Look > Block style): flat stone greys, the picked accent colour, 2 pt borders and
 /// bevelled buttons, like the blocks of the game. The glass look stays the default; nothing below is read unless it is on.
 extension Palette {
-    static let redstone = dyn(0xFF3B30, 0xD4180E)
-    /// Text and symbols that sit on a redstone fill.
-    static let onRedstone = dyn(0x0A0A0A, 0xFFFFFF)
+    /// Black or white text, whichever reads better on `fill` in this appearance. Pure luma on the resolved colour, so any
+    /// picked accent works (a yellow gets black text, a navy gets white).
+    static func readable(on fill: Color, scheme: ColorScheme) -> Color {
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .light ? .light : .dark)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(fill).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6 ? Color.black : Color.white
+    }
     static let stoneGround = dyn(0x0A0A0A, 0xE6E6E6)
     static let stoneSurface = dyn(0x161616, 0xFFFFFF)
     static let stoneRaised = dyn(0x242424, 0xD4D4D4)

@@ -72,7 +72,7 @@ final class Prefs: ObservableObject {
     /// ... and also on their own while Low Power Mode is on.
     @Published var lightweightAuto: Bool { didSet { LauncherFile.set("lightweightAuto", String(lightweightAuto)) } }
 
-    /// The optional Block style (flat stone, redstone red, bevelled buttons). Off: the Liquid Glass look.
+    /// The optional Block style (flat stone, the picked accent colour, bevelled buttons). Off: the Liquid Glass look.
     @Published var blockStyle: Bool { didSet { LauncherFile.set("blockStyle", String(blockStyle)) } }
 
     // Game
@@ -91,6 +91,8 @@ final class Prefs: ObservableObject {
 
     // Developer options (unlocked by tapping the app mark in About three times; see DeveloperPage.swift)
     @Published var devMode: Bool { didSet { LauncherFile.set("devMode", String(devMode)) } }
+    /// Developer options > In testing: download Minecraft and prepare it on this phone. Written, never run on a phone.
+    @Published var devGameDownload: Bool { didSet { LauncherFile.set("devGameDownload", String(devGameDownload)) } }
 
     // Marketplace
     @Published var useModrinth: Bool { didSet { HZPrefs.setUseModrinth(useModrinth) } }
@@ -143,6 +145,7 @@ final class Prefs: ObservableObject {
         highRefresh = LauncherFile.flag("highRefresh", default: true)
         confirmPlay = LauncherFile.flag("confirmPlay", default: true)
         devMode = LauncherFile.flag("devMode", default: false)
+        devGameDownload = LauncherFile.flag("devGameDownload", default: false)
         keepAwake = LauncherFile.flag("keepAwake", default: true)
         useModrinth = HZPrefs.useModrinth()
         showMods = HZPrefs.showMods()
@@ -169,6 +172,7 @@ final class Prefs: ObservableObject {
         confirmPlay = true
         keepAwake = true
         devMode = false
+        devGameDownload = false
         opensGameDirectly = false
         inProcessPlay = true
         checkUpdates = true
@@ -218,23 +222,30 @@ final class AccentLook: ObservableObject {
         if l != lightweight { lightweight = l }
         if p.blockStyle != blockStyle { blockStyle = p.blockStyle }
     }
-    // The Block style has one accent, redstone red, whatever colour pair is picked for the glass look.
-    var brand: Color { blockStyle ? Palette.redstone : Palette.dynamic(hex: colour1) }
-    var brand2: Color { blockStyle ? Palette.redstone : Palette.dynamic(hex: colour2) }
-    var brandDeep: Color { blockStyle ? Palette.redstone : Palette.deep(hex: colour1) }
-    var brand2Deep: Color { blockStyle ? Palette.redstone : Palette.deep(hex: colour2) }
+    // The Block style uses the picked colour pair like the glass look does (it used to be pinned to redstone red).
+    var brand: Color { Palette.dynamic(hex: colour1) }
+    var brand2: Color { Palette.dynamic(hex: colour2) }
+    var brandDeep: Color { Palette.deep(hex: colour1) }
+    var brand2Deep: Color { Palette.deep(hex: colour2) }
 }
 
 enum Haptics {
     // One generator of each kind, kept: making a new one for every tap costs a round trip to the haptics daemon, and
     // the first impact after a pause is late. `prepare()` after a tap keeps the engine awake for the next one.
     private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
     private static let selection = UISelectionFeedbackGenerator()
     private static let notification = UINotificationFeedbackGenerator()
 
     static func tap() {
         guard Prefs.shared.haptics else { return }
         light.impactOccurred(); light.prepare()
+    }
+    /// The Block style's buttons click as they go down, like a key (the press, not the release, which the action's own
+    /// `tap()` or `success()` already marks).
+    static func blockDown() {
+        guard Prefs.shared.haptics else { return }
+        rigid.impactOccurred(); rigid.prepare()
     }
     static func select() {
         guard Prefs.shared.haptics else { return }

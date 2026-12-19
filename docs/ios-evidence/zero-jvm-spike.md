@@ -34,3 +34,7 @@ Zero builds (2026-12-19, run 50472269109): `java -version` reports `OpenJDK 64-B
 ## Recommendation
 
 None until the table is filled in. The owner decides what follows.
+
+## Run 50499914319 (2026-12-19): fast, but not proven
+
+The whole preparation on Zero finished in about 19 s wall with about 480 MB peak (macOS runner, interpreted mode). The same preparation with Temurin in a fresh copy of the tree, compared file by file, differed in 6 files, so Zero's output is not yet trusted. Which files differ, and whether it is real (an interpreter bug) or an ordering/timestamp difference, is not diagnosed. Next: print a content diff of the differing files in the workflow before drawing any conclusion. Peak memory and time are from the runner, not an A14.

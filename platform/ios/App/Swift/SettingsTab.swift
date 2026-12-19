@@ -65,7 +65,7 @@ struct SettingsTab: View {
                         GlassGroup {
                             link(.look, "paintpalette.fill", .brand, "Look", "Appearance, colours, haptics.")
                             Sep()
-                            link(.game, "gamecontroller.fill", .brand, "Game", "Start-up, Play, updates.")
+                            link(.game, "gamecontroller.fill", .brand, "Game", "Start-up, Play, frame rate.")
                             Sep()
                             link(.marketplace, "shippingbox.fill", .brand, "Marketplace", "What the Packs tab shows.")
                         }
@@ -218,7 +218,7 @@ struct LookSettingsPage: View {
             SectionLabel("Style")
             GlassGroup {
                 ToggleRow(symbol: "cube.fill", title: "Block style",
-                          detail: "Flat stone greys, redstone red and bevelled buttons, like the game's blocks. It replaces the colour theme while it is on.",
+                          detail: "Flat stone greys, 2 pt borders and bevelled buttons, like the game's blocks. Your colours still set the accent.",
                           isOn: $prefs.blockStyle)
             }
             SectionLabel("Colours")
@@ -264,18 +264,12 @@ struct LookSettingsPage: View {
                 ToggleRow(symbol: "battery.25percent", tone: .brand, title: "Also in Low Power Mode",
                           detail: "Switches to lightweight visuals by itself while Low Power Mode is on.",
                           isOn: $prefs.lightweightAuto)
-                Sep()
-                ToggleRow(symbol: "speedometer", tone: .brand, title: "High refresh rate",
-                          detail: "Lets the game run above 60 FPS on a 120 Hz screen (iPhone 13 Pro and later). Set Max Framerate in the game's video settings. Uses more battery.",
-                          isOn: $prefs.highRefresh)
             }
             SectionLabel("Feel")
             GlassGroup {
-                ToggleRow(symbol: "hand.tap.fill", title: "Haptics", detail: "A light tap on buttons and tabs.", isOn: $prefs.haptics)
+                ToggleRow(symbol: "hand.tap.fill", title: "Haptics", detail: "A light tap on buttons and tabs, and a click as a Block style button goes down.", isOn: $prefs.haptics)
                 Sep()
                 ToggleRow(symbol: "wind", tone: .brand, title: "Reduce motion", detail: "No bounce on switches and tabs.", isOn: $prefs.reduceMotion)
-                Sep()
-                ToggleRow(symbol: "list.bullet", title: "Compact lists", detail: "Marketplace rows without the description line.", isOn: $prefs.compactLists)
             }
         }
     }
@@ -388,14 +382,11 @@ struct GameSettingsPage: View {
                           detail: "Shows a question before the game starts.",
                           isOn: $prefs.confirmPlay)
             }
-            SectionLabel("Updates")
+            SectionLabel("Display")
             GlassGroup {
-                ToggleRow(symbol: "arrow.down.app.fill", title: "Check for updates",
-                          detail: "Asks GitHub for new versions when the launcher opens. Nothing about you is sent.",
-                          isOn: $prefs.checkUpdates)
-                ToggleRow(symbol: "testtube.2", title: "Include beta and alpha builds",
-                          detail: "Test builds can break the game. Leave this off to be offered only full releases.",
-                          isOn: $prefs.includeTestBuilds)
+                ToggleRow(symbol: "speedometer", tone: .brand, title: "High refresh rate",
+                          detail: "Lets the game run above 60 FPS on a 120 Hz screen (iPhone 13 Pro and later). Set Max Framerate in the game's video settings. Uses more battery.",
+                          isOn: $prefs.highRefresh)
             }
             SectionLabel("Downloads")
             GlassGroup {
@@ -405,12 +396,6 @@ struct GameSettingsPage: View {
                           isOn: $prefs.keepAwake)
                     .disabled(!Features.gameDownload)
                     .opacity(Features.gameDownload ? 1 : 0.45)
-            }
-            SectionLabel("Account")
-            GlassGroup {
-                ToggleRow(symbol: "person.crop.square.fill", tone: .brand, title: "Show my Minecraft head",
-                          detail: "Loads your skin from Mojang to show on the Account page.",
-                          isOn: $prefs.showHead)
             }
         }
     }
@@ -442,6 +427,8 @@ struct MarketplaceSettingsPage: View {
                 ToggleRow(symbol: "square.grid.2x2.fill", tone: .brand, title: "Show everything else",
                           detail: "Adds an Everything tab, with kinds the app can't install yet.",
                           isOn: $prefs.showOtherKinds)
+                Sep()
+                ToggleRow(symbol: "list.bullet", title: "Compact lists", detail: "Marketplace rows without the description line.", isOn: $prefs.compactLists)
             }
             SectionLabel("Installing")
             GlassGroup {

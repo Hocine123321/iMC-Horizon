@@ -33,7 +33,7 @@ The device that decides is the owner's **iPhone 12** (A14, 4 GB). A faster phone
 | Render distance, simulation distance | Options; Mobile preset | The biggest single cost driver in most voxel games; the first thing to measure at 4, 8 and 12. |
 | Resolution scale and dynamic resolution | Graphics > General (`ResolutionScale`, `DynamicResolution`) | Cuts GPU work per pixel. A visible trade. |
 | Present mode and pacing | Graphics > Advanced (`PresentMode`, `Pacing`) | What the frame rate is tied to; 60 versus 120 Hz also needs `CADisableMinimumFrameDurationOnPhone`. **To check on the phone.** |
-| Safe Mode | Settings > Graphics > iMC | Gives memory back (render distance, far terrain, resolution) when iOS says the phone is short. Thresholds are guesses until measured. **Since 2026-12-14 it also steps down on heat** (iOS `thermalState`: serious takes half the allowed steps, critical all, fair none; quality returns after 2 minutes at nominal; `HORIZON_CHANGES.md`). Not measured on a phone; the thresholds are a first guess. |
+| Safe Mode | Settings > Graphics > iMC | **On by default since 2026-12-19** (owner's call; `autoPerformance:false` keeps it off). Gives memory back (render distance, far terrain, resolution) when iOS says the phone is short. Thresholds are guesses until measured. **Since 2026-12-14 it also steps down on heat** (iOS `thermalState`: serious takes half the allowed steps, critical all, fair none; quality returns after 2 minutes at nominal; `HORIZON_CHANGES.md`). Not measured on a phone; the thresholds are a first guess. |
 | Phone preset | iMC > Presets | Mobile, Battery saver; sets many of the above in one tap. |
 | Worker threads, upload budget, chunk updates | Graphics > Performance | The A14 has 2 fast and 4 efficient cores; the defaults were set for desktops. |
 | Far terrain / LOD, shader packs, blue map | Off on the phone by default | Large memory and GPU cost; keep off. |
@@ -98,7 +98,7 @@ In this order, each as one measured change against the baseline:
 
 ## Phase 4: keep it from getting worse
 
-- Every kept change gets one line in `docs/ios-evidence/perf-log.md`: what, why, before, after, build number.
+- Every kept change gets one line in `docs/ios-evidence/perf-log.md` (created with the first kept change; none yet): what, why, before, after, build number.
 - The baseline route is rerun after each larger change, and before a release the owner cares about.
 - Once there are numbers, CI can compare the engine's own benchmark (`--benchmark`) against a stored result; that needs a runner that can run it, so it
   is a later step (M22).

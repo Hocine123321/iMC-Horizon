@@ -59,6 +59,13 @@
         }
         if (signature) [HZTheme setSetting:signature for:@"filesOK"];
     }
+    // The engine reads registries.json before anything else and exits when it is missing (issue #21). Its own test only asks for
+    // the manifest, so a folder with the manifest and nothing else passed and then crashed the game at once.
+    NSDictionary *registries = [fm attributesOfItemAtPath:[_resources stringByAppendingPathComponent:@"registries.json"] error:nil];
+    if (!registries || [registries fileSize] == 0) {
+        if (problem) *problem = @"registries.json is not in the resources folder.";
+        return HZFilesDamaged;
+    }
     for (NSString *name in [fm contentsOfDirectoryAtPath:_resources error:nil]) {
         if (![name.pathExtension isEqualToString:@"json"]) continue;
         NSDictionary *a = [fm attributesOfItemAtPath:[_resources stringByAppendingPathComponent:name] error:nil];

@@ -68,5 +68,5 @@ check("a failed ownership check is not reported as not owning", "reachable, owns
 check("a stop cancels the preparation", "prepareTask?.cancel()" in page)
 check("the pack file is removed when it is no longer needed", "removeItem" in page)
 
-check("Features.gameDownload stays false", re.search(r"static let gameDownload = false", features) is not None)
+check("Features.gameDownload is off unless the Developer options switch is on", re.search(r"static var gameDownload: Bool \{ Prefs\.shared\.devGameDownload \}", features) is not None)
 sys.exit(1 if fails else 0)

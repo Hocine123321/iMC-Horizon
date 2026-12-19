@@ -86,7 +86,7 @@ for Metal reasons will also need it.
 (returns `None` on iOS) and a test. On iOS winit takes `inner_size` as the `UIWindow` frame from the
 screen's corner, so a desktop-sized request hangs off the edges. Three call sites use it instead of
 `.with_inner_size(...)`:
-- `crates/horizon-client/src/game/loading_screen.rs` (`Loading::new`)
+- `crates/horizon-client/src/game/runtime/loading_screen.rs` (`Loading::new`)
 - `crates/horizon-client/src/game/window_handler.rs` (`resumed`)
 - `crates/horizon-client/src/game/no_resources.rs` (the "no game files" window)
 
@@ -244,7 +244,7 @@ Three things that were wrong on the phone, fixed together because they share fil
 | File | Lines | What it is |
 |---|---|---|
 | `crates/horizon-client-input/src/touch_layout.rs` | 728 | Pure: where each on-screen button sits (`Slot`: move, scale, opacity, shown), saved as the **difference from the built-in layout** in `horizon-touch-layout.txt` (an unedited layout writes nothing and places every button bit-for-bit as before). Also `back` (the Back button's rectangle and what a tap does) and `editor` (the panel's rectangles and the size/opacity steps). 27 tests. |
-| `crates/horizon-client/src/game/touch_editor.rs` | 475 | The editor screen: the real buttons drawn on a dimmed stage, drag to move, a panel on the right (size, fade, hide, reset, Cancel, Done). Cancel puts back the arrangement it opened with. |
+| `crates/horizon-client/src/game/interface/touch_editor.rs` | 475 | The editor screen: the real buttons drawn on a dimmed stage, drag to move, a panel on the right (size, fade, hide, reset, Cancel, Done). Cancel puts back the arrangement it opened with. |
 
 ### I2. Hooks into existing files
 | File | Change |
@@ -412,8 +412,8 @@ and unit tested in the render and input crates; the game crate edits are checked
 | `crates/horizon-client-render/src/options_ui.rs` | Removed: `Page::Imc`, its row builder, its button on Horizon Settings, its title and tooltip, `Act::Imc`, `Act::ImcReset`, `Act::TouchEditor`, `Act::TouchCalibrate`, `Act::MobilePreset`, their tooltips and four click handlers. Added: `Page::GraphicsImc` (the Video screen opened on its iMC page), its arms beside `GraphicsHdr`, and the `Action::Imc` handler in `graphics_events` (the four old actions, plus `Extra buttons` pushing `Page::TouchButtons`). The old page test became "every item is a row of the iMC page, and Horizon Settings has no button for it". |
 | `crates/horizon-client-render/src/ios_unused.rs` | `GraphicsImc` in the "page is used" arm (replaces `Imc`). |
 | `crates/horizon-client/assets/horizon/lang/en_us.json` | Ten keys: the page name and its about line, the group headers that had no key, one blocked reason, and the tooltips of Extra buttons and Reset. |
-| `crates/horizon-client/src/game/touch_editor.rs` | Leaving the editor reopens `Page::GraphicsImc` (was `Page::Imc`). |
-| `crates/horizon-client/src/game/control.rs` | The control socket's options page name `graphics-imc`. |
+| `crates/horizon-client/src/game/interface/touch_editor.rs` | Leaving the editor reopens `Page::GraphicsImc` (was `Page::Imc`). |
+| `crates/horizon-client/src/game/runtime/control.rs` | The control socket's options page name `graphics-imc`. |
 
 Sections D, I, J and K name `Page::Imc`, `Act::Imc` and the old buttons; they are replaced by this
 section. **Re-apply:** the `graphics_ui.rs` additions are self-contained; let the compiler list each
@@ -433,9 +433,9 @@ Quit Game). Written and unit tested in the input crate (4 tests); the other edit
 | `horizon/crates/horizon-client-input/src/ios_hold.rs` | **New, 252 lines with tests.** A process-wide state (`Disarmed`, `Waiting`, `Released`, `Cancelled`) behind a mutex and condvar: `arm`, `armed`, `play`, `cancel`, `state`, `wait_for_play`. No unsafe code, no dependency. |
 | `horizon/crates/horizon-client-input/src/lib.rs` | `pub mod ios_hold;` |
 | `horizon/crates/horizon-client/src/client_lib.rs` | `pub use horizon_client_input::ios_hold;` so the bridge reaches it as `horizon_client::ios_hold` and `Cargo.toml` and `Cargo.lock` do not change. |
-| `horizon/crates/horizon-client/src/game/startup_menu.rs` | `spawn_loader`: the loader thread first calls `ios_hold::wait_for_play()`. Unarmed it returns at once. If the hold is cancelled it sends `Done(Err)` and ends. |
+| `horizon/crates/horizon-client/src/game/interface/startup_menu.rs` | `spawn_loader`: the loader thread first calls `ios_hold::wait_for_play()`. Unarmed it returns at once. If the hold is cancelled it sends `Done(Err)` and ends. |
 | `horizon/crates/horizon-client/src/game.rs` | `run_with`: the "prepared files are missing" early return is skipped while the hold is armed (the window must exist first; the launcher only lets Play through with usable files, and the loader fails with its own message otherwise). `Options::read`: the `--session-file` read is skipped while armed. New `Options::apply_late_session`, the same read run after Play. |
-| `horizon/crates/horizon-client/src/game/loading_screen.rs` | `Loading::finish` calls `options.apply_late_session()` first (a no-op unless the hold was armed). Why: the engine refuses a session file older than two minutes and the launcher writes it at Play, not at app start. |
+| `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` | `Loading::finish` calls `options.apply_late_session()` first (a no-op unless the hold was armed). Why: the engine refuses a session file older than two minutes and the launcher writes it at Play, not at app start. |
 | `horizon/platform/ios-bridge/src/lib.rs` | Four exported C functions: `horizon_ios_arm_hold`, `horizon_ios_play`, `horizon_ios_cancel_hold`, `horizon_ios_hold_state`. |
 
 **Re-apply:** copy `ios_hold.rs`, add the two one-line exports, and put the three small hooks where the loader
@@ -455,8 +455,8 @@ the `App::Idle` state that drops the game and shows the launcher, and the bridge
 | File | Change |
 |---|---|
 | `horizon/crates/horizon-client-input/src/ios_hold.rs` | The four functions above and two tests. |
-| `horizon/crates/horizon-client/src/game/startup_menu.rs` | `menu_action`: `Action::Quit if ios_hold::request_quit() => {}` before the old arm. |
-| `horizon/crates/horizon-client/src/game/world_session.rs` | `title_action`: the same guard before `Action::Quit => event_loop.exit()`. |
+| `horizon/crates/horizon-client/src/game/interface/startup_menu.rs` | `menu_action`: `Action::Quit if ios_hold::request_quit() => {}` before the old arm. |
+| `horizon/crates/horizon-client/src/game/world/world_session.rs` | `title_action`: the same guard before `Action::Quit => event_loop.exit()`. |
 
 ### P.3 Orientation while the app waits for Play (2026-11-11, fix for the start-up swap)
 
@@ -470,8 +470,8 @@ Unarmed (every other build and run) both calls answer "no" and the window is lan
 |---|---|
 | `horizon/crates/horizon-client-input/src/ios_hold.rs` | `window_starts_portrait()` and `take_landscape_switch()` (one unit test, 7 in all). |
 | `horizon/crates/horizon-client-input/src/window.rs` | `with_horizon_icon`: iOS window orientation is Portrait while `window_starts_portrait()`, else Landscape as before. |
-| `horizon/crates/horizon-client/src/game/loading_screen.rs` | `Loading::about_to_wait`: iOS only, `take_landscape_switch()` then `set_valid_orientations(Landscape)`. |
-| `horizon/crates/horizon-client/src/game/loading_screen.rs` | `Loading::about_to_wait` and `Loading::draw`: while `ios_hold::state()` is `Waiting` (Play without closing the app, waiting behind the launcher), nothing is drawn and the loop sleeps in 50 ms steps (`ControlFlow::WaitUntil`) instead of rendering the title panorama every frame under `ControlFlow::Poll`. Why: the covered engine window used the GPU and the main thread at full speed and made the launcher lag. A no-op unless the hold was armed. |
+| `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` | `Loading::about_to_wait`: iOS only, `take_landscape_switch()` then `set_valid_orientations(Landscape)`. |
+| `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` | `Loading::about_to_wait` and `Loading::draw`: while `ios_hold::state()` is `Waiting` (Play without closing the app, waiting behind the launcher), nothing is drawn and the loop sleeps in 50 ms steps (`ControlFlow::WaitUntil`) instead of rendering the title panorama every frame under `ControlFlow::Poll`. Why: the covered engine window used the GPU and the main thread at full speed and made the launcher lag. A no-op unless the hold was armed. |
 
 **Risk:** low unarmed. Armed, untested on the phone: whether the system now starts in portrait, and the switch to
 landscape on Play. Only `horizon-client-input` was type-checked for aarch64-apple-ios locally; `horizon-client`
@@ -499,8 +499,8 @@ app (the packs are loaded separately); after importing or deleting game files, c
 | File | Change |
 |---|---|
 | `horizon/crates/horizon-client-input/src/ios_hold.rs` | `set_idle_notifier`, `enter_idle` (re-arms the hold and tells the shell once) and one test (8 in all). |
-| `horizon/crates/horizon-client/src/game/loading_screen.rs` | `App::Idle`, `Relaunch` (thread-local), `go_idle` and `play_again` (each in its own frame), the quit and Play steps in `App::about_to_wait`, and the shared `Resources` in `finish_game`. |
-| `horizon/crates/horizon-client/src/game/resource_loader.rs` | `loading_app` is `pub(super)`; `run_loading` keeps the `Relaunch` when armed and handles `App::Idle`. |
+| `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` | `App::Idle`, `Relaunch` (thread-local), `go_idle` and `play_again` (each in its own frame), the quit and Play steps in `App::about_to_wait`, and the shared `Resources` in `finish_game`. |
+| `horizon/crates/horizon-client/src/game/runtime/resource_loader.rs` | `loading_app` is `pub(super)`; `run_loading` keeps the `Relaunch` when armed and handles `App::Idle`. |
 | `horizon/crates/horizon-client/src/game.rs` | Imports `loading_app`. |
 | `horizon/platform/ios-bridge/src/lib.rs` | `horizon_ios_allow_quit`; registers the idle notifier that calls the shell's `horizon_ios_engine_idle`. |
 
@@ -541,8 +541,8 @@ counts: nothing in the game reads it, and nobody calls `take()` outside the iOS 
 | `horizon/crates/horizon-client-render/src/options_ui.rs` | `Page::ControlsTouch`, its `graphics_page` mapping and title, the flag set in `show`, `video_open`, and the Controls page's button. |
 | `horizon/crates/horizon-client-render/src/options_ui_pages.rs` | The page button's tooltip. |
 | `horizon/crates/horizon-client-render/src/ios_unused.rs` | `ControlsTouch` is a used page. |
-| `horizon/crates/horizon-client/src/game/control.rs` | The agent page name `controls-touch`. |
-| `horizon/crates/horizon-client/src/game/touch_editor.rs` | Done returns to `ControlsTouch`. |
+| `horizon/crates/horizon-client/src/game/runtime/control.rs` | The agent page name `controls-touch`. |
+| `horizon/crates/horizon-client/src/game/interface/touch_editor.rs` | Done returns to `ControlsTouch`. |
 | `horizon/crates/horizon-client/assets/horizon/lang/en_us.json` | `horizon.pages.open.touch`, `horizon.pages.touch.tooltip`. |
 
 ## Q. Bedrock-style touch, steadier cursor, Shift, presets (2026-11-13)
@@ -562,7 +562,7 @@ tests; the `game/` glue is compiled by CI only.
 | `horizon-client-render/src/mobile_preset.rs`, `graphics_ui.rs`, `options_ui.rs` | The iMC "Mobile preset" row is now "Phone preset": it names what is on (Mobile, Battery saver, Smooth, or Custom once changed by hand) and each press steps to the next. Before, the press changed other pages and the row showed nothing. |
 | `horizon-client/src/game/touch.rs` | `PadKind::Menu` (Cursor, Shift) so the editor can arrange them; `Tap` and `Hold` resolved from what the crosshair is on (`pick_entity_hit`, `pick_unfiltered`). |
 | `horizon-client/src/game/touch_cursor.rs` | The Shift button: a finger on it holds the left Shift in `modifiers` until it lifts; the cursor's new settings reach the logic; both buttons follow the layout. |
-| `horizon-client/src/game/touch_editor.rs` | Edits the two menu buttons, checks overlaps per group, says what Save, Delete and a layout change did, and Cancel puts World controls back. |
+| `horizon-client/src/game/interface/touch_editor.rs` | Edits the two menu buttons, checks overlaps per group, says what Save, Delete and a layout change did, and Cancel puts World controls back. |
 | `assets/horizon/lang/en_us.json` | Keys for the three settings; the preset row's text. |
 
 **Re-apply:** the `COUNT` constant and the two appended names in `touch_layout.rs`, the `PadKind::Menu`
@@ -610,14 +610,14 @@ M horizon/crates/horizon-client/src/game.rs                              [B, C2,
 M horizon/crates/horizon-client/src/game/agent.rs                        [I2]
 A horizon/crates/horizon-client/src/game/safe_mode.rs             [E1]
 M horizon/crates/horizon-client/src/game/chat.rs                         [M2]
-M horizon/crates/horizon-client/src/game/control.rs                      [I2, O]
+M horizon/crates/horizon-client/src/game/runtime/control.rs                      [I2, O]
 M horizon/crates/horizon-client/src/game/debug_options.rs                [I2]
 M horizon/crates/horizon-client/src/game/dedicated.rs                    [E2]
 M horizon/crates/horizon-client/src/game/launch_options.rs                [P]
 M horizon/crates/horizon-client/src/game/ime.rs                          [I2]
 M horizon/crates/horizon-client/src/game/key_codes.rs                    [M2]
 A horizon/crates/horizon-client/src/game/lifecycle.rs                    [C1]
-M horizon/crates/horizon-client/src/game/loading_screen.rs               [A4, B, C2, P]
+M horizon/crates/horizon-client/src/game/runtime/loading_screen.rs               [A4, B, C2, P]
 M horizon/crates/horizon-client/src/game/loading_window.rs               [B]
 M horizon/crates/horizon-client/src/game/no_resources.rs                 [A4]
 M horizon/crates/horizon-client/src/game/options.rs                      [E2, I2, J2]
@@ -629,18 +629,18 @@ M horizon/crates/horizon-client/src/game/play_keys.rs                    [I2]
 A horizon/crates/horizon-client/src/game/ios_loading_veil.rs            [S]
 M horizon/crates/horizon-client/src/game/remote.rs                       [E2]
 M horizon/crates/horizon-client/src/game/render_settings.rs              [E2]
-M horizon/crates/horizon-client/src/game/resource_loader.rs               [P]
+M horizon/crates/horizon-client/src/game/runtime/resource_loader.rs               [P]
 M horizon/crates/horizon-client/src/game/screens.rs                      [I2]
 M horizon/crates/horizon-client/src/game/split.rs                        [C2]
 M horizon/crates/horizon-client/src/game/split/players.rs                [B]
-M horizon/crates/horizon-client/src/game/startup_menu.rs                 [B, I2, J2, P, S]
+M horizon/crates/horizon-client/src/game/interface/startup_menu.rs                 [B, I2, J2, P, S]
 A horizon/crates/horizon-client/src/game/touch.rs                        [C1, C2, I2, J2, K2, L2, N, T, U]
 A horizon/crates/horizon-client/src/game/touch_calibration.rs            [J1]
 A horizon/crates/horizon-client/src/game/touch_cursor.rs                 [N]
 A horizon/crates/horizon-client/src/game/touch_guide.rs                  [T]
-A horizon/crates/horizon-client/src/game/touch_editor.rs                 [I1, K2, L2, O]
+A horizon/crates/horizon-client/src/game/interface/touch_editor.rs                 [I1, K2, L2, O]
 M horizon/crates/horizon-client/src/game/window_handler.rs               [A4, C2]
-M horizon/crates/horizon-client/src/game/world_session.rs                [P]
+M horizon/crates/horizon-client/src/game/world/world_session.rs                [P]
 M horizon/crates/horizon-hdr/Cargo.toml                                  [A1]
 M horizon/crates/horizon-hdr/src/lib.rs                                  [A1]
 M horizon/crates/horizon-threads/src/process_memory.rs                   [A3]
@@ -682,7 +682,7 @@ and the game (`Loading::finish`) and the panorama stops for that time. A live-lo
 |---|---|
 | `crates/horizon-client/src/game/ios_loading_veil.rs` | **New, 85 lines.** `draw` dims the whole screen (black, about 60 %) and draws "Loading game files..." with a turning ring of twelve dots at the bottom right (GUI pixels, so the phone's GUI scale applies). `dots_shown` and `dot_alpha` are the pure parts, with two tests. |
 | `crates/horizon-client/src/game.rs` | `mod ios_loading_veil;` |
-| `crates/horizon-client/src/game/startup_menu.rs` | `Loading::draw_menu`: before the narrator toast, `if cfg!(target_os = "ios") && self.menu.pending.is_none()` calls the veil with the loading screen's age. Not drawn when a world was picked (that has its own loading screen). |
+| `crates/horizon-client/src/game/interface/startup_menu.rs` | `Loading::draw_menu`: before the narrator toast, `if cfg!(target_os = "ios") && self.menu.pending.is_none()` calls the veil with the loading screen's age. Not drawn when a world was picked (that has its own loading screen). |
 
 **Risk:** low. iOS only (`cfg!`, so it compiles everywhere), nothing outside drawing, no dependency change. **Not done:** touch on the loading screen's title menu
 still does nothing (the veil says so instead); the world renderer and game are still built on the main thread, so the ring stands still for that moment.
@@ -717,7 +717,7 @@ deadzones, look speed, menu cursor and focus, radial menu, glyph families, vibra
 |---|---|
 | `crates/horizon-client-input/src/ios_pad.rs` | **New.** The one controller's state behind a lock: connect (with its family and name), disconnect, update (buttons in the engine's bit set, sticks, triggers), `take` (a snapshot, with the furthest each stick leant since the last, for the radial menu), `peek`, and the vibration steps the engine queues for the shell. Dependency-free, six tests. |
 | `crates/horizon-client-input/src/lib.rs`, `crates/horizon-client/src/client_lib.rs` | `pub mod ios_pad;` and its re-export, as `ios_hold`. |
-| `platform/ios-bridge/src/lib.rs` | Four exports for the shell: `horizon_ios_pad_connect`, `_disconnect`, `_update` and `_next_rumble`. |
+| `horizon/platform/ios-bridge/src/lib.rs` | Four exports for the shell: `horizon_ios_pad_connect`, `_disconnect`, `_update` and `_next_rumble`. |
 | `crates/horizon-client/src/game/pad/hardware.rs` | `mod ios_pad;` (iOS only), two fields of `Devices` (the generation last seen, was it connected); `Pads::read` calls `read_ios` where gilrs did not open (always on iOS); `pad_vibrate` calls `pad_vibrate_ios` there; `pad status` lists the controller. |
 | `crates/horizon-client/src/game/pad/hardware/ios_pad.rs` | **New.** `Pads::read_ios` (the snapshot as a `PadState`, a connection notice when one comes or goes after the start, the radial menu and a held menu button let go when the controller goes), `Game::pad_vibrate_ios` (the rumble's steps queued for the shell). |
 | `crates/horizon-client/src/game/touch.rs` | A finger going down hands the game back from a controller (`pad_yield_input`), and the on-screen buttons are not drawn or heard while a controller is in charge (`!pad.in_use`), so they step aside for it and return on touch. |
@@ -742,7 +742,7 @@ changes made in the game that just ended were lost as well.
 | File | Change |
 |---|---|
 | `crates/horizon-client-render/src/settings.rs` | `Settings::reload_launcher_files`: the same reads as `load` for the controller file, `horizon-imc.txt`, the touch layout, calibration, extras and presets, and nothing else. |
-| `crates/horizon-client/src/game/loading_screen.rs` | `Loading::finish`: when the hold is armed, calls it first (next to `apply_late_session`). `play_again`: starts from `Settings::load(&Game::options_path())` instead of the copy kept at the first start. |
+| `crates/horizon-client/src/game/runtime/loading_screen.rs` | `Loading::finish`: when the hold is armed, calls it first (next to `apply_late_session`). `play_again`: starts from `Settings::load(&Game::options_path())` instead of the copy kept at the first start. |
 
 **Risk:** low: acts only when the shell armed the hold (the first is behind `ios_hold::armed()`, the second is only reached from Idle), no dependency change.
 `play_again` gets one more `Settings` on its stack (it is `#[inline(never)]`; CI's stack budget check decides). **Not seen on a phone.**

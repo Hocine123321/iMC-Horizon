@@ -151,6 +151,7 @@ final class AccountController: ObservableObject {
 struct AccountPage: View {
     @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 44
     @StateObject private var c = AccountController()
+    @ObservedObject private var prefs = Prefs.shared
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
     @State private var confirmSignOut = false
@@ -166,6 +167,12 @@ struct AccountPage: View {
             if let error = c.errorMessage { errorCard(error) }
             if !c.signedIn || c.phase == .code { stepsCard }
             aboutCard
+            SectionLabel("Privacy")
+            GlassGroup {
+                ToggleRow(symbol: "person.crop.square.fill", tone: .brand, title: "Show my Minecraft head",
+                          detail: "Loads your skin from Mojang to show on this page.",
+                          isOn: $prefs.showHead)
+            }
         }
         .onAppear { c.refresh() }
         .onDisappear { if c.phase == .code { c.cancel() } }

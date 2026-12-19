@@ -169,6 +169,7 @@ enum ReleaseParsing {
 /// Settings > Updates, and where the Play tab's banner leads.
 struct UpdatePage: View {
     @ObservedObject private var checker = UpdateChecker.shared
+    @ObservedObject private var prefs = Prefs.shared
     @Environment(\.brand) private var brand
 
     var body: some View {
@@ -179,6 +180,16 @@ struct UpdatePage: View {
                 Text("iMC Horizon is not on the App Store. Download the new IPA from its release page and install it the same way as this one (AltStore, SideStore, Sideloadly or similar). Your worlds and settings stay in the Horizon folder.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
+            }
+            SectionLabel("Settings")
+            GlassGroup {
+                ToggleRow(symbol: "arrow.down.app.fill", title: "Check for updates",
+                          detail: "Asks GitHub for new versions when the launcher opens. Nothing about you is sent.",
+                          isOn: $prefs.checkUpdates)
+                Sep()
+                ToggleRow(symbol: "testtube.2", title: "Include beta and alpha builds",
+                          detail: "Test builds can break the game. Leave this off to be offered only full releases.",
+                          isOn: $prefs.includeTestBuilds)
             }
             Button { Haptics.tap(); checker.check(force: true) } label: {
                 Label("Check now", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)

@@ -193,7 +193,7 @@ private struct SurfaceModifier: ViewModifier {
     }
 
     /// Block style: a solid stone surface, a 3 pt dark underside, a 2 pt border. A card that was tinted (a notice, a
-    /// warning) takes the redstone border instead of a wash, so the red marks what needs a look.
+    /// warning) takes the accent border instead of a wash, so the accent marks what needs a look.
     @ViewBuilder private var block: some View {
         let r: CGFloat = {
             switch kind {
@@ -228,17 +228,18 @@ private struct SurfaceModifier: ViewModifier {
 }
 
 /// Block style buttons: a flat block with a light top edge and a dark underside that sinks a little when pressed.
-/// Prominent ones are redstone red; the others are raised stone.
+/// Prominent ones take the accent colour; the others are raised stone.
 private struct BlockButtonStyle: ButtonStyle {
     let prominent: Bool
     @Environment(\.brand) private var brand
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
     @Environment(\.blockButtonPadded) private var padded
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         return configuration.label
-            .foregroundStyle(prominent ? Palette.onRedstone : Color.primary)
+            .foregroundStyle(prominent ? Palette.readable(on: brand, scheme: scheme) : Color.primary)
             .padding(.horizontal, padded ? 12 : 0)
             .padding(.vertical, padded ? 8 : 0)
             .background(prominent ? brand : Palette.stoneRaised)
@@ -248,6 +249,9 @@ private struct BlockButtonStyle: ButtonStyle {
             .offset(y: configuration.isPressed ? 2 : 0)
             .opacity(enabled ? 1 : 0.45)
             .contentShape(shape)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { Haptics.blockDown() }
+            }
     }
 }
 

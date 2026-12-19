@@ -288,7 +288,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 |---|---|
 | `RootView.swift` | the four tabs; flushes settings on resign/background |
 | `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift`, `GameFilesFreshness.swift` | Play tab (incl. the out-of-date files card and the Play confirmation that says why, dismissal key `staleNoticeDismissed`); `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json`; `GameFilesFreshness` reads the manifest's `schema` and `minecraft` and the stamp's `output_version` (`horizon-prepare.json`) and compares them with the preparer's `SCHEMA` and `OUTPUT_VERSION` |
-| `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out while `Features.gameDownload` is false), prepared-files page |
+| `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out until the Developer options switch `devGameDownload`, read as `Features.gameDownload`), prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
 | `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |
 | `SettingsTab.swift`, `Prefs.swift`, `UpdateChecker.swift`, `BugReport.swift` | Settings pages (Look, Game, Marketplace, Updates), `LauncherFile`, the release check, and Report a bug |
@@ -298,7 +298,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `StartFailure.m` | main-queue timer started from `main.m`; presents an alert with the engine's recorded start failure (`horizon_ios_take_failure`), once |
 | `RunArchive.swift` | at launch (called first in `main.m`) copies the previous run's `home/logs/latest.log`, `session-log.csv` and `crash.txt` to `Documents/Horizon/runs/<UTC stamp>/` with a `run.txt` (started, app, unclean, played); keeps 5 runs where Play was pressed and 2 others. `RunReading.verdict` reads a kept run into a headline (crashed, loading did not finish, app in background, ended, ran normally); `RunReport.file` builds the one redacted file that is shared |
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
-| `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`); the optional Block style (`blockStyle`, `BlockButtonStyle`, `StoneChecker`) |
+| `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`); the optional Block style (`blockStyle`, `BlockButtonStyle` with its press haptic `Haptics.blockDown`, `StoneChecker`; the accent is the picked colour pair, `Palette.readable(on:scheme:)` picks the text colour on it) |
 | `EngineOverlay.swift`, `LauncherHost.swift` | in-process play overlay; the SwiftUI root host |
 
 ### 7.3 Where do I look to (shell)

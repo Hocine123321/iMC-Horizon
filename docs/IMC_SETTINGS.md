@@ -61,7 +61,7 @@ offline tests; the glue into the game is not covered by any test.
 iOS ends an app that holds too much memory, with no warning. The game used to react only to the
 system's own memory warning (`lifecycle.rs`). Safe Mode watches **before** that.
 
-**How it works.** Every 5 seconds `game/safe_mode.rs` reads
+**How it works.** Every 5 seconds `game/runtime/safe_mode.rs` reads
 `os_proc_available_memory()` (how much more memory iOS will let the app use; one kernel counter, no
 allocation, so the frames in between pay one `Instant` comparison). The governor
 (`horizon-client-input/src/safe_mode.rs`) turns that into **caps**, applied on top of the
@@ -154,12 +154,12 @@ something differs from the defaults (the same rule `horizon-extras.txt` follows)
 |---|---|
 | Values, parsing, saving, `apply` to the finger logic, the heavy-setting notices (pure, 25 tests) | `horizon/crates/horizon-client-input/src/imc_settings.rs` |
 | The governor: when to cut what (pure, 14 tests) | `horizon/crates/horizon-client-input/src/safe_mode.rs` |
-| The 5 s memory check and where the caps are applied | `horizon/crates/horizon-client/src/game/safe_mode.rs` |
+| The 5 s memory check and where the caps are applied | `horizon/crates/horizon-client/src/game/runtime/safe_mode.rs` |
 | `Settings.imc`: loaded and saved with the other Horizon files | `horizon/crates/horizon-client-render/src/settings.rs` |
 | The page, its rows and press rows (`Item::Imc`, `Item::ImcDo`, `Action::Imc`) | `horizon/crates/horizon-client-render/src/graphics_ui.rs` |
 | Running the press rows (`graphics_events`), `Page::GraphicsImc` | `horizon/crates/horizon-client-render/src/options_ui.rs` |
 | The Mobile preset's values (pure, 6 tests) | `horizon/crates/horizon-client-render/src/mobile_preset.rs` |
-| Applies the values to the fingers; hides the buttons; scales the margins | `horizon/crates/horizon-client/src/game/touch.rs` |
+| Applies the values to the fingers; hides the buttons; scales the margins | `horizon/crates/horizon-client/src/game/interface/touch.rs` |
 | English text (`horizon.imc.*`, `horizon.pages.imc*`) | `horizon/crates/horizon-client/assets/horizon/lang/en_us.json` |
 
 Other languages fall back to English, as the PvP & HUD keys already do in most of them.

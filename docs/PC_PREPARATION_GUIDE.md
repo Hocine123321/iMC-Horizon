@@ -53,9 +53,10 @@ Open iMC Horizon once so its folder is created, then use a file-transfer method 
 On My iPhone/iMC Horizon/Horizon/resources/
 ```
 
-Copy the contents, not the `26.3` folder itself. The resulting `resources` folder must contain `horizon-resources.json`. The app's **Game files > Check** button verifies the folder.
+Copy the contents, not the `26.3` folder itself. The resulting `resources` folder must contain `horizon-resources.json` and `registries.json` directly. The app's **Game files > Check** button verifies the folder.
 
 ## Things to know
 
+- On a fresh install, or while the resources folder is empty or incomplete, the app opens the launcher alone (the game engine is not started) and Play is waiting for the files. Before 2026-12-19 the engine started anyway and exited at once with `Horizon: registries.json not found` (GitHub issue #21). After the files are in, press Play: the app restarts once and goes on into the game.
 - The prepared folder is derived from your own game installation. Keep it private and do not share it.
 - The full folder is the safe choice for now; exactly which files the engine reads at runtime has not yet been measured (milestone M3).

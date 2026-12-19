@@ -27,6 +27,13 @@ struct DeveloperPage: View {
         Page("Developer options") {
             warning
 
+            SectionLabel("In testing")
+            GlassGroup {
+                ToggleRow(symbol: "arrow.down.circle.fill", tone: .brand, title: "Download Minecraft on this phone",
+                          detail: "Downloads the game from Mojang with your account and prepares it here, so no computer is needed. It has not been run on a phone yet" + (TablesPackPin.published ? "." : ", and the tables pack it needs is not published, so it stops after the download."),
+                          isOn: $prefs.devGameDownload)
+            }
+
             SectionLabel("Sign-in")
             GlassGroup {
                 stateRow("person.badge.key.fill", .brand, "Sign-in app ID", signInMode.value, signInMode.kind)

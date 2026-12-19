@@ -74,6 +74,14 @@ int main(int argc, char *argv[]) {
         // arguments are the ones below, without a session file: the signed-in account is written when
         // Play is pressed, because the engine refuses a session file older than two minutes.
         BOOL inProcess = [[HZLauncherModel shared] inProcessPlay];
+        // The engine reads registries.json as soon as it starts, and exits with code 1 when it is not there (issue #21: a fresh
+        // install, an empty resources folder). So without usable game files the engine does not start at all: the launcher
+        // opens alone, and Play (flag and restart, as without in-process play) starts the game once the files are in place.
+        NSString *firstProblem = nil;
+        if (inProcess && [[HZLauncherModel shared] checkFiles:&firstProblem] != HZFilesReady) {
+            horizon_ios_breadcrumb("main: the game files are not usable, the launcher opens alone and Play restarts the app");
+            inProcess = NO;
+        }
         if (inProcess) {
             horizon_ios_breadcrumb("main: in-process play, engine starts and waits for Play");
             HZSetInProcessPlay(YES);
