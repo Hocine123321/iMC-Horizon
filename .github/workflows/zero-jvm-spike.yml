@@ -79,15 +79,6 @@ jobs:
         working-directory: horizon
         run: cargo build --locked --release -p horizon-prepare
 
-      - name: One step, timed - compile the exporters on Zero
-        working-directory: horizon
-        shell: bash
-        run: |
-          set -o pipefail
-          /usr/bin/time -l ./target/release/horizon-prepare compile-exporters --prepare --root . \
-            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
-            --java-home "$ZERO_HOME" 2>&1 | tail -25
-
       - name: The whole preparation on Zero, timed (the full server lane)
         timeout-minutes: 200
         continue-on-error: true

@@ -16,8 +16,7 @@ Zero is OpenJDK's portable bytecode interpreter: no JIT and no generated machine
 On a macOS arm64 runner, with upstream `jdk25u` at tag `jdk-25.0.5.0.3-ga` and no iOS patches (so it measures interpreter speed and memory, not iOS risk):
 
 1. Builds Zero (`--with-jvm-variants=zero`, libffi from Homebrew; the headless-only switch is not supported on macOS).
-2. Times `horizon-prepare compile-exporters` on it (`/usr/bin/time -l`: wall time, peak memory).
-3. Times the whole preparation on it, with a 200 minute cap (`continue-on-error`, so a timeout is a recorded result, not a lost run).
+2. Times the whole preparation on it (it compiles the exporters first; `compile-exporters` alone refuses `--prepare`, so it is not a separate step), with a 200 minute cap (`continue-on-error`, so a timeout is a recorded result, not a lost run).
 
 ## Gate (from the design)
 
@@ -25,13 +24,12 @@ A few minutes of wall time and under about 1.5 GB of peak memory. A slow or larg
 
 ## Result
 
-Not run. Cap: two CI iterations to get it building; if it does not build, write that here and stop.
+Zero builds (2026-12-19, run 50472269109): `java -version` reports `OpenJDK 64-Bit Zero VM ... interpreted mode`, JDK `25.0.5.0.3-internal`, default max heap 1.75 GB on the runner. It took three CI iterations to build, one over the cap of two (`--enable-headless-only` is refused on macOS; clang's `-Werror` stopped on unused labels in `bytecodeInterpreter.cpp`, so `--disable-warnings-as-errors`). The timed preparation has not completed yet.
 
 | Step | Wall time | Peak memory | Pass |
 |---|---|---|---|
 | Build Zero | | | |
-| `compile-exporters` | | | |
-| Full preparation | | | |
+| exporters + full preparation (one run) | | | |
 
 ## Recommendation
 
