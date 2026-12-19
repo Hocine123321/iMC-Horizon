@@ -55,5 +55,26 @@ class Republish(unittest.TestCase):
         self.assertNotIn("accepted_manifest_sha1", text)
 
 
+class Retries(unittest.TestCase):
+    def test_a_timeout_is_tried_again_and_the_third_answer_counts(self):
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise OSError("timed out")
+            return "ok"
+
+        self.assertEqual(f.retrying(flaky, attempts=4, pause=0), "ok")
+        self.assertEqual(len(calls), 3)
+
+    def test_the_last_failure_is_raised(self):
+        def never():
+            raise OSError("down")
+
+        with self.assertRaises(OSError):
+            f.retrying(never, attempts=2, pause=0)
+
+
 if __name__ == "__main__":
     unittest.main()

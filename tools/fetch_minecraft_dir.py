@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import sys
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -66,13 +67,27 @@ def describe_republish(sha1, meta, game):
                   + json.dumps(snippet, indent=2))
 
 
+def retrying(call, attempts=5, pause=2.0):
+    """call() again after a network error (Mojang's servers time out now and then over thousands of files)."""
+    for attempt in range(attempts):
+        try:
+            return call()
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(pause * (attempt + 1))
+
+
 def fetch(url, destination, sha1):
     if destination.exists() and hashlib.sha1(destination.read_bytes()).hexdigest() == sha1:
         return
     destination.parent.mkdir(parents=True, exist_ok=True)
     request = urllib.request.Request(url, headers={"User-Agent": "imc-ci/0.1"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        data = response.read()
+    def download():
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return response.read()
+
+    data = retrying(download)
     if hashlib.sha1(data).hexdigest() != sha1:
         sys.exit(f"{url}: checksum differs from Mojang's own ({sha1})")
     destination.write_bytes(data)
