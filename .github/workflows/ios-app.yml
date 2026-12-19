@@ -34,7 +34,8 @@ jobs:
     # v3.0 build made on xcode-27 closed instantly on launch. Built with the iOS 26 SDK it launches; iPhone Duo then runs
     # it in the small iPhone-sized window until winit (or our own delegate) adopts scenes.
     runs-on: macos-26
-    timeout-minutes: 90
+    # A cold build (no cached library, no cargo cache) takes 85-95 minutes; 90 cancelled two branch runs at the limit.
+    timeout-minutes: 150
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     strategy:
