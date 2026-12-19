@@ -97,7 +97,7 @@ jobs:
         working-directory: horizon
         shell: bash
         run: |
-          mkdir "$RUNNER_TEMP/rootref" && cp research-lock.json "$RUNNER_TEMP/rootref/"
+          mkdir "$RUNNER_TEMP/rootref" && rsync -a --exclude target --exclude .local --exclude .git ./ "$RUNNER_TEMP/rootref/"
           /usr/bin/time -l ./target/release/horizon-prepare --prepare --root "$RUNNER_TEMP/rootref" \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --output "$RUNNER_TEMP/ref-prepared" > ../ref-prepare.log 2>&1 || { tail -30 ../ref-prepare.log; exit 1; }
