@@ -88,11 +88,27 @@ jobs:
           set -o pipefail
           /usr/bin/time -l ./target/release/horizon-prepare --prepare --root . \
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
-            --java-home "$ZERO_HOME" --output "$RUNNER_TEMP/zero-prepared" 2>&1 | tail -40
+            --java-home "$ZERO_HOME" --output "$RUNNER_TEMP/zero-prepared" 2>&1 | tee ../zero-prepare.log | tail -40
+          # Which Java did the preparer use? (the answer must be the Zero build)
+          grep -i -n "java\|jdk\|runtime\|zero" ../zero-prepare.log | head -20 || true
+
+      # Proof that the Zero output is right, not just fast: a fresh root prepared with the runner's Temurin, then compared.
+      - name: Reference with Temurin in a fresh root, then compare with the Zero output
+        working-directory: horizon
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/rootref" && cp research-lock.json "$RUNNER_TEMP/rootref/"
+          /usr/bin/time -l ./target/release/horizon-prepare --prepare --root "$RUNNER_TEMP/rootref" \
+            --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
+            --output "$RUNNER_TEMP/ref-prepared" 2>&1 | tail -4
+          python3 ../tools/compare_prepared.py "$RUNNER_TEMP/ref-prepared" "$RUNNER_TEMP/zero-prepared" \
+            --normalise ../tools/prepare_normalise.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: zero-build-log
-          path: zero-build.log
+          path: |
+            zero-build.log
+            zero-prepare.log
           retention-days: 7
