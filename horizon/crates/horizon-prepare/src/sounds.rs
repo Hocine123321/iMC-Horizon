@@ -239,6 +239,17 @@ pub fn add_assets(
     assets.copy(*wanted, label, required, log)
 }
 
+/// The sounds, copied from the store an `Assets` already holds. `assemble` uses this inside its own lock
+/// (`add_assets("sounds", ..)` would take the same lock again), so the phone's folder gets them from the
+/// asset objects the download already fetched, with no second download and nothing bundled in the app.
+pub(crate) fn copy_sounds(assets: &mut Assets, log: Log) -> Result<PathBuf, String> {
+    let (_, wanted, label, required) = KINDS
+        .iter()
+        .find(|(name, ..)| *name == "sounds")
+        .ok_or("no assets called sounds")?;
+    assets.copy(*wanted, label, required, log)
+}
+
 /// A preparation's index and verified destinations. Never persisted: a later invocation
 /// checks the bytes again, including when repairing a corrupt prepared file.
 pub(crate) struct Assets {
@@ -548,6 +559,28 @@ mod tests {
         assert_eq!(*lines.borrow(), ["Sound assets ready: 3 files, 0.0 MB"]);
         // Again: the verified copies are kept.
         f.run().unwrap();
+    }
+
+    #[test]
+    fn the_sounds_copy_on_an_already_loaded_store_matches_the_sounds_stage() {
+        // `assemble` loads the store once for the whole copy and adds the sounds to it (the stage's own lock is
+        // already held there), so the result must be the stage's: the same files, nothing else.
+        let f = Fixture::new("loaded");
+        let mut assets = Assets::load(
+            &f.root,
+            None,
+            Some(&f.minecraft),
+            &Inputs::default(),
+            &|_| {},
+        )
+        .unwrap();
+        let lines = std::cell::RefCell::new(Vec::new());
+        let target = copy_sounds(&mut assets, &|l| lines.borrow_mut().push(l.to_string())).unwrap();
+        for (name, data) in &f.objects[..3] {
+            assert_eq!(&fs::read(target.join("assets").join(name)).unwrap(), data);
+        }
+        assert!(!target.join("assets/minecraft/lang").exists());
+        assert_eq!(*lines.borrow(), ["Sound assets ready: 3 files, 0.0 MB"]);
     }
 
     #[test]

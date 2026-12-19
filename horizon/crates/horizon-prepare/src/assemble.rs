@@ -316,7 +316,7 @@ fn rust_stages(
             };
             check_cancel(cancel)?;
             run.stage();
-            let entries = client_files(&run, minecraft)?;
+            let entries = client_files(&run, minecraft, true)?;
             if tables {
                 check_cancel(cancel)?;
                 run.stage();

@@ -802,14 +802,25 @@ fn block_tags(run: &Run) -> Result<Value, String> {
 
 /// The copy that needs no Java: the client's assets and data from the jar and the asset store,
 /// and the world generator's bundle from the jars. `assemble` runs just this and `worldgen_tables`
-/// on a phone. (The lane of `steps` opens its stage before calling it.)
-fn client_files(run: &Run, minecraft: Option<&Path>) -> Result<Entries, String> {
+/// on a phone. (The lane of `steps` opens its stage before calling it.) `with_sounds` adds the sounds (about
+/// 380 MB) from the asset store, which a desktop `--prepare` leaves to `--complete` and `assemble` does itself.
+fn client_files(run: &Run, minecraft: Option<&Path>, with_sounds: bool) -> Result<Entries, String> {
     let (root, repo) = (&run.resources, &run.root);
     (run.log)("Copying the client's assets and data");
     let started = Instant::now();
     let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
     let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
     sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
+    if with_sounds {
+        // No asset store means no sounds (the game is silent), as `optional_imports` treats the other extras; a store
+        // that is there but wrong is an error.
+        match indexed.as_mut() {
+            Ok(assets) => {
+                sounds::copy_sounds(assets, run.log)?;
+            }
+            Err(error) => (run.log)(&format!("No sounds: {error}")),
+        }
+    }
     (run.log)(&format!(
         "Copied the client's assets and data{}",
         took(started)
@@ -1279,7 +1290,7 @@ fn steps(
     // the vanilla pack's icon (`pack.png`) for the pack screen.
     let files: pool::Lane<Entries> = Box::new(|| {
         run.stage();
-        client_files(run, minecraft)
+        client_files(run, minecraft, false)
     });
 
     let mut lanes = vec![server, client, reports, files];
