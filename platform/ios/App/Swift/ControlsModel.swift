@@ -27,7 +27,7 @@ enum ImcSchema {
         Entry(key: "buttonShiftY", kind: .steps(5), fallback: 2),
         Entry(key: "shiftX", kind: .steps(5), fallback: 2),
         Entry(key: "shiftY", kind: .steps(5), fallback: 2),
-        Entry(key: "autoPerformance", kind: .flag, fallback: 0),
+        Entry(key: "autoPerformance", kind: .flag, fallback: 1),
         Entry(key: "autoSensitivity", kind: .steps(3), fallback: 1),
         Entry(key: "autoMinDistance", kind: .steps(6), fallback: 2),
         Entry(key: "autoFarTerrain", kind: .flag, fallback: 1),

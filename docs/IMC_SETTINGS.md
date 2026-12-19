@@ -55,7 +55,7 @@ button in menus) and that the launcher's Controls tab edits the same settings. A
 
 ## Safe Mode
 
-Written 2026-11-09. **Compiled on CI only; never run on a phone.** The rules are pure code with 14
+Written 2026-11-09. On by default since 2026-12-19 (owner's call, before the baseline measurements the performance plan wanted). **Compiled on CI only; never run on a phone.** The rules are pure code with 14
 offline tests; the glue into the game is not covered by any test.
 
 iOS ends an app that holds too much memory, with no warning. The game used to react only to the
@@ -92,7 +92,7 @@ held to the render distance only while a render cap is in force.
 
 | Setting | Choices | Default |
 |---|---|---|
-| Safe Mode | On, Off | **Off** |
+| Safe Mode | On, Off | **On** (since 2026-12-19; a file that says `autoPerformance:false` keeps it off) |
 | Reacts | Relaxed, Balanced, Early | Balanced |
 | Lowest distance | 2, 4, 6, 8, 10, 12 chunks | 6 |
 | Lower render distance | On, Off | On |
@@ -136,7 +136,7 @@ moveZone:1
 holdTime:1
 doubleTapJump:false
 safeMargin:2
-autoPerformance:false
+autoPerformance:true
 autoSensitivity:1
 autoMinDistance:2
 autoFarTerrain:true

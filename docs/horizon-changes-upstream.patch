@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 70d65925..71961419 100644
+index 70d65925..7324d84f 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -2838,6 +2838,15 @@ dependencies = [
+@@ -2838,6 +2838,16 @@ dependencies = [
  name = "horizon-internals"
  version = "0.1.0"
  
@@ -13,6 +13,7 @@ index 70d65925..71961419 100644
 + "horizon-client",
 + "horizon-game",
 + "horizon-mod-host",
++ "horizon-prepare",
 +]
 +
  [[package]]
@@ -14291,10 +14292,10 @@ index dbfde041..912e43e4 100644
          }
 diff --git a/crates/horizon-prepare/src/assemble.rs b/crates/horizon-prepare/src/assemble.rs
 new file mode 100644
-index 00000000..2d2e4127
+index 00000000..bb5e3cbe
 --- /dev/null
 +++ b/crates/horizon-prepare/src/assemble.rs
-@@ -0,0 +1,581 @@
+@@ -0,0 +1,699 @@
 +//! `assemble`: a prepared game folder with no Java. The player's own jars supply what Mojang's is
 +//! (assets, data, sounds, the world generator's bundle: the Rust stages of `prepare`), and the
 +//! tables pack (`tables`) supplies what only the Java exporters and the data generator compute.
@@ -14311,8 +14312,60 @@ index 00000000..2d2e4127
 +};
 +use std::fs;
 +use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicBool, Ordering};
 +use std::sync::Mutex;
 +use std::time::Instant;
++
++/// What the user sees when `cancel` stops an assemble.
++pub const STOPPED: &str = "Stopped";
++
++fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), String> {
++    match cancel {
++        Some(flag) if flag.load(Ordering::SeqCst) => Err(STOPPED.to_string()),
++        _ => Ok(()),
++    }
++}
++
++/// `assemble` for a caller that has paths and no `Options` (the iOS bridge): `root` holds
++/// research-lock.json and is where the working files go, `game_dir` is the launcher-layout folder
++/// the downloader filled (with the server jar at `versions/<v>/<v>-server.jar`), `output` is where
++/// the game folder goes. `free_bytes` 0 means unknown.
++#[allow(clippy::too_many_arguments)]
++pub fn assemble_at(
++    root: &Path,
++    tables: &Path,
++    game_dir: &Path,
++    output: &Path,
++    free_bytes: u64,
++    cancel: Option<&'static AtomicBool>,
++    log: Log,
++    progress: Progress,
++) -> Result<PathBuf, String> {
++    let root = std::path::absolute(root).map_err(|e| format!("{}: {e}", root.display()))?;
++    let version = Lock::read(&root)?.version;
++    let server = game_dir
++        .join("versions")
++        .join(&version)
++        .join(format!("{version}-server.jar"));
++    assemble(
++        &AssembleOptions {
++            prepare: Options {
++                root,
++                import: true,
++                minecraft_dir: Some(game_dir.to_path_buf()),
++                server_jar: Some(server),
++                java_home: None,
++                inputs: Default::default(),
++                output: Some(output.to_path_buf()),
++            },
++            tables: tables.to_path_buf(),
++            free_bytes: (free_bytes > 0).then_some(free_bytes),
++            cancel,
++        },
++        log,
++        progress,
++    )
++}
 +
 +/// What `assemble` needs beyond the preparation's own `Options`.
 +pub struct AssembleOptions {
@@ -14321,6 +14374,9 @@ index 00000000..2d2e4127
 +    pub tables: PathBuf,
 +    /// Free bytes where the folder goes, when the caller can tell (iOS has no `statvfs` here).
 +    pub free_bytes: Option<u64>,
++    /// Set by another thread to stop: checked between steps (the folder is then left unprepared, as
++    /// after any failure).
++    pub cancel: Option<&'static AtomicBool>,
 +}
 +
 +/// Spare room on top of the files themselves: the asset store's sounds, the worldgen bundle.
@@ -14518,6 +14574,7 @@ index 00000000..2d2e4127
 +    found: &Artifacts,
 +    lock: &Lock,
 +    tables: bool,
++    cancel: Option<&AtomicBool>,
 +    log: Log,
 +    progress: Progress,
 +) -> Result<Entries, String> {
@@ -14555,9 +14612,11 @@ index 00000000..2d2e4127
 +                stage: &stage,
 +                inputs: options.inputs.clone(),
 +            };
++            check_cancel(cancel)?;
 +            run.stage();
 +            let entries = client_files(&run, minecraft)?;
 +            if tables {
++                check_cancel(cancel)?;
 +                run.stage();
 +                worldgen_tables(&run)?;
 +            }
@@ -14591,7 +14650,17 @@ index 00000000..2d2e4127
 +        fs::remove_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
 +    }
 +    mkdir(out)?;
-+    rust_stages(options, &root, out, &found, &lock, false, log, &|_| {})?;
++    rust_stages(
++        options,
++        &root,
++        out,
++        &found,
++        &lock,
++        false,
++        None,
++        log,
++        &|_| {},
++    )?;
 +    Ok((found.jars["client"].clone(), found.jars["server"].clone()))
 +}
 +
@@ -14639,8 +14708,17 @@ index 00000000..2d2e4127
 +    let result = guarded(&resources, created, || {
 +        let mut manifest = place_tables(&options.tables, &resources)?;
 +        let entries = rust_stages(
-+            prepare, &root, &resources, &found, &lock, true, log, progress,
++            prepare,
++            &root,
++            &resources,
++            &found,
++            &lock,
++            true,
++            options.cancel,
++            log,
++            progress,
 +        )?;
++        check_cancel(options.cancel)?;
 +        for (key, value) in entries {
 +            manifest.insert(key, value);
 +        }
@@ -14843,6 +14921,47 @@ index 00000000..2d2e4127
 +    }
 +
 +    #[test]
++    fn assemble_stops_when_the_flag_is_set() {
++        static STOP: AtomicBool = AtomicBool::new(false);
++        check_cancel(None).unwrap();
++        check_cancel(Some(&STOP)).unwrap();
++        STOP.store(true, Ordering::SeqCst);
++        assert_eq!(check_cancel(Some(&STOP)).unwrap_err(), STOPPED);
++    }
++
++    #[test]
++    fn assemble_entry_reports_a_refusal() {
++        // A pack for a Minecraft version the lock does not pin: refused, naming both, before any
++        // file is written.
++        let dir = scratch("entry");
++        let res = dir.join("res");
++        fs::create_dir_all(&res).unwrap();
++        fs::write(res.join("facts.json"), b"[1]").unwrap();
++        fs::write(res.join("horizon-resources.json"), b"{\"schema\": 7}").unwrap();
++        let jar = dir.join("client.jar");
++        write_zip(&jar, &[("a.txt", b"x")]);
++        let derived = dir.join("derived");
++        fs::create_dir_all(&derived).unwrap();
++        let pack = dir.join("pack.zip");
++        tables::pack_facts(&res, &derived, &[jar.as_path()], "26.99", &pack).unwrap();
++        let horizon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
++        static NEVER: AtomicBool = AtomicBool::new(false);
++        let error = assemble_at(
++            &horizon,
++            &pack,
++            &dir.join("game"),
++            &dir.join("out"),
++            0,
++            Some(&NEVER),
++            &|_| {},
++            &|_| {},
++        )
++        .unwrap_err();
++        assert!(error.contains("26.99") && error.contains("26.3"), "{error}");
++        assert!(!dir.join("out").exists());
++    }
++
++    #[test]
 +    fn assemble_keeps_what_a_successful_body_wrote() {
 +        let dir = scratch("kept");
 +        let value = guarded(&dir, true, || {
@@ -14995,7 +15114,7 @@ index 8c4d3b6f..78b82788 100644
  
      let mut lanes = vec![server, client, reports, files];
 diff --git a/crates/horizon-prepare/src/main.rs b/crates/horizon-prepare/src/main.rs
-index a54e0c23..06fc328a 100644
+index a54e0c23..b62bd2a6 100644
 --- a/crates/horizon-prepare/src/main.rs
 +++ b/crates/horizon-prepare/src/main.rs
 @@ -21,6 +21,8 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
@@ -15007,7 +15126,7 @@ index a54e0c23..06fc328a 100644
         horizon-prepare sounds [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
         horizon-prepare panorama [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
         horizon-prepare fonts [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
-@@ -77,6 +79,69 @@ launcher's asset store into the same folder, checking every file. It is optional
+@@ -77,6 +79,70 @@ launcher's asset store into the same folder, checking every file. It is optional
  game is silent. Nothing is downloaded; it needs the version played once from the official launcher.
  ";
  
@@ -15024,6 +15143,7 @@ index a54e0c23..06fc328a 100644
 +            prepare,
 +            tables,
 +            free_bytes: None,
++            cancel: None,
 +        },
 +        log,
 +        progress,
@@ -15077,7 +15197,7 @@ index a54e0c23..06fc328a 100644
  /// The folder with research-lock.json: beside the executable in a release folder, else the
  /// current folder or one above it (a checkout, with the binary in target/).
  fn default_root() -> Option<PathBuf> {
-@@ -107,11 +172,22 @@ fn main() -> ExitCode {
+@@ -107,11 +173,22 @@ fn main() -> ExitCode {
      let mut complete = false;
      let mut json = false;
      let mut launch_api = false;
@@ -15101,7 +15221,7 @@ index a54e0c23..06fc328a 100644
          )
      });
      while let Some(arg) = args.next() {
-@@ -131,8 +207,12 @@ fn main() -> ExitCode {
+@@ -131,8 +208,12 @@ fn main() -> ExitCode {
                      .ok_or_else(|| format!("{name} needs a path")),
              }
          };
@@ -15115,7 +15235,7 @@ index a54e0c23..06fc328a 100644
                  Err(format!("{flag} is for preparing, not for asset copying"))
              }
              "--prepare" if inline.is_none() => {
-@@ -152,6 +232,8 @@ fn main() -> ExitCode {
+@@ -152,6 +233,8 @@ fn main() -> ExitCode {
              "--assets-dir" => value("--assets-dir").map(|v| options.inputs.assets_dir = Some(v)),
              "--java-home" => value("--java-home").map(|v| options.java_home = Some(v)),
              "--root" => value("--root").map(|v| root = Some(v)),
@@ -15124,7 +15244,7 @@ index a54e0c23..06fc328a 100644
              "--output" => value("--output").map(|v| options.output = Some(v)),
              "--check" if inline.is_none() => {
                  check = true;
-@@ -239,6 +321,8 @@ fn main() -> ExitCode {
+@@ -239,6 +322,8 @@ fn main() -> ExitCode {
          }
      };
      let result = match assets.as_deref().and_then(|a| a.to_str()) {
@@ -15839,10 +15959,10 @@ index b1ef89ea..5982599f 100644
          let definitions = load(&value, &["minecraft:water"]).unwrap();
 diff --git a/platform/ios-bridge/Cargo.toml b/platform/ios-bridge/Cargo.toml
 new file mode 100644
-index 00000000..12d51ca4
+index 00000000..dd1b844f
 --- /dev/null
 +++ b/platform/ios-bridge/Cargo.toml
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,20 @@
 +[package]
 +name = "horizon-ios-bridge"
 +version = "0.1.0"
@@ -15859,15 +15979,16 @@ index 00000000..12d51ca4
 +horizon-client = { path = "../../crates/horizon-client" }
 +horizon-game = { path = "../../crates/horizon-game" }
 +horizon-mod-host = { path = "../../crates/horizon-mod-host" }
++horizon-prepare = { path = "../../crates/horizon-prepare" }
 +
 +[lints]
 +workspace = true
 diff --git a/platform/ios-bridge/src/lib.rs b/platform/ios-bridge/src/lib.rs
 new file mode 100644
-index 00000000..67500379
+index 00000000..1c7c0329
 --- /dev/null
 +++ b/platform/ios-bridge/src/lib.rs
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,308 @@
 +//! The iOS app's way into Horizon.
 +//!
 +//! winit's `EventLoop::run_app` calls `UIApplicationMain` itself on iOS, so the Xcode project
@@ -16065,4 +16186,114 @@ index 00000000..67500379
 +        // SAFETY: the shell copies the text before it returns, and `step` lives until then.
 +        unsafe { horizon_ios_breadcrumb(step.as_ptr()) };
 +    }
++}
++
++/// research-lock.json as this build pins it: the preparer reads it from its `root`, and an app has no checkout, so the
++/// bridge writes it there before it assembles.
++const RESEARCH_LOCK: &str = include_str!("../../../research-lock.json");
++
++/// Set by [`horizon_ios_assemble_cancel`]; [`horizon_ios_assemble`] clears it when it starts.
++static ASSEMBLE_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Stops a running [`horizon_ios_assemble`] at its next step; the folder is then left unprepared. Safe from any thread.
++#[unsafe(no_mangle)]
++pub extern "C" fn horizon_ios_assemble_cancel() {
++    ASSEMBLE_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
++}
++
++/// A NUL-terminated UTF-8 argument as a path; None when it is null or not UTF-8.
++///
++/// # Safety
++/// `text` must be null or a valid NUL-terminated string.
++unsafe fn c_path(text: *const std::ffi::c_char) -> Option<std::path::PathBuf> {
++    if text.is_null() {
++        return None;
++    }
++    // SAFETY: the caller promised a valid NUL-terminated string.
++    unsafe { std::ffi::CStr::from_ptr(text) }.to_str().ok().map(std::path::PathBuf::from)
++}
++
++/// UTF-8 `text` written to `out` (at most `cap - 1` bytes) and a NUL after it. Does nothing when `out` is null or `cap` is 0.
++///
++/// # Safety
++/// `out` must be null or point to room for `cap` bytes.
++unsafe fn write_c_string(text: &str, out: *mut u8, cap: usize) {
++    if out.is_null() || cap == 0 {
++        return;
++    }
++    let mut n = text.len().min(cap - 1);
++    while !text.is_char_boundary(n) {
++        n -= 1;
++    }
++    // SAFETY: the caller promised room for `cap` bytes and n < cap.
++    unsafe {
++        out.copy_from_nonoverlapping(text.as_ptr(), n);
++        *out.add(n) = 0;
++    }
++}
++
++/// Prepares the game folder with no Java: `horizon-prepare`'s `assemble` over the jars the downloader put in `game_dir`
++/// (launcher layout, the server jar at `versions/<v>/<v>-server.jar`) and the tables pack at `tables`, writing the result
++/// to `output`. `root` is a writable folder for the working files (this writes research-lock.json into it). `free_bytes`
++/// is the free space where `output` goes, 0 when unknown. `progress` (may be null) gets the fraction done and either an
++/// empty string or a line of text; it runs on the calling thread. Blocks until done: call it from a background thread.
++/// Returns false on any failure, with the reason (UTF-8, NUL-terminated) in `error`; a stop reads "Stopped". Nothing
++/// unwinds out of it. See docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md.
++///
++/// # Safety
++/// The string arguments must be null or NUL-terminated; `error` must be null or point to room for `error_cap` bytes.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn horizon_ios_assemble(
++    root: *const std::ffi::c_char,
++    tables: *const std::ffi::c_char,
++    game_dir: *const std::ffi::c_char,
++    output: *const std::ffi::c_char,
++    free_bytes: u64,
++    progress: Option<extern "C" fn(f32, *const std::ffi::c_char)>,
++    error: *mut u8,
++    error_cap: usize,
++) -> bool {
++    // SAFETY: forwarded from this function's own contract.
++    let paths = unsafe { (c_path(root), c_path(tables), c_path(game_dir), c_path(output)) };
++    let outcome = std::panic::catch_unwind(|| {
++        let (Some(root), Some(tables), Some(game_dir), Some(output)) = paths else {
++            return Err("The preparation was given a path it cannot read".to_string());
++        };
++        ASSEMBLE_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
++        std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
++        let lock = root.join("research-lock.json");
++        if std::fs::read_to_string(&lock).ok().as_deref() != Some(RESEARCH_LOCK) {
++            std::fs::write(&lock, RESEARCH_LOCK).map_err(|e| format!("{}: {e}", lock.display()))?;
++        }
++        let last = std::cell::Cell::new(0.0f32);
++        let tell = |fraction: f32, line: &str| {
++            if let Some(report) = progress {
++                if let Ok(line) = std::ffi::CString::new(line.replace('\0', "")) {
++                    report(fraction, line.as_ptr());
++                }
++            }
++        };
++        horizon_prepare::assemble::assemble_at(
++            &root,
++            &tables,
++            &game_dir,
++            &output,
++            free_bytes,
++            Some(&ASSEMBLE_CANCEL),
++            &|line| tell(last.get(), line),
++            &|fraction| {
++                last.set(fraction);
++                tell(fraction, "");
++            },
++        )
++        .map(|_| ())
++    });
++    let reason = match outcome {
++        Ok(Ok(())) => return true,
++        Ok(Err(reason)) => reason,
++        Err(_) => "The preparation stopped unexpectedly".to_string(),
++    };
++    // SAFETY: forwarded from this function's own contract.
++    unsafe { write_c_string(&reason, error, error_cap) };
++    false
 +}

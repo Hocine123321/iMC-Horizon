@@ -382,7 +382,12 @@ impl Default for ImcSettings {
             shift_y: NO_SHIFT,
             button_shift_x: NO_SHIFT,
             button_shift_y: NO_SHIFT,
-            auto: AutoConfig::default(),
+            // Safe Mode starts on (owner's call, 2026-12-19): the phone, not the player, knows when
+            // memory or heat runs short. A file that says `autoPerformance:false` keeps it off.
+            auto: AutoConfig {
+                enabled: true,
+                ..AutoConfig::default()
+            },
             cursor_inventory: false,
             cursor_speed: crate::touch_cursor::NORMAL_SPEED,
             cursor_hold: DEFAULT_CURSOR_HOLD,
@@ -997,11 +1002,14 @@ mod tests {
     }
 
     #[test]
-    fn safe_mode_is_off_by_default_and_round_trips() {
+    fn safe_mode_is_on_by_default_and_round_trips() {
         let d = ImcSettings::default();
-        assert!(!d.auto.enabled);
+        assert!(d.auto.enabled);
         assert!(!d.auto.use_resolution, "resolution is opt-in");
         let mut s = d.clone();
+        s.cycle(Item::SafeMode, false);
+        assert!(!s.auto.enabled);
+        assert_eq!(ImcSettings::parse(&s.serialize()), s, "an explicit off is kept");
         s.cycle(Item::SafeMode, false);
         s.cycle(Item::AutoSensitivity, false);
         s.cycle(Item::AutoMinDistance, false);
@@ -1019,7 +1027,8 @@ mod tests {
     fn an_old_file_without_safe_mode_still_reads() {
         let s = ImcSettings::parse("lookSpeed:3\ndoubleTapJump:true\n");
         assert_eq!(s.look_speed, 3);
-        assert_eq!(s.auto, AutoConfig::default());
+        assert_eq!(s.auto, ImcSettings::default().auto);
+        assert!(s.auto.enabled, "a file from before Safe Mode gets it on");
     }
 
     #[test]
@@ -1029,7 +1038,7 @@ mod tests {
         );
         assert_eq!(s.auto.sensitivity, AutoConfig::default().sensitivity);
         assert_eq!(s.auto.min_render_distance, 6);
-        assert!(!s.auto.enabled);
+        assert!(s.auto.enabled, "a bad switch keeps the default, which is on");
         assert!(
             s.auto.use_resolution,
             "the good line beside the bad ones is kept"
@@ -1039,6 +1048,7 @@ mod tests {
     #[test]
     fn the_safe_mode_settings_are_inert_while_it_is_off() {
         let mut s = ImcSettings::default();
+        s.cycle(Item::SafeMode, false);
         for item in [
             Item::AutoSensitivity,
             Item::AutoMinDistance,
@@ -1049,7 +1059,7 @@ mod tests {
             assert!(!s.is_active(item), "{item:?}");
         }
         s.cycle(Item::SafeMode, false);
-        assert!(s.is_active(Item::AutoSensitivity));
+        assert!(s.is_active(Item::AutoSensitivity), "back on");
         assert!(s.is_active(Item::AutoMinDistance));
         s.cycle(Item::AutoRenderDistance, false);
         assert!(
