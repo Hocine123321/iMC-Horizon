@@ -249,7 +249,7 @@ private struct BlockButtonStyle: ButtonStyle {
             .offset(y: configuration.isPressed ? 2 : 0)
             .opacity(enabled ? 1 : 0.45)
             .contentShape(shape)
-            .onChange(of: configuration.isPressed) { _, pressed in
+            .onChange(of: configuration.isPressed) { pressed in
                 if pressed { Haptics.blockDown() }
             }
     }

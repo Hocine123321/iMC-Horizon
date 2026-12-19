@@ -34,7 +34,9 @@ check("replaces the colour theme" not in sett, "the Block style card still says 
 # Haptics: a block button clicks when it goes down, like a key, and honours the Haptics switch.
 check(re.search(r"static func blockDown\(\) \{\s*guard Prefs\.shared\.haptics else \{ return \}\s*rigid\.impactOccurred", prefs), "Haptics.blockDown must respect the Haptics switch and use a rigid impact")
 check("UIImpactFeedbackGenerator(style: .rigid)" in prefs, "Haptics has no rigid generator")
-check(re.search(r"\.onChange\(of: configuration\.isPressed\) \{ _, pressed in\s*if pressed \{ Haptics\.blockDown\(\) \}", look), "BlockButtonStyle does not click on press")
+check(re.search(r"\.onChange\(of: configuration\.isPressed\) \{ pressed in\s*if pressed \{ Haptics\.blockDown\(\) \}", look), "BlockButtonStyle does not click on press")
+two_param = [f.name for f in SW.glob("*.swift") if re.search(r"\.onChange\(of:[^\n]*\)\s*\{\s*\w+\s*,\s*\w+\s+in", f.read_text())]
+check(not two_param, "onChange with two closure parameters needs iOS 17, the app targets 16: " + ", ".join(two_param))
 check("A light tap on buttons and tabs." not in sett or "block" in sett.lower().split("a light tap on buttons and tabs.")[1][:120], "the Haptics row does not mention the block buttons")
 check("$prefs.blockStyle" in sett, "Settings has no Block style switch")
 check("StoneChecker()" in play, "Play hero has no stone texture")
