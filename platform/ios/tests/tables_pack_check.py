@@ -40,6 +40,12 @@ output = re.search(r"static let outputVersion = (\d+)", pin)
 rust_output = re.search(r"pub const OUTPUT_VERSION: u32 = (\d+);", rust)
 check("pin output version is the preparer's OUTPUT_VERSION", bool(output) and bool(rust_output) and output.group(1) == rust_output.group(1))
 check("pin url is https", 'static let url = URL(string: "https://' in pin)
+import hashlib, os
+repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+file_name = "tables-%s-o%s.zip" % (version.group(1), output.group(1))
+blob = os.path.join(repo, "tables", file_name)
+check("the pack is served from the repository (raw.githubusercontent.com .../main/tables/<file>), not from a release", ('static let url = URL(string: "https://raw.githubusercontent.com/Hocine123321/iMC-Horizon/main/tables/' + file_name + '")!') in pin)
+check("the committed pack matches the pinned SHA-256", os.path.exists(blob) and hashlib.sha256(open(blob, "rb").read()).hexdigest() == re.search(r'static let sha256 = "([0-9a-f]{64})"', pin).group(1))
 
 check("pack is verified with CryptoKit SHA-256", "import CryptoKit" in pack and "SHA256" in pack)
 check("a pack that differs is deleted", "removeItem" in pack and "hashMismatch" in pack)

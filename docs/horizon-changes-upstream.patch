@@ -15327,14 +15327,15 @@ index 894f6dd2..471f1be8 100644
          // The client JAR carries `en_us` alone, so every other language and the list in
 diff --git a/crates/horizon-prepare/src/tables.rs b/crates/horizon-prepare/src/tables.rs
 new file mode 100644
-index 00000000..82eedf52
+index 00000000..81e2bc6f
 --- /dev/null
 +++ b/crates/horizon-prepare/src/tables.rs
-@@ -0,0 +1,448 @@
+@@ -0,0 +1,449 @@
 +//! The tables pack (`horizon-prepare pack-facts`): only what the Java exporters and the data
 +//! generator compute, packed so a phone with no JVM can assemble a game folder from it.
 +//!
-+//! The pack holds nothing of Mojang's: client assets (`assets/`, `pack.png`) are never packed, a
++//! The pack holds no Mojang jar, class or asset (it is computed from them; whether that counts as Mojang's content is a legal
++//! question for the owner, not a technical one): client assets (`assets/`, `pack.png`) are never packed, a
 +//! file that `assemble`'s own Rust stages regenerate from the player's jars (the `derived` folder:
 +//! the data and sounds copied from the jars and asset store, the worldgen bundle) is left out, and
 +//! any other file that equals a jar member is an error, so a copy of a jar file cannot slip in
@@ -15449,7 +15450,7 @@ index 00000000..82eedf52
 +        }
 +        if bytes.len() >= COMPARE_FROM && all.contains(&hash) {
 +            return Err(format!(
-+                "{name} is a copy of a jar member; the tables pack holds nothing of Mojang's"
++                "{name} is a copy of a jar member; the tables pack never holds a copy of a Mojang file"
 +            ));
 +        }
 +        files.push((name, hash));

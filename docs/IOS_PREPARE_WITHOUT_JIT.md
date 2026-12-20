@@ -5,7 +5,7 @@ summary: Every realistic route for getting prepared Horizon resources onto an iP
 
 # Preparing the game files on the phone without JIT
 
-> **Update (2026-12-20).** Finished: the tables pack `tables-26.3-o5` is published, `assemble` also copies the sounds, and *Download Minecraft* is in Settings and on the Play tab (no longer in Developer options). `docs/NEXT_STEPS.md` has the current state.
+> **Update (2026-12-20).** Finished: the data pack is pinned and served from this repository (`tables/`), `assemble` also copies the sounds, and *Download Minecraft* is in Settings and on the Play tab (no longer in Developer options). `docs/NEXT_STEPS.md` has the current state.
 >
 > **Update (2026-12-19).** Merged into `main`. `tables-equivalence.yml` ran on real Mojang jars: an assembled folder (no Java) equals a Java-prepared one (`docs/ios-evidence/tables-equivalence.md`). The Zero JVM spike builds and prepares in about 20 s with about 480 MB, but 6 of its output files differ from a Temurin reference, so it is not proven (`docs/ios-evidence/zero-jvm-spike.md`). Still unproven: anything on a phone; the pack is unpublished. The download is behind Developer options > In testing.
 >

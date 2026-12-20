@@ -1,10 +1,10 @@
-name: Tables pack (draft release)
+name: Tables pack
 
 # Prepare on the phone, Task 5 (docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md).
 # Builds the tables pack for the pinned Minecraft version, proves that assembling from it equals a
-# normal preparation (the same gate as tables-equivalence.yml), and uploads it as a DRAFT release
-# `tables-<version>-o<OUTPUT_VERSION>` with a SHA256SUMS file. It never publishes: making a draft
-# public is the owner's action, in writing, per release. Until then the app does not download it.
+# normal preparation (the same gate as tables-equivalence.yml), and uploads it with its SHA256SUMS as
+# the workflow artifact `tables-release` (kept 7 days). It publishes nothing. The owner commits the
+# checked zip to `tables/` and writes its SHA-256 into TablesPackPin.swift; the app downloads it from there.
 # Manual only.
 
 on:
@@ -105,26 +105,3 @@ jobs:
           path: ${{ runner.temp }}/release
           retention-days: 7
 
-  draft:
-    # The only job with a write token, and it runs no code from the build: it only uploads the
-    # checked pack as a DRAFT release. Never published here.
-    needs: pack
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: tables-release
-          path: release
-      - name: Draft release (never published here)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          TAG=$(cat release/TAG)
-          gh release create "$TAG" --draft --repo "$GITHUB_REPOSITORY" \
-            --title "Tables pack $VERSION ($TAG)" \
-            --notes "Tables computed from Mojang's game files by Horizon's exporters, for preparing the game on a phone without Java. No jar, class, texture, sound, language file or other asset, and no file identical to a jar member (the packer refuses one). Built by CI; the app checks its SHA-256 before using it. Draft until the owner publishes it." \
-            "release/$TAG.zip" release/SHA256SUMS
