@@ -29,9 +29,8 @@ struct DeveloperPage: View {
 
             SectionLabel("In testing")
             GlassGroup {
-                ToggleRow(symbol: "arrow.down.circle.fill", tone: .brand, title: "Download Minecraft on this phone",
-                          detail: "Downloads the game from Mojang with your account and prepares it here, so no computer is needed. It has not been run on a phone yet" + (TablesPackPin.published ? "." : ", and the tables pack it needs is not published, so it stops after the download."),
-                          isOn: $prefs.devGameDownload)
+                RowLabel(symbol: "checkmark.circle.fill", title: "Nothing is in testing right now",
+                         detail: "A feature that is written but not yet proven on a phone gets its switch here.", chevron: false)
             }
 
             SectionLabel("Sign-in")

@@ -9,8 +9,8 @@ Status (2026-11-10): **the plan is written and tested, and the downloader and it
 (M8b step 2), but none of it has run on a phone.** `platform/ios/App/DownloadPlan.m` decides *which* files
 to fetch and *where* to put them (no network, no UIKit, no disk). `Downloader.m` fetches them,
 `DownloadStore.m` keeps the disk rules and `LauncherDownload.m` is the screen, reached from Home >
-**Download Minecraft**. CI compiles them; a phone has never run them. Preparing the files for the game
-(the Java part) is not built.
+**Download Minecraft**. CI compiles them. Preparing the files for the game is done on the phone with no Java (see
+"After the download" below).
 
 It mirrors `horizon/launcher/src/mojang.rs` (the desktop download): the client jar, the libraries,
 the logging file, the asset index, then the asset objects, each with the size and sha1 Mojang lists,
@@ -80,8 +80,7 @@ Objective-C text.
   macOS, Windows or x86_64 files, and the arm64 Netty native is present. The rule-only count (66) was
   worked out a second, independent way and matches the first filter.
 
-CI compiles `DownloadPlan.m` against the iOS SDK (the iOS shell check). **It has never run on a
-phone.**
+CI compiles `DownloadPlan.m` against the iOS SDK (the iOS shell check).
 
 ## The downloader (M8b, step 2): written 2026-11-10, not run
 
@@ -134,8 +133,8 @@ rules, not the Objective-C text. **No Objective-C was compiled here;** CI is the
   final "everything the plan lists is present" sweep is not written).
 - **Deleting the downloaded copy** after preparation to save space (decision for M8b step 3).
 
-## After the download: preparing on the phone (written 2026-12-16, dark)
+## After the download: preparing on the phone (2026-12-16; available since 2026-12-20)
 
-`DownloadCenter` (`DownloadPage.swift`) now carries on after the game files are in: the tables pack is fetched (`TablesPack.swift`, SHA-256 checked against `TablesPackPin.swift`; a differing file is deleted), `PhoneAssembler.run` assembles the game folder with horizon-prepare's `assemble` (no Java), then `FilesVerification` checks it. The ownership check still comes first, before any download. It only runs when `TablesPackPin.published` (the hash is not all zeros) and `PhoneAssembler.available` (the bridge call, plan Task 6) are both true; `PhoneAssembler.available` is now true, but the pack is unpublished (zeros), so the flow ends after the download; and the whole download is behind Developer options > In testing (`Features.gameDownload` reads `devGameDownload`, off by default). Design: `docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md`. Check: `python3 platform/ios/tests/tables_pack_check.py`. The server jar the assemble step needs is already downloaded (`versions/26.3/26.3-server.jar`, above).
+`DownloadCenter` (`DownloadPage.swift`) carries on after the game files are in: the tables pack is fetched (`TablesPack.swift`, SHA-256 checked against `TablesPackPin.swift`; a differing file is deleted), `PhoneAssembler.run` assembles the game folder with horizon-prepare's `assemble` (no Java; it also copies the sounds from the asset store the download filled), then `FilesVerification` checks it. The ownership check still comes first, before any download. The pack step runs when `TablesPackPin.published` (the hash is not all zeros) and `PhoneAssembler.available` are both true; both are, since the owner published `tables-26.3-o5` on 2026-12-20. Design: `docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md`. Check: `python3 platform/ios/tests/tables_pack_check.py`. The server jar the assemble step needs is already downloaded (`versions/26.3/26.3-server.jar`, above).
 
 **After the game is prepared (2026-12-20).** The download folder is only needed to prepare again, so once the prepared files pass the check the app offers to remove it (about 1 GB with the copied sounds): it asks first, and with under 5 GB free it removes it without asking. The switch is Settings > Game > Downloads > "Free up space after installing" (on by default). A later repair or update downloads the game again. Details: `docs/LAUNCHER.md`.

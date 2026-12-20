@@ -24,7 +24,7 @@ struct PlayTab: View {
                     heroCard
                     noticeSlot
                     HStack(spacing: 14) {
-                        tile("Download", "arrow.down.circle.fill", Features.gameDownload ? "Get the game files from Mojang." : "Not available yet.", .brand, enabled: Features.gameDownload) { open(.download) }
+                        tile("Download", "arrow.down.circle.fill", "Get the game files from Mojang.", .brand) { open(.download) }
                         tile("Game files", "folder.fill", "Import or check a prepared folder.", .brand) { open(.files) }
                     }
                     storageCard
@@ -257,7 +257,7 @@ struct PlayTab: View {
     }
 
     /// Whether the files can be made again on this phone (the tables pack is published and the bridge can assemble).
-    private var onPhone: Bool { TablesPackPin.published && PhoneAssembler.available && Features.gameDownload }
+    private var onPhone: Bool { TablesPackPin.published && PhoneAssembler.available }
 
     private var crashCard: some View {
         Button { Haptics.tap(); open(.diagnostics) } label: {
@@ -294,7 +294,6 @@ struct PlayTab: View {
         .glassCard(cornerRadius: 26, interactive: enabled, repeated: true)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
-        .accessibilityHint(enabled ? "" : Features.gameDownloadReason)
     }
 
     private var storageCard: some View {
@@ -308,7 +307,7 @@ struct PlayTab: View {
             // Enough room to download Minecraft and prepare it (the download plan says about 673 MB, and the
             // download needs room for the old and new copy while it works).
             let need: Int64 = 2_500_000_000
-            if !state.isReady && Features.gameDownload {
+            if !state.isReady {
                 MixBar(fraction: min(1, Double(state.freeBytes) / Double(need)))
                 Text(state.freeBytes >= need ? "Enough room to download the game."
                                              : "Downloading needs about \(ByteText.string(need)) free.")
@@ -358,7 +357,7 @@ struct PlayTab: View {
     private var detail: String {
         switch state.files {
         case .checking: return "One moment."
-        case .missing: return Features.gameDownload ? "Download them from Mojang, or import a folder you prepared on a computer." : "Import a folder you prepared on a computer (Game files)."
+        case .missing: return "Download them from Mojang, or import a folder you prepared on a computer."
         case .damaged(let why): return why + " Import them again."
         case .ready: return "Everything the game needs is on this phone."
         }

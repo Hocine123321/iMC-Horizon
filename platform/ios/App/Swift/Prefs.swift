@@ -93,8 +93,6 @@ final class Prefs: ObservableObject {
 
     // Developer options (unlocked by tapping the app mark in About three times; see DeveloperPage.swift)
     @Published var devMode: Bool { didSet { LauncherFile.set("devMode", String(devMode)) } }
-    /// Developer options > In testing: download Minecraft and prepare it on this phone. Written, never run on a phone.
-    @Published var devGameDownload: Bool { didSet { LauncherFile.set("devGameDownload", String(devGameDownload)) } }
 
     // Marketplace
     @Published var useModrinth: Bool { didSet { HZPrefs.setUseModrinth(useModrinth) } }
@@ -147,7 +145,6 @@ final class Prefs: ObservableObject {
         highRefresh = LauncherFile.flag("highRefresh", default: true)
         confirmPlay = LauncherFile.flag("confirmPlay", default: true)
         devMode = LauncherFile.flag("devMode", default: false)
-        devGameDownload = LauncherFile.flag("devGameDownload", default: false)
         keepAwake = LauncherFile.flag("keepAwake", default: true)
         freeUpAfterInstall = LauncherFile.flag("freeUpAfterInstall", default: true)
         useModrinth = HZPrefs.useModrinth()
@@ -176,7 +173,6 @@ final class Prefs: ObservableObject {
         keepAwake = true
         freeUpAfterInstall = true
         devMode = false
-        devGameDownload = false
         opensGameDirectly = false
         inProcessPlay = true
         checkUpdates = true

@@ -67,7 +67,7 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Play without closing the app | Built, tested, **on by default** (Settings > Game; turn it off if the app fails to launch) |
 | Update check (Releases, with what's new), Report a bug (GitHub Issues plus an optional redacted diagnostics zip) | Built |
 | Crash reporter | Built |
-| Downloading and preparing game files on the phone (no pc) (M8) | Download is written but **greyed out** in the launcher unless a tester turns on *Download Minecraft on this phone* in Developer options. Preparing on the phone is built (tables pack plus a Java-free `assemble`, merged into `main`) and a CI run showed its output equals a Java preparation on real Mojang jars; the tables pack is unpublished and it has not run on a phone. Import a folder prepared on a computer. |
+| Downloading and preparing game files on the phone (no pc) (M8) | **Available** in the launcher: Settings > Download Minecraft (or the Download tile on Play). It downloads the game from Mojang with the account that owns it, fetches the published tables pack (`tables-26.3-o5`, SHA-256 pinned), prepares the game with a Java-free `assemble` (a CI run showed its output equals a Java preparation on real Mojang jars) and checks it, then offers to remove the files it downloaded (Settings > Game > Downloads). You can still import a folder prepared on a computer. |
 | Microsoft account sign-in (M9) | Built |
 | Performance and iOS polish (M15, M25) | near complete |
 | Controllers | Built. A paired Xbox, PlayStation or Switch controller is read with GameController (`ControllerBridge.m`) and played through the engine's pad. Settings are on the Controls tab. |

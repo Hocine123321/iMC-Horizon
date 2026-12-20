@@ -70,15 +70,7 @@ struct SettingsTab: View {
                             link(.marketplace, "shippingbox.fill", .brand, "Marketplace", "What the Packs tab shows.")
                         }
                         GlassGroup {
-                            if Features.gameDownload {
-                                link(.download, "arrow.down.circle.fill", .brand, "Download Minecraft", "Get the game files from Mojang.")
-                            } else {
-                                // Written but not usable: the downloaded files cannot be prepared on the phone yet (Features.swift).
-                                RowLabel(symbol: "arrow.down.circle.fill", title: "Download Minecraft", detail: Features.gameDownloadReason, chevron: false)
-                                    .opacity(0.45)
-                                    .accessibilityAddTraits(.isButton)
-                                    .accessibilityHint("Not available")
-                            }
+                            link(.download, "arrow.down.circle.fill", .brand, "Download Minecraft", "Get the game files from Mojang.")
                             Sep()
                             link(.files, "externaldrive.fill", .brand, "Game files", "Import, check or replace them.")
                             Sep()
@@ -391,18 +383,12 @@ struct GameSettingsPage: View {
             SectionLabel("Downloads")
             GlassGroup {
                 ToggleRow(symbol: "sun.max.fill", title: "Keep the screen on while downloading",
-                          detail: Features.gameDownload ? "Stops the phone locking, which would pause a download."
-                                                        : Features.gameDownloadReason,
+                          detail: "Stops the phone locking, which would pause a download.",
                           isOn: $prefs.keepAwake)
-                    .disabled(!Features.gameDownload)
-                    .opacity(Features.gameDownload ? 1 : 0.45)
                 Sep()
                 ToggleRow(symbol: "externaldrive.badge.minus", tone: .brand, title: "Free up space after installing",
-                          detail: Features.gameDownload ? "Once the game is prepared and checked, offers to remove the files downloaded from Mojang (about 1 GB). With less than 5 GB free they are removed without asking. Repairing or updating the game then downloads them again."
-                                                        : Features.gameDownloadReason,
+                          detail: "Once the game is prepared and checked, offers to remove the files downloaded from Mojang (about 1 GB). With less than 5 GB free they are removed without asking. Repairing or updating the game then downloads them again.",
                           isOn: $prefs.freeUpAfterInstall)
-                    .disabled(!Features.gameDownload)
-                    .opacity(Features.gameDownload ? 1 : 0.45)
             }
         }
     }

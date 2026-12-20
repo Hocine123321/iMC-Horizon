@@ -5,6 +5,9 @@ compile-time `Features` constants that gated such things are gone: a feature tha
 to testers.
 
   python3 platform/ios/tests/dev_options_check.py
+
+Update 2026-12-20: the download on the phone left Developer options (tables pack published, owner's decision), so the section is
+empty until the next untested feature arrives.
 """
 import os, re
 fails = 0
@@ -18,11 +21,10 @@ def read(n): return open(os.path.join(SW, n)).read()
 prefs, dev, feats, sett = read("Prefs.swift"), read("DeveloperPage.swift"), read("Features.swift"), read("SettingsTab.swift")
 
 check("no feature is switched by a compile-time `static let ... = false`", not re.search(r"static let \w+ = false", feats), re.findall(r"static let \w+ = false", feats))
-check("the download-on-the-phone switch is saved, off by default", 'devGameDownload = LauncherFile.flag("devGameDownload", default: false)' in prefs and 'LauncherFile.set("devGameDownload"' in prefs)
-check("Reset launcher settings turns it off", re.search(r"resetLauncherSettings\(\).*?devGameDownload = false", prefs, re.S) is not None)
-check("Developer options has the switch, in its own section", 'SectionLabel("In testing")' in dev and "$prefs.devGameDownload" in dev)
-check("the switch says why it is there: the pack is unpublished, no phone run yet", "not been run on a phone" in dev)
-check("Settings no longer lists the greyed-out download as a promise outside dev mode", "Features.gameDownloadReason" in sett)
-check("the rule is written down for contributors", "Developer options" in read("Features.swift"))
+check("the download on the phone is a normal feature now: no switch, no Features gate", "devGameDownload" not in prefs and "devGameDownload" not in dev and "gameDownload" not in feats and "gameDownload" not in sett)
+check("nothing about the download says it is in testing or not available", not re.search(r"not been run on a phone|Not available yet|not available yet|Not available\b", dev + sett + feats + read("PlayTab.swift") + read("DownloadPage.swift")))
+check("Developer options keeps its In testing section for the next untested feature", 'SectionLabel("In testing")' in dev and "Nothing is in testing right now" in dev)
+check("Settings always links to the download", "link(.download" in sett and "Features." not in sett.split("link(.download")[0].split("GlassGroup {")[-1])
+check("the rule is written down for contributors", "Developer options" in feats and "In testing" in feats)
 print("\n" + ("all passed" if not fails else f"{fails} failed"))
 raise SystemExit(1 if fails else 0)

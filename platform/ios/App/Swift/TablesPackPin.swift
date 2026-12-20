@@ -3,10 +3,9 @@ import Foundation
 /// The tables pack this build downloads (docs/superpowers/specs/2026-12-15-prepare-on-phone-design.md): only what the Java
 /// exporters and the data generator compute, made by CI (`.github/workflows/tables-pack.yml`), holding nothing of Mojang's.
 ///
-/// The hash is all zeros until a release exists and its SHA256SUMS line is written here; while it is zeros the pack counts as
-/// unpublished and the app never tries to download it. 2026-12-20: the hash is `tables-26.3-o5`'s (CI run 50617981972, 4,174,223
-/// bytes, assembled equals prepared). The release is a DRAFT until the owner publishes it; until then the download answers 404
-/// and the app reports that it could not fetch the tables. Only the owner publishes it.
+/// The release is public: `tables-26.3-o5`, built by CI (run 50617981972, 4,174,223 bytes; an assembled folder equals a prepared
+/// one), published by the owner on 2026-12-20. The hash is its SHA256SUMS line. A pack with a hash of all zeros counts as
+/// unpublished and is never downloaded; a new `OUTPUT_VERSION` means a new release, a new tag and a new line here.
 enum TablesPackPin {
     static let version = "26.3"
     /// `OUTPUT_VERSION` of horizon-prepare this pack was made with (checked against the Rust source by tests/tables_pack_check.py).
