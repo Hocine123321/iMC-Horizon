@@ -64,7 +64,7 @@ jobs:
             --minecraft-dir "$RUNNER_TEMP/mc" --server-jar "$RUNNER_TEMP/mc/server.jar" \
             --output "$RUNNER_TEMP/prepared" --pack "$RUNNER_TEMP/tables.zip"
           ls -l "$RUNNER_TEMP/tables.zip"
-          # What the pack holds, for the owner to read: nothing of Mojang's belongs here.
+          # What the pack holds, for the owner to read: no jar, asset, sound or class belongs here.
           unzip -l "$RUNNER_TEMP/tables.zip" | tail -n +4 | awk '{print $4}' | sort | head -300
 
       - name: Assemble with no Java, in a fresh root

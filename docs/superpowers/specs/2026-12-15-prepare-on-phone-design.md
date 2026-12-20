@@ -20,7 +20,7 @@ A player with an iPhone and a Minecraft account that owns Java Edition should be
 2. Find out, cheaply and with numbers, whether a Zero JVM (no generated code) could run the exporters on an A14, because it is the only route that could also serve mods and future Minecraft versions without a published pack.
 
 ## Non-goals and anti-goals
-- No Mojang file is committed to the repo or hosted by us. The hosted pack holds nothing of Mojang's (no jar, asset, sound, text or class).
+- No Mojang file is committed to the repo or hosted by us. The hosted pack holds no Mojang jar, asset, sound, text or class and no file identical to a jar member; it is computed from them, and whether that counts as Mojang's content is a legal question for the owner.
 - Not building a JVM into the shipping app on the strength of the spike alone; that is a new decision after the numbers.
 - Not rewriting the Java exporters in Rust.
 - Failure even if it "works": a pack that contains Mojang material; a prepared folder that differs from a desktop one; the app starting a game from a half-assembled folder.

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- No Mojang file (jar, asset, sound, class) is committed or hosted; the tables pack holds none, and the packer refuses any entry byte-equal to a member of the pinned client or server jar.
+- No Mojang file (jar, asset, sound, class) is committed or hosted; the tables pack holds none (it is computed from them; whether that counts as Mojang's content is a legal question for the owner), and the packer refuses any entry byte-equal to a member of the pinned client or server jar.
 - The data generator's reports (registries, commands, item components) go in the pack (owner decision 2026-12-15).
 - Vanilla `26.3` only; `pack-facts` takes the version as a parameter, no CI matrix.
 - The assembled folder is the same layout a desktop prepare writes: manifest `schema` = `SCHEMA` (7), stamp `horizon-prepare.json` with `output_version` = `OUTPUT_VERSION` (5); the manifest is written last.

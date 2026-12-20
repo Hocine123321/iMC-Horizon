@@ -126,5 +126,5 @@ jobs:
           TAG=$(cat release/TAG)
           gh release create "$TAG" --draft --repo "$GITHUB_REPOSITORY" \
             --title "Tables pack $VERSION ($TAG)" \
-            --notes "Computed tables only; holds nothing of Mojang's. Draft: not for download until the owner publishes it." \
+            --notes "Tables computed from Mojang's game files by Horizon's exporters, for preparing the game on a phone without Java. No jar, class, texture, sound, language file or other asset, and no file identical to a jar member (the packer refuses one). Built by CI; the app checks its SHA-256 before using it. Draft until the owner publishes it." \
             "release/$TAG.zip" release/SHA256SUMS
