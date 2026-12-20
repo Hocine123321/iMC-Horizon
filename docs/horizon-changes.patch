@@ -14302,7 +14302,7 @@ index dbfde041..912e43e4 100644
          }
 diff --git a/horizon/crates/horizon-prepare/src/assemble.rs b/horizon/crates/horizon-prepare/src/assemble.rs
 new file mode 100644
-index 00000000..bb5e3cbe
+index 00000000..7f780f6b
 --- /dev/null
 +++ b/horizon/crates/horizon-prepare/src/assemble.rs
 @@ -0,0 +1,699 @@
@@ -14624,7 +14624,7 @@ index 00000000..bb5e3cbe
 +            };
 +            check_cancel(cancel)?;
 +            run.stage();
-+            let entries = client_files(&run, minecraft)?;
++            let entries = client_files(&run, minecraft, true)?;
 +            if tables {
 +                check_cancel(cancel)?;
 +                run.stage();
@@ -15006,7 +15006,7 @@ index 00000000..bb5e3cbe
 +    }
 +}
 diff --git a/horizon/crates/horizon-prepare/src/lib.rs b/horizon/crates/horizon-prepare/src/lib.rs
-index 8c4d3b6f..78b82788 100644
+index 8c4d3b6f..f935d931 100644
 --- a/horizon/crates/horizon-prepare/src/lib.rs
 +++ b/horizon/crates/horizon-prepare/src/lib.rs
 @@ -11,6 +11,7 @@
@@ -15034,7 +15034,7 @@ index 8c4d3b6f..78b82788 100644
      archive
          .file_names()
          .map(|name| name.map(|name| name.into_owned()))
-@@ -786,6 +788,46 @@ type Entries = Vec<(&'static str, Value)>;
+@@ -786,6 +788,57 @@ type Entries = Vec<(&'static str, Value)>;
  /// idle: a 6-core laptop finished its other JVMs 20 s before the server lane.
  const SPLIT_BLOCKS_JOBS: usize = 6;
  
@@ -15052,14 +15052,25 @@ index 8c4d3b6f..78b82788 100644
 +
 +/// The copy that needs no Java: the client's assets and data from the jar and the asset store,
 +/// and the world generator's bundle from the jars. `assemble` runs just this and `worldgen_tables`
-+/// on a phone. (The lane of `steps` opens its stage before calling it.)
-+fn client_files(run: &Run, minecraft: Option<&Path>) -> Result<Entries, String> {
++/// on a phone. (The lane of `steps` opens its stage before calling it.) `with_sounds` adds the sounds (about
++/// 380 MB) from the asset store, which a desktop `--prepare` leaves to `--complete` and `assemble` does itself.
++fn client_files(run: &Run, minecraft: Option<&Path>, with_sounds: bool) -> Result<Entries, String> {
 +    let (root, repo) = (&run.resources, &run.root);
 +    (run.log)("Copying the client's assets and data");
 +    let started = Instant::now();
 +    let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
 +    let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
 +    sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
++    if with_sounds {
++        // No asset store means no sounds (the game is silent), as `optional_imports` treats the other extras; a store
++        // that is there but wrong is an error.
++        match indexed.as_mut() {
++            Ok(assets) => {
++                sounds::copy_sounds(assets, run.log)?;
++            }
++            Err(error) => (run.log)(&format!("No sounds: {error}")),
++        }
++    }
 +    (run.log)(&format!(
 +        "Copied the client's assets and data{}",
 +        took(started)
@@ -15081,7 +15092,7 @@ index 8c4d3b6f..78b82788 100644
  fn steps(
      run: &Run,
      lock: &artifacts::Lock,
-@@ -798,12 +840,7 @@ fn steps(
+@@ -798,12 +851,7 @@ fn steps(
      let client_cp = run.client_classpath.as_str();
  
      run.stage();
@@ -15095,7 +15106,7 @@ index 8c4d3b6f..78b82788 100644
      let tags = &tags;
  
      let binding = run.oracle("VanillaBlockStateBindingOracle.java");
-@@ -1242,26 +1279,7 @@ fn steps(
+@@ -1242,26 +1290,7 @@ fn steps(
      // the vanilla pack's icon (`pack.png`) for the pack screen.
      let files: pool::Lane<Entries> = Box::new(|| {
          run.stage();
@@ -15119,7 +15130,7 @@ index 8c4d3b6f..78b82788 100644
 -            ),
 -            ("resource_files", Value::Int(count.to_string())),
 -        ])
-+        client_files(run, minecraft)
++        client_files(run, minecraft, false)
      });
  
      let mut lanes = vec![server, client, reports, files];
@@ -15263,6 +15274,57 @@ index a54e0c23..b62bd2a6 100644
          Some("compile-exporters") => horizon_prepare::compile_exporters(&options, &log)
              .inspect(|dir| log(&dir.display().to_string())),
          Some(kind @ ("sounds" | "panorama" | "fonts" | "packs" | "languages")) => {
+diff --git a/horizon/crates/horizon-prepare/src/sounds.rs b/horizon/crates/horizon-prepare/src/sounds.rs
+index 894f6dd2..471f1be8 100644
+--- a/horizon/crates/horizon-prepare/src/sounds.rs
++++ b/horizon/crates/horizon-prepare/src/sounds.rs
+@@ -239,6 +239,17 @@ pub fn add_assets(
+     assets.copy(*wanted, label, required, log)
+ }
+ 
++/// The sounds, copied from the store an `Assets` already holds. `assemble` uses this inside its own lock
++/// (`add_assets("sounds", ..)` would take the same lock again), so the phone's folder gets them from the
++/// asset objects the download already fetched, with no second download and nothing bundled in the app.
++pub(crate) fn copy_sounds(assets: &mut Assets, log: Log) -> Result<PathBuf, String> {
++    let (_, wanted, label, required) = KINDS
++        .iter()
++        .find(|(name, ..)| *name == "sounds")
++        .ok_or("no assets called sounds")?;
++    assets.copy(*wanted, label, required, log)
++}
++
+ /// A preparation's index and verified destinations. Never persisted: a later invocation
+ /// checks the bytes again, including when repairing a corrupt prepared file.
+ pub(crate) struct Assets {
+@@ -550,6 +561,28 @@ mod tests {
+         f.run().unwrap();
+     }
+ 
++    #[test]
++    fn the_sounds_copy_on_an_already_loaded_store_matches_the_sounds_stage() {
++        // `assemble` loads the store once for the whole copy and adds the sounds to it (the stage's own lock is
++        // already held there), so the result must be the stage's: the same files, nothing else.
++        let f = Fixture::new("loaded");
++        let mut assets = Assets::load(
++            &f.root,
++            None,
++            Some(&f.minecraft),
++            &Inputs::default(),
++            &|_| {},
++        )
++        .unwrap();
++        let lines = std::cell::RefCell::new(Vec::new());
++        let target = copy_sounds(&mut assets, &|l| lines.borrow_mut().push(l.to_string())).unwrap();
++        for (name, data) in &f.objects[..3] {
++            assert_eq!(&fs::read(target.join("assets").join(name)).unwrap(), data);
++        }
++        assert!(!target.join("assets/minecraft/lang").exists());
++        assert_eq!(*lines.borrow(), ["Sound assets ready: 3 files, 0.0 MB"]);
++    }
++
+     #[test]
+     fn languages_come_from_the_asset_store() {
+         // The client JAR carries `en_us` alone, so every other language and the list in
 diff --git a/horizon/crates/horizon-prepare/src/tables.rs b/horizon/crates/horizon-prepare/src/tables.rs
 new file mode 100644
 index 00000000..82eedf52
