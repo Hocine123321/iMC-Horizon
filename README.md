@@ -55,6 +55,14 @@ Metal, speaking the real Java Edition protocol (Minecraft 26.3, protocol 777).
 3. Bring your own prepared Java Edition game files for now (see [`docs/PC_PREPARATION_GUIDE.md`](docs/PC_PREPARATION_GUIDE.md)),
    and put them in the app's folder through the Files app.
 
+## Gameplay footage
+
+![Using the inventory and crafting grid to make tools](docs/media/gameplay/inventory-crafting.gif)
+
+![Placing torches to light a cave](docs/media/gameplay/place-torches.gif)
+
+![Mining coal and stone with a pickaxe](docs/media/gameplay/mine-blocks.gif)
+
 ## Status
 
 | Area | State |
@@ -118,13 +126,6 @@ The version stream is 3.x from here on: the workflow reads the highest published
 - [`docs/CODE_MAP.md`](docs/CODE_MAP.md): where the code lives.
 - [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md): the working plan.
 
-## Gameplay footage
-
-![Using the inventory and crafting grid to make tools](docs/media/gameplay/inventory-crafting.gif)
-
-![Placing torches to light a cave](docs/media/gameplay/place-torches.gif)
-
-![Mining coal and stone with a pickaxe](docs/media/gameplay/mine-blocks.gif)
 
 ## Credits and licence
 
