@@ -89,6 +89,8 @@ The plan is `IOS_PERFORMANCE_PLAN.md`. Phase 0 is built (2026-11-17): the sessio
 ### 4. Preparing the game files on the phone, with no PC (M8a, M8b)
 This is the open item in the README (2026-12-07): the download is written; preparing the files on the phone is not. On the owner's phone `MAP_JIT` was refused twice with a debugger attached; the `allow-jit` entitlement test build exists (2026-11-10) and no result from it is recorded. `IOS_PREPARE_WITHOUT_JIT.md` lists the routes that need no JIT and what each costs. A folder prepared on a computer (`PC_PREPARATION_GUIDE.md`) is how the game runs today. Download from Mojang is written. Sign-in (M9) is built.
 
+**Release channel (2026-12-20):** `docs/RELEASE_CHANNEL` is `stable`: the owner ran the build on his phone and it works, so the next `main` build publishes a full release (the repository's Latest). Set it back to `alpha` to return to prereleases.
+
 **Update 2026-12-20:** the feature is finished and out of Developer options. Preparation is Java-free and CI-proven equal to a Java one (`docs/ios-evidence/tables-equivalence.md`); `assemble` copies the sounds from the asset store the download filled (about 380 MB of extra disk). After a good prepare the app offers to remove the Mojang download folder (asks first; removes without asking under 5 GB free; Settings > Game > Downloads, on by default; `docs/LAUNCHER.md`). To do: record the first run on a phone in `docs/ios-evidence/`.
 
 ### 5. Sign-in (M9)
