@@ -68,5 +68,6 @@ check("a failed ownership check is not reported as not owning", "reachable, owns
 check("a stop cancels the preparation", "prepareTask?.cancel()" in page)
 check("the pack file is removed when it is no longer needed", "removeItem" in page)
 
+check("a download that cannot be prepared is never reported as finished", "phase = .done; finish(); Haptics.success() }" not in page and "cannotPrepare" in page)
 check("the download is not gated by a feature flag", "gameDownload" not in features and "gameDownload" not in page)
 sys.exit(1 if fails else 0)

@@ -98,7 +98,7 @@ final class DownloadCenter: ObservableObject {
         case 3: phase = .downloading; detail = "Keep the app open. Stopping is safe: finished files are kept."; fileLine = p.message
         case 4:
             detail = p.message
-            if TablesPackPin.published && PhoneAssembler.available { prepare() } else { phase = .done; finish(); Haptics.success() }
+            if TablesPackPin.published && PhoneAssembler.available { prepare() } else { cannotPrepare() }
         case 5: phase = .failed; error = p.error ?? "Unknown error."; finish(); Haptics.warning()
         case 6: phase = .cancelled; detail = p.message; finish()
         default: break
@@ -187,6 +187,14 @@ final class DownloadCenter: ObservableObject {
             freeNote = "The files downloaded from Mojang could not be removed: \(error.localizedDescription) The game is ready."
         }
         detail = "The game files are ready. " + freeNote.prefix(1).uppercased() + freeNote.dropFirst()
+    }
+
+    /// This build cannot prepare the downloaded files (no published tables pack, or no bridge). The files are here, but the game
+    /// is not ready, so this says so instead of "finished".
+    private func cannotPrepare() {
+        phase = .failed
+        error = "The game files were downloaded, but this build cannot prepare them on the phone. Update the app, or import a folder prepared on a computer (Game files)."
+        finish(); Haptics.warning()
     }
 
     private func finish() {
