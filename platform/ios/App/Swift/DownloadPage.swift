@@ -22,6 +22,11 @@ final class DownloadCenter: ObservableObject {
     @Published var timeLeft: String? = nil
     /// 0...1 while the preparation runs its own steps (pack, assemble); nil while bytes are coming in.
     @Published var stepFraction: Double? = nil
+    /// Set once the prepared files pass the check and there is room to ask: the bytes the files from Mojang hold.
+    /// The page asks "Free up N?"; `freeUpNow()` removes them, `keepMojangFiles()` keeps them.
+    @Published var offerFree: Int64? = nil
+    /// True after the download folder was removed (by the player's yes, or without asking when space was low).
+    @Published var mojangFilesRemoved = false
 
     let version = GameVersion.minecraft
     private var downloader: HZDownloader?
@@ -71,6 +76,7 @@ final class DownloadCenter: ObservableObject {
         phase = .looking
         bytesDone = 0; bytesTotal = 0; filesDone = 0; filesTotal = 0
         speed = nil; timeLeft = nil; fileLine = ""
+        offerFree = nil; mojangFilesRemoved = false
         UIApplication.shared.isIdleTimerDisabled = Prefs.shared.keepAwake
         rate = HZDownloadRate()
         d.start { [weak self] p in
@@ -141,6 +147,16 @@ final class DownloadCenter: ObservableObject {
                 phase = .done
                 detail = "The game files are ready."
                 finish(); Haptics.success()
+                // Only here, after the prepared files passed the check: the game is ready without the download folder.
+                switch FreeUpSpace.decide(enabled: Prefs.shared.freeUpAfterInstall,
+                                          freeBytes: LauncherState.freeSpace(at: LauncherFile.root)) {
+                case .keep: break
+                case .ask:
+                    let held = FreeUpSpace.size(gameFolder: gameFolder)
+                    if held > 0 { offerFree = held }
+                case .removeNow:
+                    freeUp(because: "This phone is low on space")
+                }
             } catch {
                 // A stop reaches here as a CancellationError, or as a cancelled URLSession request.
                 if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
@@ -152,6 +168,25 @@ final class DownloadCenter: ObservableObject {
                 finish(); Haptics.warning()
             }
         }
+    }
+
+    /// The player's yes to the offer.
+    func freeUpNow() { offerFree = nil; freeUp(because: nil) }
+
+    /// The player's no: the files stay, and the offer is not made again for this install.
+    func keepMojangFiles() { offerFree = nil }
+
+    /// Removes the download folder. The game is already prepared and checked, so a failure here only leaves the files in place.
+    private func freeUp(because reason: String?) {
+        var freeNote = ""
+        do {
+            let freed = try FreeUpSpace.remove(gameFolder: gameFolder)
+            mojangFilesRemoved = true
+            freeNote = (reason.map { $0 + ", so " } ?? "") + "the files downloaded from Mojang were removed (\(ByteText.string(freed)) freed). Repairing or updating the game downloads them again."
+        } catch {
+            freeNote = "The files downloaded from Mojang could not be removed: \(error.localizedDescription) The game is ready."
+        }
+        detail = "The game files are ready. " + freeNote.prefix(1).uppercased() + freeNote.dropFirst()
     }
 
     private func finish() {
@@ -176,6 +211,12 @@ struct DownloadPage: View {
             infoCard
         }
         .onAppear { free = LauncherState.freeSpace(at: LauncherFile.root) }
+        .alert("Free up \(ByteText.string(d.offerFree ?? 0))?", isPresented: Binding(get: { d.offerFree != nil }, set: { if !$0 { d.keepMojangFiles() } })) {
+            Button("Free up space") { d.freeUpNow() }
+            Button("Keep them", role: .cancel) { d.keepMojangFiles() }
+        } message: {
+            Text("The game is prepared and checked. The files downloaded from Mojang are only needed to repair or update it. If you remove them, repairing or updating downloads them again.")
+        }
     }
 
     private var title: String {
@@ -279,7 +320,7 @@ struct DownloadPage: View {
 
     private var startTitle: String {
         switch d.phase {
-        case .done: return "Check again"
+        case .done: return d.mojangFilesRemoved ? "Download again" : "Check again"
         case .failed: return "Try again"
         case .cancelled: return "Continue"
         case .gate: return "Checking..."

@@ -287,6 +287,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | File | Screen / job |
 |---|---|
 | `RootView.swift` | the four tabs; flushes settings on resign/background |
+| `FreeUpSpace.swift` | Whether and how the Mojang download folder is removed after the game is prepared (the 5 GB rule, `decide`, `remove`); used by `DownloadCenter` | 
 | `PlayTab.swift`, `LauncherState.swift`, `GameFilesVerifier.swift`, `GameFilesFreshness.swift` | Play tab (incl. the out-of-date files card and the Play confirmation that says why, dismissal key `staleNoticeDismissed`); `play()`/`playInProcess()`; the prepared-folder check and `verify-report.json`; `GameFilesFreshness` reads the manifest's `schema` and `minecraft` and the stamp's `output_version` (`horizon-prepare.json`) and compares them with the preparer's `SCHEMA` and `OUTPUT_VERSION` |
 | `DownloadPage.swift` (`DownloadCenter`), `GameFilesPage.swift`, `Features.swift` | game download (greyed out until the Developer options switch `devGameDownload`, read as `Features.gameDownload`), prepared-files page |
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |

@@ -88,6 +88,8 @@ final class Prefs: ObservableObject {
     @Published var highRefresh: Bool { didSet { LauncherFile.set("highRefresh", String(highRefresh)); HZApplyRefreshRate() } }
     @Published var confirmPlay: Bool { didSet { LauncherFile.set("confirmPlay", String(confirmPlay)) } }
     @Published var keepAwake: Bool { didSet { LauncherFile.set("keepAwake", String(keepAwake)) } }
+    /// After the game is downloaded, prepared and checked: offer to remove the files downloaded from Mojang (FreeUpSpace.swift).
+    @Published var freeUpAfterInstall: Bool { didSet { LauncherFile.set("freeUpAfterInstall", String(freeUpAfterInstall)) } }
 
     // Developer options (unlocked by tapping the app mark in About three times; see DeveloperPage.swift)
     @Published var devMode: Bool { didSet { LauncherFile.set("devMode", String(devMode)) } }
@@ -147,6 +149,7 @@ final class Prefs: ObservableObject {
         devMode = LauncherFile.flag("devMode", default: false)
         devGameDownload = LauncherFile.flag("devGameDownload", default: false)
         keepAwake = LauncherFile.flag("keepAwake", default: true)
+        freeUpAfterInstall = LauncherFile.flag("freeUpAfterInstall", default: true)
         useModrinth = HZPrefs.useModrinth()
         showMods = HZPrefs.showMods()
         showShaders = HZPrefs.showShaders()
@@ -171,6 +174,7 @@ final class Prefs: ObservableObject {
         highRefresh = true
         confirmPlay = true
         keepAwake = true
+        freeUpAfterInstall = true
         devMode = false
         devGameDownload = false
         opensGameDirectly = false

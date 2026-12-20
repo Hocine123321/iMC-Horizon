@@ -396,6 +396,13 @@ struct GameSettingsPage: View {
                           isOn: $prefs.keepAwake)
                     .disabled(!Features.gameDownload)
                     .opacity(Features.gameDownload ? 1 : 0.45)
+                Sep()
+                ToggleRow(symbol: "externaldrive.badge.minus", tone: .brand, title: "Free up space after installing",
+                          detail: Features.gameDownload ? "Once the game is prepared and checked, offers to remove the files downloaded from Mojang (about 1 GB). With less than 5 GB free they are removed without asking. Repairing or updating the game then downloads them again."
+                                                        : Features.gameDownloadReason,
+                          isOn: $prefs.freeUpAfterInstall)
+                    .disabled(!Features.gameDownload)
+                    .opacity(Features.gameDownload ? 1 : 0.45)
             }
         }
     }
