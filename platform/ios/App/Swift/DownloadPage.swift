@@ -27,12 +27,35 @@ final class DownloadCenter: ObservableObject {
     @Published var offerFree: Int64? = nil
     /// True after the download folder was removed (by the player's yes, or without asking when space was low).
     @Published var mojangFilesRemoved = false
+    /// What is on the phone, read from disk (so a restart does not forget it): the Mojang files are downloaded, and the prepared
+    /// game files pass the launcher's check.
+    @Published var downloaded = false
+    @Published var prepared = false
 
     let version = GameVersion.minecraft
     private var downloader: HZDownloader?
     private var rate = HZDownloadRate()
     private var prepareTask: Task<Void, Never>?
     private var model: HZLauncherModel { HZLauncherModel.shared()! }
+
+    /// The Prepare button: files are here, the game is not ready, nothing is running.
+    var canPrepare: Bool { downloaded && !prepared && !busy }
+
+    func refreshState() {
+        guard !busy else { return }
+        var problem: NSString?
+        prepared = model.checkFiles(&problem) == .ready
+        downloaded = DownloadedGame.isDownloaded(gameFolder: gameFolder, version: version)
+    }
+
+    /// The Prepare button: the steps the download runs by itself after the last file (tables pack, assemble, check), for files
+    /// that are already here. No account check: nothing is downloaded from Mojang.
+    func prepareNow() {
+        guard canPrepare else { return }
+        refusal = nil; error = nil
+        UIApplication.shared.isIdleTimerDisabled = Prefs.shared.keepAwake
+        if TablesPackPin.published && PhoneAssembler.available { prepare() } else { cannotPrepare() }
+    }
 
     var busy: Bool { [.gate, .looking, .checking, .downloading, .fetchingPack, .assembling, .verifying].contains(phase) }
     var gameFolder: String { (model.root as NSString).appendingPathComponent("minecraft") }
@@ -98,6 +121,8 @@ final class DownloadCenter: ObservableObject {
         case 3: phase = .downloading; detail = "Keep the app open. Stopping is safe: finished files are kept."; fileLine = p.message
         case 4:
             detail = p.message
+            DownloadedGame.markDone(gameFolder: gameFolder, version: version)
+            downloaded = true
             if TablesPackPin.published && PhoneAssembler.available { prepare() } else { cannotPrepare() }
         case 5: phase = .failed; error = p.error ?? "Unknown error."; finish(); Haptics.warning()
         case 6: phase = .cancelled; detail = p.message; finish()
@@ -146,6 +171,7 @@ final class DownloadCenter: ObservableObject {
                 }
                 phase = .done
                 detail = "The game files are ready."
+                prepared = true
                 finish(); Haptics.success()
                 // Only here, after the prepared files passed the check: the game is ready without the download folder.
                 switch FreeUpSpace.decide(enabled: Prefs.shared.freeUpAfterInstall,
@@ -160,12 +186,12 @@ final class DownloadCenter: ObservableObject {
             } catch {
                 // A stop reaches here as a CancellationError, or as a cancelled URLSession request.
                 if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
-                    phase = .cancelled; detail = "Stopped. Nothing was left half prepared."; finish()
+                    phase = .cancelled; detail = "Stopped. Nothing was left half prepared."; finish(); refreshState()
                     return
                 }
                 phase = .failed
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                finish(); Haptics.warning()
+                finish(); Haptics.warning(); refreshState()
             }
         }
     }
@@ -182,6 +208,7 @@ final class DownloadCenter: ObservableObject {
         do {
             let freed = try FreeUpSpace.remove(gameFolder: gameFolder)
             mojangFilesRemoved = true
+            downloaded = false
             freeNote = (reason.map { $0 + ", so " } ?? "") + "the files downloaded from Mojang were removed (\(ByteText.string(freed)) freed). Repairing or updating the game downloads them again."
         } catch {
             freeNote = "The files downloaded from Mojang could not be removed: \(error.localizedDescription) The game is ready."
@@ -194,7 +221,7 @@ final class DownloadCenter: ObservableObject {
     private func cannotPrepare() {
         phase = .failed
         error = "The game files were downloaded, but this build cannot prepare them on the phone. Update the app, or import a folder prepared on a computer (Game files)."
-        finish(); Haptics.warning()
+        finish(); Haptics.warning(); refreshState()
     }
 
     private func finish() {
@@ -218,7 +245,7 @@ struct DownloadPage: View {
             actions
             infoCard
         }
-        .onAppear { free = LauncherState.freeSpace(at: LauncherFile.root) }
+        .onAppear { free = LauncherState.freeSpace(at: LauncherFile.root); d.refreshState() }
         .alert("Free up \(ByteText.string(d.offerFree ?? 0))?", isPresented: Binding(get: { d.offerFree != nil }, set: { if !$0 { d.keepMojangFiles() } })) {
             Button("Free up space") { d.freeUpNow() }
             Button("Keep them", role: .cancel) { d.keepMojangFiles() }
@@ -229,7 +256,7 @@ struct DownloadPage: View {
 
     private var title: String {
         switch d.phase {
-        case .idle: return "Download Minecraft \(d.version)"
+        case .idle: return d.prepared ? "The game files are ready" : d.downloaded ? "Downloaded, not prepared yet" : "Download Minecraft \(d.version)"
         case .gate: return "Checking your account..."
         case .looking: return "Preparing the download..."
         case .checking: return "Checking what is already here..."
@@ -245,7 +272,10 @@ struct DownloadPage: View {
 
     private var subtitle: String {
         switch d.phase {
-        case .idle: return "The game files come straight from Mojang's servers to this phone. Your account must own Minecraft: Java Edition."
+        case .idle:
+            if d.prepared { return "Everything the game needs is on this phone." }
+            if d.downloaded { return "The game is downloaded. Tap Prepare to make it playable on this phone." }
+            return "The game files come straight from Mojang's servers to this phone. Your account must own Minecraft: Java Edition."
         case .failed: return (d.error ?? "") + "\n\nStart again to carry on: files that finished are kept."
         default: return d.detail
         }
@@ -270,7 +300,7 @@ struct DownloadPage: View {
         case .done: return "checkmark"
         case .failed: return "exclamationmark"
         case .cancelled: return "pause.fill"
-        case .idle: return "arrow.down"
+        case .idle: return d.prepared ? "checkmark" : d.downloaded ? "gearshape.2" : "arrow.down"
         case .assembling, .verifying: return "gearshape.2"
         default: return "arrow.down.circle"
         }
@@ -313,10 +343,23 @@ struct DownloadPage: View {
 
     private var actions: some View {
         VStack(spacing: 12) {
-            Button { Haptics.tap(); d.start() } label: {
-                Text(startTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+            if d.canPrepare {
+                Button { Haptics.tap(); d.prepareNow() } label: {
+                    Text("Prepare").font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .primaryAction().tint(brand).controlSize(.large)
             }
-            .primaryAction().tint(brand).controlSize(.large).disabled(d.busy)
+            if d.canPrepare || d.prepared && !d.busy {
+                Button { Haptics.tap(); d.start() } label: {
+                    Text(startTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                }
+                .secondaryAction().tint(brand2).disabled(d.busy)
+            } else {
+                Button { Haptics.tap(); d.start() } label: {
+                    Text(startTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .primaryAction().tint(brand).controlSize(.large).disabled(d.busy)
+            }
             if d.busy && d.phase != .gate {
                 Button(role: .cancel) { d.stop() } label: {
                     Text("Stop").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
@@ -334,7 +377,7 @@ struct DownloadPage: View {
         case .gate: return "Checking..."
         case .looking, .checking, .downloading: return "Downloading..."
         case .fetchingPack, .assembling, .verifying: return "Preparing..."
-        case .idle: return "Download"
+        case .idle: return d.downloaded || d.prepared ? "Download again" : "Download"
         }
     }
 
