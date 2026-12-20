@@ -16,7 +16,7 @@ rendered with wgpu on Metal, wrapped in a SwiftUI launcher built for touch.
 </div>
 
 > **Unofficial.** iMC Horizon is not an official Minecraft product and is not made by, approved by or associated with
-> Mojang Studios or Microsoft. It contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition.
+> Mojang Studios or Microsoft. contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition.
 
 ## What it is
 
@@ -25,8 +25,7 @@ JIT and a debugger attached. iMC Horizon takes a different route, and **playing 
 written in Rust, as a native iOS app. No JVM in the game loop, just Rust compiled for `aarch64-apple-ios`, drawing through
 Metal, speaking the real Java Edition protocol (Minecraft 26.3, protocol 777).
 
-**Status:** the engine builds, links and runs on a real iPhone (confirmed on device, 2026-11-10). The current work is making
-it feel made for iOS. See [Status](#status) for what is and isn't done.
+**Status:** no computer needed, preparing game files and download is on phone.
 
 ## What it offers
 
@@ -50,9 +49,8 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 
 ## Install
 
-1. Open [Releases](https://github.com/Hocine123321/iMC-Horizon/releases) and download the newest `iMC-Horizon-v3.N.ipa`.
-   The iOS app workflow publishes one when a push to `main` touches its paths and the stack check passes. Versions run v3.0, v3.1, v3.2 and so on, counted up by the workflow (the app's
-   version is 3.N.0). Older v1 to v67 tags are from the earlier numbering. The app's **Updates** page shows when a newer one is out, with what's new.
+1. Open [Releases](https://github.com/Hocine123321/iMC-Horizon/releases) and download the newest `iMC-Horizon-v~.ipa`.
+   The app's **Updates** page shows when a newer one is out, with what's new.
 2. Sign and install it with a sideloading tool such as AltStore, SideStore or Sideloadly (the IPA is unsigned).
 3. Bring your own prepared Java Edition game files for now (see [`docs/PC_PREPARATION_GUIDE.md`](docs/PC_PREPARATION_GUIDE.md)),
    and put them in the app's folder through the Files app.
@@ -67,11 +65,11 @@ it feel made for iOS. See [Status](#status) for what is and isn't done.
 | Play without closing the app | Built, tested, **on by default** (Settings > Game; turn it off if the app fails to launch) |
 | Update check (Releases, with what's new), Report a bug (GitHub Issues plus an optional redacted diagnostics zip) | Built |
 | Crash reporter | Built |
-| Downloading and preparing game files on the phone (no pc) (M8) | **Available** in the launcher: Settings > Download Minecraft (or the Download tile on Play). It downloads the game from Mojang with the account that owns it, prepares it on the phone with no Java and checks it, then offers to remove the files it downloaded (Settings > Game > Downloads). You can still import a folder prepared on a computer. |
+| Downloading and preparing game files on the phone (no pc) (M8) | **BUILT** in the launcher: Settings > Download Minecraft. It downloads the game from Mojang with the account that owns it, prepares it on the phone with no Java and checks it, computer no longer needed for anything. |
 | Microsoft account sign-in (M9) | Built |
 | Performance and iOS polish (M15, M25) | near complete |
 | Controllers | Built. A paired Xbox, PlayStation or Switch controller is read with GameController (`ControllerBridge.m`) and played through the engine's pad. Settings are on the Controls tab. |
-| Game files check | Built. The prepared folder is checked against its manifest (`GameFilesVerifier.swift`). A start that never reaches "game started" is counted in `start-trouble.txt` and Play suggests verifying. |
+| Game files  | Built. "gamefiles" no longer needed to be imported from computer, only phone needed, downloading minecraft still requires a microsoft account. |
 | Horizon mods compat | not at the moment |
 
 ## Repository layout
