@@ -524,6 +524,7 @@ impl Game<'_> {
             Screen::DebugOptions => "debug-options",
             Screen::Mod => "mod",
             Screen::HudEditor => "hud-editor",
+            Screen::TouchEditor => "touch-editor",
             Screen::Studio => "studio",
             Screen::Overlay(_) => self.overlay_control_name().unwrap_or("overlay"),
         }

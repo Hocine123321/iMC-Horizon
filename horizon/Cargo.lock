@@ -2900,10 +2900,20 @@ name = "horizon-internals"
 version = "0.1.0"
 
 [[package]]
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+name = "horizon-ios-bridge"
+version = "0.1.0"
+dependencies = [
+ "horizon-client",
+ "horizon-game",
+ "horizon-mod-host",
+ "horizon-prepare",
+=======
 name = "horizon-inventory"
 version = "0.1.0"
 dependencies = [
  "horizon-mod-api",
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
 ]
 
 [[package]]

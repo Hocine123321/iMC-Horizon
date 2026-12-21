@@ -458,6 +458,52 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("Box<dyn Any>")
 }
 
+/// How long after Play the start may take before the person is told it did not finish (a phone loads in about 20 s).
+#[cfg(target_os = "ios")]
+const START_DEADLINE: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// iMC (iOS): the start's watchdog, on its own thread until the game is built or the start failed. Every 5 s it logs
+/// where the load is and whether the main thread still turns; past `START_DEADLINE` it records a failure, which the
+/// loading screen draws and the shell shows in an alert, so a start that hangs ends in words and not a frozen screen.
+#[cfg(target_os = "ios")]
+fn ios_start_watch(progress: Progress, started: Instant) {
+    use horizon_client_input::ios_hold;
+    ios_hold::begin_start();
+    let _ = std::thread::Builder::new()
+        .name("start-watch".into())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            let mut released: Option<Instant> = None;
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if ios_hold::started() || ios_hold::failure().is_some() || ios_hold::state() == ios_hold::State::Cancelled {
+                    break;
+                }
+                if ios_hold::state() == ios_hold::State::Waiting {
+                    continue;
+                }
+                let since = *released.get_or_insert_with(Instant::now);
+                log::info!(
+                    "Horizon: start at {} ms: {} (main thread turns so far: {})",
+                    started.elapsed().as_millis(),
+                    progress.line(),
+                    ios_hold::loop_turns(),
+                );
+                if since.elapsed() >= START_DEADLINE {
+                    let reason = format!(
+                        "The start did not finish within {} s (stuck at: {}).",
+                        START_DEADLINE.as_secs(),
+                        progress.line()
+                    );
+                    if ios_hold::note_failure(reason.clone()) {
+                        log::error!("Horizon: the game could not start: {reason}");
+                    }
+                    break;
+                }
+            }
+        });
+}
+
 /// Each generation has its own channel and progress. Pack changes wait for the
 /// old tail before starting another generation, including cache/global writes.
 pub(super) fn spawn_loader(
@@ -474,10 +520,26 @@ pub(super) fn spawn_loader(
     let mut mod_sources = options.mods.clone();
     mod_sources.capture_code_switches(&settings.mods.effective_disabled(&mod_sources.native));
     let world = launch_world(options).map(str::to_owned);
+    // iMC (iOS): the start's watchdog (see `ios_start_watch`).
+    #[cfg(target_os = "ios")]
+    ios_start_watch(progress.clone(), started);
     let progress = progress.clone();
     let handle = horizon_guest_stack::builder()
         .name("resource-loader".into())
         .spawn(move || {
+            // iMC (iOS, Play without closing the app): when the shell armed the hold, the engine is up
+            // with its window but does not read any game file until Play (docs/IN_PROCESS_PLAY_DESIGN.md).
+            // Unarmed, which is every other build and run, this returns at once. If the app is leaving,
+            // the loader ends without loading and says so, so `Loading` reports it like any failed load.
+            if !horizon_client_input::ios_hold::wait_for_play() {
+                let _ = sender.send(LoaderMsg::Done(Err("the app closed before Play".into())));
+                return;
+            }
+            #[cfg(target_os = "ios")]
+            log::info!(
+                "Horizon: the loader is released after {} ms",
+                started.elapsed().as_millis()
+            );
             let mut pack_error = None;
             let root =
                 packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
@@ -517,6 +579,8 @@ pub(super) fn spawn_loader(
 }
 
 impl Loading {
+    // Not inlined: it reaches `set_ui`, and the stack on iOS is 1 MB (docs/IOS_CRASH_STACK.md).
+    #[inline(never)]
     pub(super) fn poll_menu_resources(&mut self) -> Result<()> {
         // Once `Done` arrived the generation is over: the caller may have taken
         // its result, and the finished loader's channel is closed.
@@ -808,7 +872,11 @@ impl Loading {
                 }
                 // Mods' settings pages open only in a running game.
                 // The HUD editor needs a world: its button is inactive here.
-                Event::NativeSettings(_) | Event::NativeSetting(..) | Event::HudEditor => {}
+                Event::NativeSettings(_)
+                | Event::NativeSetting(..)
+                | Event::HudEditor
+                | Event::TouchEditor
+                | Event::TouchCalibrate => {}
                 // The startup menu runs before the game opens a control socket,
                 // and before its sound engine (no clicks, no volume previews,
                 // and no music tracks to list or play).
@@ -910,6 +978,8 @@ impl Loading {
 
     fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
         match action {
+            // iOS in-process Play (off unless the shell allows it): Quit Game is a request to go back to the launcher.
+            Action::Quit if horizon_client_input::ios_hold::request_quit() => {}
             Action::Quit => event_loop.exit(),
             Action::Options => self.open_menu_options(Page::Main),
             Action::Accessibility => self.open_menu_options(Page::Accessibility),
@@ -1528,6 +1598,15 @@ impl Loading {
             && self.menu.win.is_none()
         {
             key_focus::draw_outline(&gui.atlas, batch, focus);
+        }
+        // iMC (iOS): a title menu that a finger cannot use yet says so, instead of looking ready.
+        // Not over a world that was picked and is loading: that has its own loading screen.
+        if cfg!(target_os = "ios") && self.menu.pending.is_none() {
+            if let Some(reason) = horizon_client_input::ios_hold::failure() {
+                super::ios_loading_veil::draw_failure(batch, &gui.atlas, &reason);
+            } else {
+                super::ios_loading_veil::draw(batch, &gui.atlas, self.started.elapsed().as_secs_f32());
+            }
         }
         // No ClientHost exists while resources load. Toast candidates are
         // admitted on handoff to Game, before their first animation or sound.

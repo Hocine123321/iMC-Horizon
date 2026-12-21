@@ -3521,7 +3521,7 @@ impl Game<'_> {
         self.streaming.radius = streaming_radius(
             self.is_dedicated_server(),
             guest.is_some(),
-            self.settings.render_distance,
+            self.capped_render_distance(),
         );
         let spawn = self
             .spawn

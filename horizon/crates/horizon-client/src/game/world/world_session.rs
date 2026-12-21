@@ -41,6 +41,8 @@ impl Game<'_> {
         action: Action,
     ) -> Result<()> {
         match action {
+            // iOS in-process Play (off unless the shell allows it): see startup_menu.rs.
+            Action::Quit if horizon_client_input::ios_hold::request_quit() => {}
             // A splitscreen player's title never ends the process (P1's does).
             Action::Quit if self.options.split_guest => {}
             Action::Quit => {

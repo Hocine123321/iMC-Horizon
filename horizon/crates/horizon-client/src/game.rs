@@ -113,7 +113,7 @@ use loading_window::{
 };
 use resource_loader::{
     EntityModels, GameCpuResources, Loaded, LoaderMsg, PendingWorldEntry, WorldRestLoader,
-    run_loading, write_report,
+    loading_app, run_loading, write_report,
 };
 use window_handler::ClientQuit;
 // `Action` here is the title screen's buttons (`title::Action`).
@@ -294,6 +294,8 @@ enum Screen {
     Mod,
     /// PvP & HUD's widget editor (game/interface/hud_editor.rs).
     HudEditor,
+    /// iMC Settings' touch controls editor (game/touch_editor.rs).
+    TouchEditor,
     /// Horizon Studio script screen (`studio_screen_open`): canvas draws
     /// itself, takes input through the screen hooks, does not draw chat.
     Studio,
@@ -328,6 +330,7 @@ impl Screen {
             Screen::DebugOptions => "debug_options",
             Screen::Mod => "mod",
             Screen::HudEditor => "hud_editor",
+            Screen::TouchEditor => "touch_editor",
             Screen::Studio => "studio",
         }
     }
@@ -1353,6 +1356,10 @@ struct Game<'a> {
     focus_after_run: Option<bool>,
     /// Whether the window currently accepts input method events.
     ime_allowed: bool,
+    /// Touch's Back put the phone's keyboard away while a text box still has the focus.
+    ime_hidden: bool,
+    /// The touch controls editor, while it is open (`game/touch_editor.rs`).
+    touch_editor: Option<touch_editor::TouchEditor>,
     /// The candidate window's area last given to the window, in pixels.
     ime_area: Option<[i32; 4]>,
     /// When the window lost focus, while it is still without
@@ -1387,7 +1394,8 @@ struct Game<'a> {
     window: Option<Arc<Window>>,
     /// What `window_resize` last reported: the physical size and the GUI settings behind the scaled size.
     resize_state: Option<ResizeState>,
-    renderer: Option<Renderer>,
+    // Boxed: a `Renderer` is 70 KB, and this struct is built on an iOS main thread (docs/IOS_CRASH_STACK.md).
+    renderer: Option<Box<Renderer>>,
     /// Avoid an endless rebuild loop if the new device is lost as well.
     last_device_recovery: Option<Instant>,
     /// Whether this run wrote a device-loss marker, and when it may go (`gfx::safe_start`).
@@ -1716,9 +1724,20 @@ struct Game<'a> {
     /// `MinecraftServer.ticksUntilAutosave`: the ticks left before the next
     /// autosave, counted down a tick at a time.
     ticks_until_autosave: i64,
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+    /// Fingers on a touch screen (the phone): see `game/touch.rs`.
+    touch: touch::TouchState,
+    /// Cursor mode (`game/touch_cursor.rs`): the finger moves a drawn pointer like a trackpad.
+    cursor_mode: touch_cursor::CursorState,
+    /// When the app last saved because it went inactive (`game/lifecycle.rs`).
+    last_suspend_save: Option<Instant>,
+    /// Safe Mode: the memory watcher and the caps it sets (`game/safe_mode.rs`).
+    safe_mode: safe_mode::SafeMode,
+=======
     /// Autosaves that failed in a row since the last one that wrote the world: each is tried again
     /// `AUTOSAVE_RETRY_TICKS` later (game/world/levels.rs), and only some are logged.
     autosave_failures: u32,
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
     applied_modifiers: Vec<(String, String)>,
     /// `apply_equipment` has run for the player in place: its equipment
     /// modifiers (an empty set included, e.g. only a broken stack worn) are
@@ -5585,6 +5604,617 @@ impl Game<'_> {
                 Screen::DebugOptions | Screen::ConfirmLink | Screen::Mod
             )
     }
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+    fn gui_metrics(size: [u32; 2], inputs: horizon_client_render::hud::GuiScale) -> GuiMetrics {
+        let gui =
+            horizon_client_input::window::GuiSize::new(size, inputs.requested, inputs.unicode);
+        GuiMetrics {
+            gui,
+            scale: gui.scale as f32,
+            width: gui.size[0] as f32,
+            height: gui.size[1] as f32,
+        }
+    }
+    #[cfg(test)]
+    fn hud(&mut self, size: [u32; 2]) -> HudBatch {
+        let mut batch = HudBatch::new(size, self.settings.gui_scale_inputs());
+        self.hud_into(size, &mut batch);
+        batch
+    }
+    fn hud_into(&mut self, size: [u32; 2], batch: &mut HudBatch) {
+        // Off a world (title, options, Win, a prompt before joining) the HUD shows nothing to
+        // keep clear of; `hud_layers_into` fills it in once the world's HUD draws.
+        let gui = Self::gui_metrics(size, self.settings.gui_scale_inputs());
+        self.ui.room = horizon_client::hud_kit::room::Room::new(gui.width, gui.height);
+        // What the HUD layers draw now is what mods read from the next frame on
+        // (`frame_start` at the top of `render_with`).
+        self.hud_layers_drawn.begin_hud();
+        // The pack prompt replaces the connecting screen (setScreen), but
+        // in game it opens over the world.
+        if (self.server_packs.prompt.is_some()
+            || self.code_of_conduct.is_some()
+            || self.dialog_open())
+            && self.player.is_none()
+        {
+            batch.reset_with_gui_size(gui.gui);
+        } else {
+            self.hud_layers_into(size, batch);
+        }
+        // Vanilla's confirmation replaces the dialog as the screen.
+        if self.command_prompt.is_none() {
+            self.draw_dialog(batch);
+        }
+        self.draw_pack_prompt(batch);
+        self.draw_code_of_conduct(batch);
+        self.draw_link_prompt(batch);
+        self.draw_command_prompt(batch);
+        // The ToastManager draws over every screen, the title and the
+        // options included: the narrator's toast follows the player there.
+        self.draw_narrator_toast(batch);
+        // Gui.extractRenderState: the debug overlay comes after the screen
+        // and the toasts, so it is over everything, menus included.
+        self.draw_debug_overlay(batch, size);
+        self.frame_graph
+            .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
+        self.draw_pad_over_hud(batch);
+        self.draw_touch_controls(batch);
+    }
+    #[cfg(test)]
+    fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
+        let mut batch = HudBatch::new(size, self.settings.gui_scale_inputs());
+        self.hud_layers_into(size, &mut batch);
+        batch
+    }
+    fn hud_layers_into(&mut self, size: [u32; 2], batch: &mut HudBatch) {
+        self.input_hud_begin();
+        if self.title.is_some() {
+            self.flush_skin_atlas();
+        }
+        batch.reset(size, self.settings.gui_scale_inputs());
+        batch.glint_colour = self.pvp_glint_texel();
+        // GlobalSettingsUniform's GameTime, for a resource pack's text shader.
+        batch.game_time = ((self.world.game_time.rem_euclid(24000)) as f32
+            + self.clock.fraction() as f32)
+            / 24000.0;
+        let (w, h) = (batch.width, batch.height);
+        // DialogScreen keeps its previous screen for closing, but only the
+        // active screen is rendered by Gui.extractRenderState.
+        let dialog = self.dialog_open();
+        // HDR calibration ends when its page does, whatever moved the screen
+        // off Options (a death screen opened by a server, say).
+        if self.screen != Screen::Options && self.ui.options.calibration_window.is_some() {
+            self.show_calibration((w, h));
+        }
+        if !dialog && self.screen == Screen::Win {
+            let drawn = self.draw_screen_with_pre_hook(batch);
+            if drawn {
+                self.draw_win_screen(batch);
+            }
+            // The early return skips the match below: the hooks still see the
+            // screen, after its own drawing.
+            self.draw_screen_with_post_hook(batch);
+            return;
+        }
+        if !dialog && self.screen == Screen::Options {
+            if self.title.is_none() {
+                self.flush_skin_slots();
+                self.update_remote_skins();
+            }
+            let drawn = self.draw_screen_with_pre_hook(batch);
+            if drawn {
+                self.draw_options(batch);
+            } else {
+                self.ui.options.discard_draw();
+            }
+            self.draw_screen_with_post_hook(batch);
+            self.draw_split_hud(batch, true);
+            return;
+        }
+        self.settle_title_toasts();
+        if let Some(title) = &mut self.title {
+            if std::mem::take(&mut title.onboarding_finished) {
+                // Options.onboardingAccessibilityFinished.
+                self.settings.file.set(
+                    "onboardAccessibility",
+                    horizon_client::options_file::V::Bool(false),
+                );
+                self.settings.save(&Self::options_path());
+            }
+            if let Some(sound) = title.update_toast(self.settings.notification_display_time) {
+                self.audio.play(sound, None, 1.0, 1.0);
+            }
+        }
+        if let Some(title) = &self.title {
+            for found in title.lan_found_narrations((w, h)) {
+                self.say_system_queued(&found);
+            }
+        }
+        if self.screen == Screen::DebugOptions && self.title.is_some() {
+            // DebugOptionsScreen replaces the title; no level HUD is behind it.
+            let drawn = self.draw_screen_with_pre_hook(batch);
+            if drawn {
+                self.draw_debug_options(batch);
+            }
+            self.draw_screen_with_post_hook(batch);
+            self.draw_toasts(batch, false);
+            self.draw_tutorial_toasts(batch, false);
+            self.draw_pack_toasts(batch, false);
+            self.draw_music_toast(batch, false);
+            return;
+        }
+        if self.title.is_some() {
+            // TitleScreen.extractRenderState, then ToastManager over it: vanilla
+            // draws the toast manager on every screen, so a pack download or a
+            // resource-reload failure still shows on the title (#4428).
+            let drawn = self.draw_title_screen_with_pre_hook(batch);
+            if drawn && let Some(title) = &self.title {
+                let mut decorate = |row: horizon_client::multiplayer::SavedServerRow<'_>,
+                                    batch: &mut HudBatch| {
+                    self.decorate_server_row(row, batch)
+                };
+                let decorate =
+                    (mod_api::__private::listened(mod_api::HookId::ServerListRowDecorations)
+                        && self.title_screen_render_uncovered())
+                    .then_some(
+                        &mut decorate as &mut horizon_client::multiplayer::DecorateServerRow<'_>,
+                    );
+                title.draw_with_items(
+                    &self.gui.atlas,
+                    Some(&self.pack.item_renderer),
+                    batch,
+                    self.cursor,
+                    self.settings.file.bool("hideSplashTexts"),
+                    self.settings.file.bool("hideServerAddress"),
+                    &mut |phase, batch| self.draw_screen_phase(batch, phase),
+                    decorate,
+                );
+            }
+            // ScreenEvent.Render.Post over the title's own screens: a mod draws
+            // over them here (a pack browser over Create New World, say), and the
+            // toasts still come after, as over any screen.
+            self.draw_title_screen_with_post_hook(batch);
+            self.draw_toasts(batch, false);
+            self.draw_tutorial_toasts(batch, false);
+            self.draw_pack_toasts(batch, false);
+            self.draw_music_toast(batch, false);
+            return;
+        }
+        let atlas_ptr: *const HudAtlas = &self.gui.atlas;
+        let _ = atlas_ptr;
+        // The ToastManager draws over every screen: a server's packs
+        // download while the connection screen shows.
+        if self.remote_overlay(batch) {
+            self.draw_pack_toasts(batch, false);
+            self.draw_music_toast(batch, false);
+            return;
+        }
+        // Hud.extractRenderState: F1 (keyToggleGui) hides camera overlays, the
+        // crosshair, hotbar, effects, bars, sidebar, action bar, titles and chat;
+        // the sleep overlay, debug screen and open screens still draw.
+        let spectator = self.spectator();
+        let (wi, hi) = (w as i32, h as i32);
+        let mut gui_canceled = false;
+        if !self.ui.hide_gui {
+            self.native_render_gui_pre(&mut gui_canceled);
+        }
+        // RenderGuiEvent.Pre: a mod's cancel hides the HUD as F1 does.
+        let show_hud = !self.ui.hide_gui && !gui_canceled && !self.replay.playing();
+        // Hud.extractRenderState asks `Screen.isInGameUi` twice: such a screen
+        // defers the subtitles over itself, and keeps them while F1 hides the
+        // rest of the HUD.
+        let subtitles = subtitles(
+            show_hud,
+            !dialog && in_game_ui(self.screen, self.book.is_some() || self.sign_edit.is_some()),
+        );
+        // The mods' layers (`register_gui_layers`) draw among vanilla's while the HUD shows.
+        self.hud_layer_next = show_hud.then_some(0);
+        self.ui.room = self.hud_room(w, h, show_hud);
+        let mut guide_from = 0;
+        let mut draws = std::mem::take(&mut self.hud_draws);
+        let mut glyph_scratch = std::mem::take(&mut self.hud_glyph_scratch);
+        if show_hud {
+            self.draw_spyglass(batch);
+            guide_from = batch.vertices.len();
+            // Hud.extractCrosshair / extractItemHotbar / extractPlayerHealth /
+            // extractVehicleHealth and the experience bar, laid out by hud_layout.
+            // Combat feel Legacy hides the attack indicator unless the player keeps it.
+            let indicator = if self.pvp_hides_attack_indicator() {
+                0
+            } else {
+                self.settings.attack_indicator
+            };
+            let delay = horizon_client::attack_strength::delay(self.main_hand_attack_speed());
+            let strength = self.hand_strength.scale(0.0, self.main_hand_attack_speed());
+            // The 3D crosshair (F3) takes the 2D one's place.
+            // Hud.extractCrosshair: a spectator only sees it over something to open.
+            if self.camera_type.is_first_person()
+                && (!spectator || self.spectator_crosshair())
+                && !self.debug_crosshair()
+                && !self.overlay_holds_view()
+            {
+                let attack = (indicator == 1).then_some(strength);
+                let full = attack.is_some_and(|a| {
+                    hud_layout::full_attack_indicator(a, delay, self.crosshair_living())
+                });
+                draws.clear();
+                hud_layout::crosshair_into(wi, hi, attack, full, &mut draws);
+                self.gui_layer("minecraft:crosshair", batch, |g, batch| {
+                    // The custom crosshair takes the sprite's place (the first draw); the
+                    // attack indicator stays.
+                    if g.custom_crosshair() {
+                        g.draw_custom_crosshair(batch, wi, hi);
+                        hud_layout::paint_with_scratch(
+                            batch,
+                            &g.gui.atlas,
+                            &draws[1..],
+                            &mut glyph_scratch,
+                        );
+                    } else {
+                        hud_layout::paint_with_scratch(
+                            batch,
+                            &g.gui.atlas,
+                            &draws,
+                            &mut glyph_scratch,
+                        );
+                    }
+                });
+            }
+            self.gui_layer("minecraft:hotbar", batch, |g, batch| {
+                if spectator {
+                    g.draw_spectator_hotbar(batch);
+                } else {
+                    let attack = (indicator == 2).then(|| {
+                        let mut progress = strength;
+                        g.native_hotbar_attack_indicator_progress(&mut progress);
+                        if (0.0..=1.0).contains(&progress) {
+                            progress
+                        } else {
+                            strength
+                        }
+                    });
+                    let partial = g.clock.fraction() as f32;
+                    let inputs = hud_layout::HotbarInputs {
+                        selected: g.selected as i32,
+                        right_handed: !g.settings.main_hand_left,
+                        offhand: g.offhand.is_some(),
+                        slots: std::array::from_fn(|i| {
+                            g.inventory[i]
+                                .as_ref()
+                                .map(|_| (f32::from(g.hotbar_pop[i]) - partial).max(0.0))
+                        }),
+                        offhand_pop: (f32::from(g.hotbar_pop[9]) - partial).max(0.0),
+                        attack,
+                    };
+                    draws.clear();
+                    hud_layout::hotbar_into(wi, hi, &inputs, &mut draws);
+                    batch.stock_hotbar_origin =
+                        Some(hud_layout::hotbar_origin(wi, hi).map(|v| v as f32));
+                    hud_layout::paint_with_scratch(batch, &g.gui.atlas, &draws, &mut glyph_scratch);
+                    for d in &draws {
+                        if let hud_layout::GuiDraw::Item { slot, x, y, .. } = *d {
+                            let stack = if slot == 40 {
+                                g.offhand.as_ref()
+                            } else {
+                                g.inventory[slot as usize].as_ref()
+                            };
+                            if let Some(stack) = stack {
+                                g.draw_item(batch, stack, x as f32, y as f32);
+                            }
+                        }
+                    }
+                }
+            });
+            batch.stock_hotbar_origin = None;
+            self.gui_layer("minecraft:effects", batch, |g, batch| {
+                // The PvP & HUD effects widget takes the icons' place.
+                if !g.pvp_effects_shown() {
+                    g.draw_effect_icons(batch);
+                }
+            });
+            // Hud: the action bar and titles draw over the hotbar (nextStratum).
+            self.gui_layer("minecraft:boss_overlay", batch, |g, batch| {
+                g.draw_boss_bars(batch);
+            });
+            self.draw_extras(batch);
+        }
+        if show_hud {
+            // Hud.nextContextualInfoState: the jump bar, the experience bar or
+            // the locator bar above the hotbar.
+            let has_experience = !self.creative && !spectator;
+            let contextual = horizon_client::locator_bar::ContextualBar::next(
+                self.waypoints.has_waypoints(),
+                !spectator && self.jumpable_mount(),
+                self.mount_jumping(),
+                has_experience,
+                self.experience_recent(),
+            );
+            use horizon_client::locator_bar::ContextualBar;
+            // The mount's hearts.
+            let vehicle_hearts = if spectator {
+                0
+            } else {
+                self.draw_mount_hud(batch, wi, hi)
+            };
+            let (visual_ticks, visual_millis) = (self.visual_ticks(), self.visual_millis());
+            let kind = (!self.creative && !spectator)
+                .then(|| self.player_heart_kind())
+                .flatten();
+            if let Some(kind) = kind
+                && let Some(p) = &mut self.player
+            {
+                let effects = &self.potions.effects;
+                // Hud.extractAirBubbles: `isEyeInFluidMatching`, so the eyes are below
+                // the surface, not merely in the water block.
+                let under_water = p.is_eye_in_fluid(horizon_client::motion::WATER);
+                let inputs = hud_layout::HealthInputs {
+                    tick: visual_ticks as i32,
+                    millis: visual_millis,
+                    health: p.health.health(),
+                    max_health: p.attribute("minecraft:max_health").unwrap_or(20.0) as f32,
+                    absorption: p.health.absorption(),
+                    armor: p
+                        .attribute("minecraft:armor")
+                        .or_else(|_| p.attribute("armor"))
+                        .unwrap_or(0.0) as i32,
+                    food: p.health.food.food,
+                    saturation: p.health.food.saturation,
+                    kind,
+                    regeneration: effects.get("regeneration").is_some(),
+                    hunger: effects.get("hunger").is_some(),
+                    hardcore: self.level.hardcore,
+                    damage_cooldown: p.health.hurt.cooldown > 0,
+                    air: p.air,
+                    max_air: 300,
+                    under_water,
+                    vehicle_hearts,
+                };
+                let at = [p.position.x, p.position.y, p.position.z];
+                // The native mods' health HUD (`native_health_hud`): a mod
+                // that answers draws every row instead.
+                let mut native_health_hud = None;
+                self.native_health_hud(&inputs, wi, hi, &mut native_health_hud);
+                let health_draws: &[hud_layout::GuiDraw] = match &native_health_hud {
+                    Some(native) => native.as_slice(),
+                    None => {
+                        let mut blink = self.health_hud.heart_blink(inputs.tick);
+                        self.native_heart_blink(&mut blink);
+                        draws.clear();
+                        self.health_hud
+                            .layout_into_with_heart_blink(&inputs, wi, hi, blink, &mut draws);
+                        draws.as_slice()
+                    }
+                };
+                self.keep_status_rows(health_draws, wi, hi);
+                // The rows draw in one pass here, so a mod's `player_health`
+                // layer stands for the armor, food and air rows too.
+                self.gui_layer("minecraft:player_health", batch, |g, batch| {
+                    hud_layout::paint_with_scratch(
+                        batch,
+                        &g.gui.atlas,
+                        health_draws,
+                        &mut glyph_scratch,
+                    );
+                });
+                // Hud.playAirBubblePoppedSound: Player.playSound (PLAYERS), heard
+                // by this client only.
+                if let Some((volume, pitch)) = self.health_hud.bubble_pop_sound.take() {
+                    let players = horizon_client::settings::SOUND_SOURCES
+                        .iter()
+                        .position(|s| *s == "player")
+                        .unwrap_or(0);
+                    let capture = self.audio.capture.take();
+                    self.audio
+                        .play_on(players, "ui.hud.bubble_pop", Some(at), volume, pitch);
+                    self.audio.capture = capture;
+                }
+            }
+            // After the health rows (Hud.extractHotbarAndDecorations): jump, locator or XP bar.
+            self.gui_layer("minecraft:contextual_info_bar", batch, |g, batch| {
+                if contextual == ContextualBar::JumpableVehicle {
+                    g.draw_jump_bar(batch, wi, hi);
+                }
+                if contextual == ContextualBar::Locator {
+                    let (sprite, [x, y, w, h]) = horizon_client::locator_bar::background(wi, hi);
+                    horizon_client::ui::nine_slice(
+                        batch,
+                        &g.gui.atlas,
+                        sprite,
+                        x as f32,
+                        y as f32,
+                        w as f32,
+                        h as f32,
+                        u32::MAX,
+                    );
+                }
+                if has_experience && g.player.is_some() {
+                    let atlas = &g.gui.atlas;
+                    let width = |s: &str| HudBatch::text_width(atlas, s) as i32;
+                    draws.clear();
+                    hud_layout::experience_colored_into(
+                        g.pack.polytone_colors.xp_bar,
+                        wi,
+                        hi,
+                        g.experience.progress,
+                        g.experience.level,
+                        contextual == ContextualBar::Experience,
+                        &width,
+                        &mut draws,
+                    );
+                    hud_layout::paint_with_scratch(batch, atlas, &draws, &mut glyph_scratch);
+                }
+                if contextual == ContextualBar::Locator {
+                    let draws = g.locator_bar_draws(wi, hi);
+                    hud_layout::paint_with_scratch(batch, &g.gui.atlas, &draws, &mut glyph_scratch);
+                }
+            });
+            // Hud.extractHotbarAndDecorations, after the contextual bar: the held item's name,
+            // or SpectatorGui.extractAction for a spectator (NeoForge's `spectator_tooltip`).
+            if spectator {
+                self.gui_layer("minecraft:spectator_tooltip", batch, |g, batch| {
+                    g.draw_spectator_action(batch);
+                });
+            } else {
+                self.gui_layer("minecraft:selected_item_name", batch, |g, batch| {
+                    g.draw_selected_name(batch, !g.creative);
+                });
+            }
+        }
+        draws.clear();
+        self.hud_draws = draws;
+        // Hud.extractSleepOverlay: over all health/food bars, under titles and chat.
+        let draws = hud_overlays::sleep_overlay(wi, hi, self.sleep_timer as i32);
+        self.gui_layer("minecraft:sleep_overlay", batch, |g, batch| {
+            hud_layout::paint_with_scratch(batch, &g.gui.atlas, &draws, &mut glyph_scratch);
+        });
+        if show_hud {
+            self.gui_layer("minecraft:overlay_message", batch, |g, batch| {
+                g.draw_overlay_message(batch);
+            });
+            self.gui_layer("minecraft:title", batch, |g, batch| {
+                g.draw_title(batch);
+            });
+            self.gui_layer("minecraft:scoreboard_sidebar", batch, |g, batch| {
+                g.draw_scoreboard(batch);
+            });
+            if subtitles != Subtitles::Hidden {
+                self.gui_layer("minecraft:subtitle_overlay", batch, |g, batch| {
+                    g.draw_subtitles(batch);
+                });
+            }
+        } else if subtitles == Subtitles::Deferred {
+            // F1 hid the HUD, but an in-game screen still shows the subtitles.
+            self.gui_layer("minecraft:subtitle_overlay", batch, |g, batch| {
+                g.draw_subtitles(batch);
+            });
+        }
+        let atlas = &self.gui.atlas;
+        if show_hud
+            && let Some((text, at)) = &self.message
+            && at.elapsed() < Duration::from_secs(3)
+        {
+            let tw = HudBatch::text_width(atlas, text);
+            batch.text_with_scratch(
+                atlas,
+                text,
+                (w - tw) / 2.0,
+                h - 59.0,
+                u32::MAX,
+                true,
+                &mut glyph_scratch,
+            );
+        }
+        // The chat screen draws the focused chat itself; F1 hides the rest.
+        let mut tab_list_drawn = false;
+        if self.screen == Screen::Chat {
+            // The mod layers under the chat stay under the focused chat.
+            self.draw_mod_gui_layers(Some("minecraft:chat"), batch);
+        } else if show_hud {
+            if !self.overlay_holds_view() {
+                self.gui_layer("minecraft:chat", batch, |g, batch| g.draw_chat(batch));
+            }
+            tab_list_drawn = self
+                .gui_layer("minecraft:tab_list", batch, |g, batch| {
+                    g.draw_tab_list(batch);
+                })
+                .is_some();
+        }
+        if !tab_list_drawn {
+            // ClientMannequin.tick and PlayerInfo.getSkin don't wait for the
+            // HUD: the world's skins still resolve with chat open, F1 or a
+            // mod hiding the tab list.
+            self.skins_frame_without_tab_list();
+        }
+        // The mod layers above the last vanilla layer drawn.
+        self.draw_mod_gui_layers(None, batch);
+        self.hud_layer_next = None;
+        // Screen.extractBlurredBackground blurs the world and HUD, while the
+        // screen's background, widgets, toasts and debug overlay stay sharp.
+        batch.blur_at = batch.vertices.len() as u32;
+        // PackConfirmScreen takes the open screen's place (it comes back once
+        // the prompt is answered): the screen under the prompt isn't drawn.
+        let screen = if self.server_packs.prompt.is_some() || self.book.is_some() {
+            Screen::Playing
+        } else {
+            self.screen
+        };
+        let drawn = !dialog && self.draw_screen_with_pre_hook(batch);
+        match screen {
+            _ if !drawn => {}
+            Screen::Paused if self.pause_menu => self.draw_pause_menu(batch),
+            // PauseScreen(false): only its title, at the top.
+            Screen::Paused => {
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
+                let title = self.translate_with_fallback("menu.paused", "Game Paused");
+                horizon_client::widgets::begin_screen(|| {
+                    horizon_client::widgets::ScreenInfo::new("paused", title.clone())
+                });
+                let tw = HudBatch::text_width(&self.gui.atlas, &title);
+                batch.text_with_scratch(
+                    &self.gui.atlas,
+                    &title,
+                    ((batch.width / 2.0).floor() - (tw / 2.0).floor()).floor(),
+                    10.0,
+                    u32::MAX,
+                    true,
+                    &mut glyph_scratch,
+                );
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
+            }
+            Screen::GameModeSwitcher => self.draw_gamemode_switcher(batch),
+            Screen::EmoteWheel => self.draw_emote_wheel(batch),
+            Screen::Dead => self.draw_death_screen(batch),
+            Screen::Stats => self.draw_stats(batch),
+            Screen::Advancements => self.draw_advancements(batch),
+            Screen::Mod => {
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
+            }
+            Screen::WorldOptions => self.draw_world_options(batch),
+            Screen::Friends => self.draw_friends_screen(batch),
+            Screen::Social => self.draw_social_screen(batch),
+            Screen::ServerLinks => self.draw_server_links(batch),
+            Screen::ConfirmLink => self.draw_confirm_link(batch),
+            Screen::DialogWarning => self.draw_dialog_warning(batch),
+            Screen::DemoIntro => self.draw_demo_intro(batch),
+            Screen::CommandBlock => self.draw_command_block(batch),
+            Screen::BlockEditor => self.draw_block_editor(batch),
+            Screen::DebugOptions => self.draw_debug_options(batch),
+            Screen::HudEditor => self.draw_hud_editor(batch),
+            Screen::TouchEditor => self.draw_touch_editor(batch),
+            Screen::Studio => {
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
+                self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
+            }
+            Screen::Inventory => {
+                let from = batch.vertices.len();
+                self.draw_inventory(batch);
+                self.draw_pad_menu_guide(batch, from);
+            }
+            Screen::Creative => {
+                let from = batch.vertices.len();
+                self.draw_creative(batch);
+                self.draw_pad_menu_guide(batch, from);
+            }
+            Screen::Chat => self.draw_chat_screen(batch),
+            Screen::Playing | Screen::Options | Screen::Win => {}
+        }
+        glyph_scratch.clear();
+        self.hud_glyph_scratch = glyph_scratch;
+        // An ordinary screen's Post follows its tooltips. Gameplay editors
+        // own a separate boundary below, at the point they actually draw.
+        if !dialog {
+            self.draw_screen_with_post_hook(batch);
+        }
+        self.draw_saving_indicator(batch);
+        self.draw_every_toast(batch, !show_hud);
+        if !dialog && self.server_packs.prompt.is_none() {
+            self.remote_hud(batch);
+            self.draw_editor_overlays(batch);
+        }
+        self.draw_studio_bars(batch);
+        if show_hud {
+            self.draw_pad_guide(batch, guide_from);
+=======
     /// `EditBox.keyPressed` on the title screens' caret fields: Backspace,
     /// Delete, the arrows, Home and End, word-stepping on
     /// `hasControlDownWithQuirk`.
@@ -5592,6 +6222,7 @@ impl Game<'_> {
         let (ctrl, shift) = (self.has_control_down_with_quirk(), self.has_shift_down());
         if let Some(t) = self.title.as_mut() {
             t.field_key(key, ctrl, shift);
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
         }
     }
 
@@ -7677,7 +8308,7 @@ impl Game<'_> {
     }
     /// Rebuild GPU-owned state after the backend reports device loss.
     fn recover_device(&mut self) -> Result<()> {
-        if !self.renderer.as_ref().is_some_and(Renderer::device_lost) {
+        if !self.renderer.as_deref().is_some_and(Renderer::device_lost) {
             return Ok(());
         }
         self.abort_export(Some("the graphics device was lost".into()));
@@ -8561,7 +9192,7 @@ impl Game<'_> {
         let rendered = match self.render() {
             // The callback can fire during this frame; rebuild on
             // the next redraw rather than exiting on its error.
-            Err(_) if self.renderer.as_ref().is_some_and(Renderer::device_lost) => false,
+            Err(_) if self.renderer.as_deref().is_some_and(Renderer::device_lost) => false,
             result => result?,
         };
         self.finish_render_frame(elapsed);
@@ -9896,6 +10527,11 @@ impl Game<'_> {
     /// it a handler both can call and a `gamepad::Route` (screenshot and fullscreen do this). A
     /// screen's own raw keys, text and mods' key hooks stay raw on purpose.
     fn handle_window_event_inner(&mut self, event_loop: &dyn EventLoopCtl, mut event: WindowEvent) {
+        // A finger on a phone's screen: its own handler turns it into the inputs below.
+        if let WindowEvent::Touch(touch) = &event {
+            self.touch_event(event_loop, touch);
+            return;
+        }
         let pressed = match &event {
             WindowEvent::KeyboardInput { event, .. } => {
                 event.state == ElementState::Pressed && !event.repeat
@@ -10501,6 +11137,9 @@ impl Game<'_> {
                         if self.screen == Screen::HudEditor {
                             self.hud_editor_drag();
                         }
+                        if self.screen == Screen::TouchEditor {
+                            self.touch_editor_drag();
+                        }
                         if self.screen == Screen::WorldOptions {
                             self.world_options_drag();
                         }
@@ -10971,6 +11610,12 @@ impl Game<'_> {
                         Screen::HudEditor if button == MouseButton::Left => {
                             self.hud_editor_release()
                         }
+                        Screen::TouchEditor if pressed && button == MouseButton::Left => {
+                            self.touch_editor_press()
+                        }
+                        Screen::TouchEditor if button == MouseButton::Left => {
+                            self.touch_editor_release()
+                        }
                         Screen::ConfirmLink if pressed && button == MouseButton::Left => {
                             self.confirm_link_click()
                         }
@@ -11084,6 +11729,16 @@ impl Game<'_> {
                         } else {
                             self.keys.remove(&key);
                         }
+                    } else if event.state == ElementState::Pressed {
+                        // A key with no physical code (a hardware keyboard on iOS can send one).
+                        // Enter and the editing keys are recovered in `follow_named_keymap`; this
+                        // is for anything else, so a test on a phone shows what arrived.
+                        log::info!(
+                            "Horizon: chat key with no physical code: logical {:?}, text {:?}",
+                            event.logical_key,
+                            event.text
+                        );
+                        self.chat_unplaced_key(event.text.as_deref());
                     }
                 }
                 WindowEvent::KeyboardInput { event, .. }
@@ -11489,12 +12144,26 @@ impl Game<'_> {
                     }
                     if let Some(server) = &self.integrated {
                         server.set_paused(self.pause);
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+                        // Safe Mode's cap reaches the server too: in single player its
+                        // own copy of every loaded column is a large part of the memory. The
+                        // window's saved settings are not changed.
+                        let render = self.capped_render_distance();
+                        let simulation = if self.safe_mode.caps.render_distance.is_some() {
+                            self.settings.simulation_distance.min(render)
+                        } else {
+                            self.settings.simulation_distance
+                        };
+                        server.set_distances(render, simulation, self.settings.entity_distance);
+                        server.set_legacy_rules(self.settings.extras.pvp.combat.rules);
+=======
                         server.set_distances(
                             self.settings.render_distance,
                             self.settings.simulation_distance,
                             self.settings.entity_distance,
                         );
                         self.apply_pvp_legacy_rules();
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
                     }
                     self.clock.end_frame(self.pause);
                     self.poll_panorama();
@@ -11521,11 +12190,17 @@ impl Game<'_> {
                         if horizon_threads::alloc_count::ON {
                             self.record_frame_allocs();
                         }
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+                        self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
+                        // iMC: the iOS app's session log counts frames and their times (`frame_probe`).
+                        horizon_client_input::frame_probe::record(elapsed.as_nanos() as u64);
+=======
                         if let Some(presented) = presented_elapsed {
                             self.debug_charts
                                 .frame_times
                                 .log(presented.as_nanos() as i64);
                         }
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
                         if self.frames == 0 {
                             // The launcher times Play to this line (launcher/src/perf.rs).
                             log::info!(
@@ -11702,6 +12377,24 @@ impl<'a> Game<'a> {
         audio: Audio,
         prepared: Option<GameCpuResources>,
     ) -> Result<Self> {
+        Ok(*Self::new_boxed(
+            res, pack, gui, options, settings, audio, prepared,
+        )?)
+    }
+
+    /// `new`, with the `Game` on the heap from the start. `Game` is large and `new` is deep in the
+    /// event loop on an iOS main thread (1 MB): a `Game` returned by value is held by every caller
+    /// on the way up, each in a frame of its own (docs/IOS_CRASH_STACK.md).
+    #[inline(never)]
+    fn new_boxed(
+        res: &'a Arc<Resources>,
+        pack: PackResources,
+        gui: UiResources,
+        options: Options,
+        settings: Settings,
+        audio: Audio,
+        prepared: Option<GameCpuResources>,
+    ) -> Result<Box<Self>> {
         let phase = match Self::mod_phase_for_construction() {
             mod_api::__private::ModPhase::Packages if cfg!(test) => {
                 mod_api::__private::ModPhase::World
@@ -11759,8 +12452,12 @@ impl<'a> Game<'a> {
             &gui.atlas.translucent,
         );
         let resource_source = pack.source.clone();
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+        let mut game = Box::new(Game {
+=======
         let mut game = Game {
             exploits: Default::default(),
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
             structure_spawns: horizon_client::mobs::spawn_selection::StructureSpawns::load(
                 &options.resources,
             ),
@@ -11884,6 +12581,8 @@ impl<'a> Game<'a> {
             unclaimed_modifiers: None,
             focus_after_run: None,
             ime_allowed: false,
+            ime_hidden: false,
+            touch_editor: None,
             ime_area: None,
             focus_lost: None,
             modifiers: winit::keyboard::ModifiersState::empty(),
@@ -12063,7 +12762,14 @@ impl<'a> Game<'a> {
             autosaving: false,
             // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
             ticks_until_autosave: 6000,
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+            touch: Default::default(),
+            cursor_mode: Default::default(),
+            last_suspend_save: None,
+            safe_mode: Default::default(),
+=======
             autosave_failures: 0,
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
             applied_modifiers: Vec::new(),
             equipment_modifiers_applied: false,
             experience: Experience::default(),
@@ -12487,7 +13193,7 @@ impl<'a> Game<'a> {
             requested_camera_type: Default::default(),
             fangs: Default::default(),
             player_model: None,
-        };
+        });
         game.reset_entity_residency();
         Ok(game)
     }
@@ -12603,7 +13309,12 @@ pub(crate) fn run_with(
     horizon_world::datafix::set_resources(
         &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
     );
-    if let Some(error) = missing_resources(&vanilla_root, horizon_hooks::engine::get_the_game()) {
+    // iMC (iOS): with the hold armed the app starts the engine before Play, and the launcher on top has
+    // already checked the files (it only lets Play through when they are usable), so a missing folder is
+    // not an error yet: the loader fails with its own message if it still is when Play is pressed.
+    if let Some(error) = missing_resources(&vanilla_root, horizon_hooks::engine::get_the_game())
+        .filter(|_| !horizon_client_input::ios_hold::armed())
+    {
         // The game build started by hand (the release's zip), not by the
         // launcher: a window says where to get it. Scripts and servers get
         // the error.
@@ -12747,6 +13458,21 @@ pub(crate) fn run_with(
     if !synchronous_startup(&options) {
         return run_loading(options, early_settings, vanilla_root, None, started);
     }
+    run_synchronous(options, early_settings, vanilla_root, started)
+}
+
+/// The rest of `run_with` for a start that does not show the loading window: a script, a benchmark,
+/// a harness or a server. Its own function and never inlined: its locals are hundreds of kilobytes,
+/// and `run_with` stays on the stack for the whole run. On iOS the main thread has 1 MB, and the
+/// loading window runs under `run_with`, so these must not count against it
+/// (docs/IOS_CRASH_STACK.md).
+#[inline(never)]
+fn run_synchronous(
+    mut options: Options,
+    early_settings: Settings,
+    vanilla_root: PathBuf,
+    started: Instant,
+) -> Result<()> {
     let mut pack_error = None;
     let selected_root = packs::startup_root(
         &vanilla_root,
@@ -12807,7 +13533,7 @@ pub(crate) fn run_with(
             );
             game.settings.save(&Game::options_path());
         }
-        run_event_loop(game)?;
+        run_event_loop(*game)?;
     }
     Ok(())
 }

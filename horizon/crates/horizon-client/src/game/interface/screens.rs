@@ -86,7 +86,8 @@ impl Screen {
             | Self::CommandBlock
             | Self::BlockEditor
             | Self::DebugOptions
-            | Self::HudEditor => true,
+            | Self::HudEditor
+            | Self::TouchEditor => true,
         }
     }
     /// `Screen.isAllowedInPortal`: `LocalPlayer.handlePortalTransitionEffect`
@@ -123,7 +124,12 @@ impl Screen {
             | Self::Mod
             // The HUD editor shows the HUD it moves.
             | Self::HudEditor
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
+            | Self::TouchEditor
+            | Self::Studio | Self::EmoteWheel => false,
+=======
             | Self::Studio | Self::Overlay(_) => false,
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
             // WinScreen.extractBackground: the poem fills the screen with the End portal, the
             // credits alone blur. Game::menu_blur knows which one rolls.
             Self::Win => false,
