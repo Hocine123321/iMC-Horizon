@@ -91,20 +91,7 @@ pub(super) fn build_renderer(
     // adopted. Configure the world swapchain before its first gameplay frame instead of
     // waiting for `Game::apply_settings` after the handoff.
     renderer.set_present_mode(vsync, settings.present_mode);
-    renderer.hud.sprite_animations = atlas
-        .sprite_animations
-        .iter()
-        .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-        .collect();
-    renderer
-        .hud
-        .set_text_shaders(&renderer.device, &atlas.text_shaders);
-    renderer
-        .hud
-        .set_gui_shader(&renderer.device, atlas.gui_shader.as_deref());
-    renderer
-        .hud
-        .set_blit_shader(&renderer.device, atlas.blit_shader.as_deref());
+    renderer.hud.install_atlas(&renderer.device, atlas);
     pack.item_renderer
         .prepare_glint_atlas(renderer.device.limits().max_texture_dimension_2d, filtering)?;
     renderer.set_lines_shader(atlas.lines_shader.as_deref());
@@ -115,6 +102,7 @@ pub(super) fn build_renderer(
         atlas.sunrise_shader.as_deref(),
     );
     renderer.set_lightmap_shader(atlas.lightmap_shader.as_deref());
+    renderer.set_light_palettes(assets.lightmaps.clone());
     renderer.set_custom_sky(&*pack.custom_sky);
     renderer.set_shared_material_maps(&atlas.material_maps);
     let cit_glints = pack.item_renderer.cit.as_ref().map(|c| &c.glint_textures);
@@ -204,18 +192,11 @@ pub(super) fn loading_renderer(
             ray_tracing,
             ..Default::default()
         },
-        horizon_client::gfx::FrameRequest {
-            ray_tracing: rays,
-            ..Default::default()
-        },
+        horizon_client::gfx::FrameRequest::new().with_ray_tracing(rays),
         previous.map(|r| r.display_reading()).unwrap_or_default(),
     ))?;
     if let Some(atlas) = atlas {
-        renderer.hud.sprite_animations = atlas
-            .sprite_animations
-            .iter()
-            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-            .collect();
+        renderer.hud.install_atlas(&renderer.device, atlas);
     }
     Ok(renderer)
 }
@@ -234,6 +215,7 @@ pub(super) fn loading_frame(hud: &HudBatch) -> Frame<'_> {
         bob: glam::Mat4::IDENTITY,
         spin: glam::Mat4::IDENTITY,
         sky: horizon_client::environment::Sky::default(),
+        celestial_visibility: Default::default(),
         shadow_scene_revision: (0, 0),
         shadow_cache: false,
         distance: 12.0,
@@ -257,7 +239,7 @@ pub(super) fn loading_frame(hud: &HudBatch) -> Frame<'_> {
         outline: Vec::new(),
         outline_after_terrain: false,
         outline_high_contrast: false,
-        pvp: Default::default(),
+        look: Default::default(),
         debug_lines: &[],
         debug_lines_on_top: &[],
         debug_crosshair: &[],
@@ -331,6 +313,7 @@ pub(super) fn start_game<'a>(
         Some(settings) => settings,
         None => Settings::load(&Game::options_path()),
     };
+    settings.packs_override_leaves = Some(pack.packs_override_leaves);
     if let Some(d) = options.distance_override {
         settings.render_distance = d;
     }
@@ -338,13 +321,14 @@ pub(super) fn start_game<'a>(
     // here, from the same entity-model document the rest worker read.
     let prepared = match prepared {
         Some(prepared) => Some(prepared),
-        None => Some(GameCpuResources::load(
+        None => Some(GameCpuResources::load_for_side(
             &horizon_assets::resource_source::ResourceRoot::new(
                 options.resources.clone(),
                 packs::cache_dir(),
                 pack.source.clone(),
             ),
             entity_models.as_deref(),
+            options.execution_role.is_logical_server(),
         )?),
     };
     let mut game = Game::new_boxed(res, pack, gui, options, settings, audio, prepared)?;
@@ -355,7 +339,7 @@ pub(super) fn start_game<'a>(
     if pack_error.is_some() {
         // Minecraft.clearResourcePacksOnError: the selection is cleared and
         // saved, so the next launch starts without the packs.
-        game.settings.resource_packs.clear();
+        game.settings.set_resource_packs(Vec::new());
         game.settings.save(&Game::options_path());
     }
     if game.options.benchmark.is_some() {
@@ -445,6 +429,7 @@ pub(super) fn start_game<'a>(
     game.publish_initial_client_models()?;
     // Finish Setup -> Config -> World before any screen, connection, input or tick hooks.
     game.native_configs_client_start();
+    game.refresh_creative_catalog();
     // After the World phase: the Host bridge refuses add_particle during Setup, as for a mod.
     if let Some(directory) = std::env::var_os("HORIZON_NATIVE_CLIENT_PARTICLES_FIXTURE") {
         game.run_native_client_particles_fixture(std::path::Path::new(&directory))?;
@@ -453,6 +438,12 @@ pub(super) fn start_game<'a>(
     if let Some(error) = pack_error {
         game.open_options_at(true, horizon_client::options_ui::Page::Packs);
         game.ui.options.resource_error = Some(error);
+    } else if !game.mods.content_refused.lock().unwrap().is_empty()
+        && horizon_client::options_ui::HORIZON_EXTRAS.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        // A content mod was refused at load: the Mods page says which and why, as a pack's
+        // failure opens the Packs page.
+        game.open_options_at(true, horizon_client::options_ui::Page::Mods);
     }
     match game.options.world.clone() {
         _ if game.options.server.is_some() => {
@@ -480,7 +471,7 @@ pub(super) fn start_game<'a>(
                     game.command_harness_scheduled_tick_range = true;
                 }
                 // Headless, but with the same server and memory connection as play.
-                game.open_integrated(&folder, None, Some(seed), creative, None)?;
+                game.open_integrated(&folder, None, seed, creative, None)?;
             } else {
                 // Start after the window is handed over, so --world uses the
                 // same responsive initialization path as the title screen.
@@ -491,7 +482,7 @@ pub(super) fn start_game<'a>(
                 game.pending_entry = Some(PendingWorldEntry::Local {
                     folder,
                     name: None,
-                    seed: Some(seed),
+                    seed,
                     creative,
                     create: None,
                     existing_only: false,

@@ -63,6 +63,7 @@ pub enum Species {
     Zombie,
     Husk,
     Drowned,
+    Frostbite,
     ZombieVillager,
     Skeleton,
     Stray,
@@ -708,6 +709,20 @@ pub const ALL: &[Def] = &[
             "entity.drowned.death"
         ],
         Some("entity.drowned.step"),
+        Baby::Abs(0.49, 0.98, 0.775)
+    ),
+    def!(
+        Frostbite,
+        "frostbite",
+        "frostbite#main",
+        "entity/zombie/frostbite",
+        A::Zombie,
+        [
+            "entity.frostbite.ambient",
+            "entity.frostbite.hurt",
+            "entity.frostbite.death"
+        ],
+        Some("entity.frostbite.step"),
         Baby::Abs(0.49, 0.98, 0.775)
     ),
     def!(
@@ -1363,6 +1378,7 @@ pub fn can_be_a_baby(s: Species) -> bool {
             | S::Donkey
             | S::Drowned
             | S::Fox
+            | S::Frostbite
             | S::GlowSquid
             | S::Goat
             | S::HappyGhast
@@ -1460,6 +1476,7 @@ impl Def {
             Species::Zombie => &["zombie_baby"],
             Species::Husk => &["husk_baby"],
             Species::Drowned => &["drowned_baby"],
+            Species::Frostbite => &["frostbite_baby"],
             Species::ZombieVillager => &[
                 "zombie_villager_baby",
                 "zombie_villager_no_hat",
@@ -1490,6 +1507,7 @@ impl Def {
             S::Zombie
                 | S::Husk
                 | S::Drowned
+                | S::Frostbite
                 | S::ZombieVillager
                 | S::Skeleton
                 | S::Stray
@@ -1542,6 +1560,7 @@ impl Def {
             lava_walker: s == S::Strider,
             powder_snow_walkable: false,
             no_anger_from_wind_charge: false,
+            cannot_be_dismounted_by_item_usage: false,
             omnidirectional: matches!(s, S::Bee | S::Parrot),
             fire_immune: fire_immune
                 || matches!(
@@ -1573,9 +1592,7 @@ impl Def {
                         | S::CopperGolem
                         | S::Nautilus
                 ),
-            // WaterAnimal.handleAirSupply: it dries out on land; Nautilus's
-            // does the same. Dolphin.handleAirSupply is empty, so a dolphin
-            // takes LivingEntity.baseTick's air like a land mob.
+            // WaterAnimal.handleAirSupply; Dolphin.handleAirSupply is empty.
             needs_water: (aquatic && s != S::Dolphin) || s == S::Nautilus,
             water_sensitive: matches!(s, S::Enderman | S::Blaze | S::SnowGolem | S::Strider),
             animal: !matches!(s, S::Bat | S::SulfurCube | S::Mannequin)
@@ -1585,6 +1602,7 @@ impl Def {
                     s,
                     S::Villager | S::WanderingTrader | S::IronGolem | S::SnowGolem | S::CopperGolem
                 ),
+            not_allowed_in_peaceful: !super::spawn_rules::allowed_in_peaceful(s),
         }
     }
     fn hostile_class(&self) -> bool {
@@ -1594,6 +1612,7 @@ impl Def {
             S::Zombie
                 | S::Husk
                 | S::Drowned
+                | S::Frostbite
                 | S::ZombieVillager
                 | S::Skeleton
                 | S::Stray

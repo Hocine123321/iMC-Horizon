@@ -44,7 +44,8 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
         game.run_headless();
         // narrator::start ran for it too (options.txt's narrator setting).
         narrator::stop();
-        let result = write_report(&game).and_then(|()| game.error.take().map_or(Ok(()), Err));
+        let result =
+            write_report(&game).and_then(|()| game.error.take().map_or(Ok(()), |e| Err(e.boxed())));
         if game.options.is_client_start() {
             game.native_client_stopped();
             game.native_game_shutting_down();
@@ -59,7 +60,7 @@ pub(super) fn run_event_loop(mut game: Game<'_>) -> Result<()> {
     let result = result
         .map_err(Into::into)
         .and_then(|()| write_report(&game))
-        .and_then(|()| game.error.take().map_or(Ok(()), Err));
+        .and_then(|()| game.error.take().map_or(Ok(()), |e| Err(e.boxed())));
     if game.options.is_client_start() {
         game.native_client_stopped();
         game.native_game_shutting_down();
@@ -109,6 +110,18 @@ impl Loading {
         self.title_drawn
             || self.menu.pending.is_some()
             || self.ui_at.is_none_or(|at| at.elapsed() >= TITLE_FRAME_WAIT)
+    }
+    /// `start_game` joins the world resources before the mods hear `client_setup`, and that join
+    /// blocks the event loop. The game takes over only once their worker is done, so the title
+    /// keeps answering meanwhile (#21696). A failed worker is done as well: the join reports it.
+    fn world_resources_done(&self) -> bool {
+        match &self.loaded {
+            Some(Ok(loaded)) => loaded
+                .rest_loader
+                .as_ref()
+                .is_none_or(|loader| loader.handle.is_finished()),
+            _ => true,
+        }
     }
     pub(super) fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -232,10 +245,19 @@ impl Loading {
     }
     /// The menu bundle arrived: rebuild the loading screen with the real atlas
     /// and title panorama.
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
     // Not inlined: on iOS the main thread has 1 MB of stack, and this builds the second renderer.
     // Its callers' frames must not grow by what it holds (see docs/IOS_CRASH_STACK.md).
     #[inline(never)]
     pub(super) fn set_ui(&mut self, gui: UiResources, root: PathBuf) {
+=======
+    pub(super) fn set_ui(
+        &mut self,
+        gui: UiResources,
+        root: PathBuf,
+        source: horizon_assets::resource_source::ResourceSource,
+    ) {
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
         log::info!(
             "Horizon: loading the title artwork after {} ms",
             self.started.elapsed().as_millis()
@@ -245,8 +267,9 @@ impl Loading {
             .options
             .as_ref()
             .map_or_else(Vec::new, |options| pack_finders::data_packs(&options.mods));
+        super::startup_menu::list_menu_mods(&mut self.settings.mods);
         self.menu
-            .set_root(root, &self.settings, additional.into(), &gui.splashes);
+            .set_root(root, source, &self.settings, additional.into(), &gui.splashes);
         self.gui = Some(gui);
         self.title_drawn = false;
         horizon_client::ui_theme::reset_atlas();
@@ -526,7 +549,11 @@ impl Loading {
         let audio = if !options.execution_role.is_client() {
             Audio::silent(&loaded.pack.source)
         } else {
-            Audio::with_device(&loaded.pack.source, &self.settings.sound_device)
+            Audio::with_device(
+                &loaded.pack.source,
+                &self.settings.sound_device,
+                self.settings.directional_audio(),
+            )
         };
         // The menu read its language from the prepared root alone (`set_root`) and
         // `load_resources` skips it on this path: read it again with the mods' layers, in the
@@ -570,6 +597,7 @@ impl Loading {
             return Ok(None);
         };
         drop(game_step);
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
         horizon_client::gfx::breadcrumb("finish: game started");
         self.finish_started(
             game,
@@ -593,6 +621,11 @@ impl Loading {
         renderer_ms: u128,
         game_ms: u128,
     ) -> Result<Option<Box<dyn GameApp<'static>>>> {
+=======
+        let game_ms = game_at.elapsed().as_millis();
+        game.dynamic_textures
+            .set_max_side(renderer.max_texture_side());
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
         game.renderer = Some(renderer);
         game.apply_first_launch_preset();
         game.resize_state = Some(game.resize_state_of(window.inner_size()));
@@ -817,8 +850,16 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
+<<<<<<< b73497487e5c8a56ced61fd35c499fcced7ae01f
                 if horizon_client_input::ios_hold::take_quit_request() {
                     Step::Idle
+=======
+                match if loading.menu.reload_packs
+                    || !loading.ready_for_handoff()
+                    || !loading.world_resources_done()
+                {
+                    None
+>>>>>>> 3824754c2abdf4d0108d860ab12a3e75e1f0d185
                 } else {
                     match if loading.menu.reload_packs || !loading.ready_for_handoff() {
                         None
