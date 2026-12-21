@@ -65,6 +65,14 @@ impl GameCpuResources {
         resources: &horizon_assets::resource_source::ResourceRoot,
         document: Option<&horizon_client::mobs::EntityModelDocument>,
     ) -> Result<Self> {
+        Self::load_for_side(resources, document, false)
+    }
+
+    pub(super) fn load_for_side(
+        resources: &horizon_assets::resource_source::ResourceRoot,
+        document: Option<&horizon_client::mobs::EntityModelDocument>,
+        server: bool,
+    ) -> Result<Self> {
         let root = resources.prepared();
         let owned_document;
         let document = match document {
@@ -106,10 +114,19 @@ impl GameCpuResources {
                 minecarts::CartModels::load(document)
             });
             let creative_screen = named_scope(scope, "game_cpu.creative", move || {
-                let mut creative = Creative::load(root).map_err(|error| error.to_string())?;
-                let tab_modifiers =
-                    horizon_client::polytone_creative_tabs::TabModifier::read_all(root);
-                creative.set_pack_modifiers(tab_modifiers);
+                let mut creative = match Creative::load(root) {
+                    Ok(creative) => creative,
+                    Err(error) if server => {
+                        log::warn!("Horizon: creative catalog unavailable: {error}");
+                        Creative::unavailable()
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                if !server {
+                    let modifiers =
+                        horizon_client::pack_hooks::formats().creative_tab_modifiers(root);
+                    creative.set_pack_modifiers(modifiers);
+                }
                 Ok::<_, String>(creative)
             });
             (
@@ -188,7 +205,11 @@ pub(super) struct Loaded {
 /// What the background loader publishes: the menu bundle as soon as it is
 /// ready, then the core bundle with a handle to the rest worker.
 pub(super) enum LoaderMsg {
-    Ui(UiResources, PathBuf),
+    Ui(
+        UiResources,
+        PathBuf,
+        horizon_assets::resource_source::ResourceSource,
+    ),
     Done(std::result::Result<Loaded, String>),
 }
 
@@ -205,6 +226,8 @@ pub(super) enum PendingWorldEntry {
     },
     Server {
         address: String,
+        /// The joined saved row's name, for the resource-pack answer's entry.
+        server_name: Option<String>,
         name: String,
         lan: bool,
         realm: bool,
@@ -258,17 +281,15 @@ pub(super) fn write_report(game: &Game<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Build the state before entering the long-lived event loop. Keeping this in
-/// its own frame lets its construction temporaries leave the 1 MB iOS main
-/// thread stack before the loading screen hands off to the game.
-#[inline(never)]
-pub(super) fn loading_app(
+/// The ordinary launch: load the resources on a worker while the window shows
+/// the loading screen, then swap in the game on the main thread.
+pub(super) fn run_loading(
     options: Options,
     settings: Settings,
     vanilla_root: PathBuf,
     pack_error: Option<String>,
     started: Instant,
-) -> Result<App> {
+) -> Result<()> {
     let progress = Progress::new();
     // The loading screen's renderer opens beside the loader: its block textures are planned
     // for that GPU's sprite arrays.
@@ -306,44 +327,20 @@ pub(super) fn loading_app(
         menu,
         error: None,
     };
-    Ok(App::Loading(Box::new(loading)))
-}
-
-/// The ordinary launch: load the resources on a worker while the window shows
-/// the loading screen, then swap in the game on the main thread.
-pub(super) fn run_loading(
-    options: Options,
-    settings: Settings,
-    vanilla_root: PathBuf,
-    pack_error: Option<String>,
-    started: Instant,
-) -> Result<()> {
-    // iMC (iOS, Play without closing the app): Quit Game can bring the engine back to `App::Idle`, and the next Play
-    // starts a new `Loading` from these. Kept only when the shell armed the hold; every other run skips this.
-    if horizon_client_input::ios_hold::armed() {
-        loading_screen::keep_relaunch(loading_screen::Relaunch {
-            options: options.clone(),
-            settings: settings.clone(),
-            vanilla_root: vanilla_root.clone(),
-            started,
-        });
-    }
-    let mut app = loading_app(options, settings, vanilla_root, pack_error, started)?;
+    let mut app = App::Loading(Box::new(loading));
     let result = EventLoop::new()?.run_app(&mut app);
     narrator::stop();
     match &mut app {
         // Ready: splitscreen around P1's game.
         App::Ready(split) => leave_fullscreen_after(&result, &mut split.game().settings),
         App::Loading(loading) => leave_fullscreen_after(&result, &mut loading.settings),
-        App::Idle => {}
     }
     result?;
     match app {
-        App::Idle => {}
         App::Ready(mut split) => {
             write_report(split.game())?;
             if let Some(e) = split.game().error.take() {
-                return Err(e);
+                return Err(e.boxed());
             }
         }
         App::Loading(loading) => {

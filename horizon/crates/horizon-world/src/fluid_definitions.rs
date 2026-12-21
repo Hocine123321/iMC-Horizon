@@ -32,49 +32,8 @@ pub struct FluidDefinition {
     pub default: FluidState,
 }
 
-/// iMC (iOS): the export an older preparation never wrote, rebuilt from vanilla's fluids: each fluid's default state
-/// (a flowing fluid at level 1, a source at 8, not falling) and the values its `falling` and `level` properties take.
-/// Game files are prepared on a computer and carried to the phone, so ones made before this export existed must keep
-/// working; a preparation that has the export is read as always.
-#[cfg(any(target_os = "ios", test))]
-fn legacy_export(fluids: &[&str]) -> Option<serde_json::Value> {
-    use crate::fluid::FluidKind;
-    let mut definitions = serde_json::Map::new();
-    for &id in fluids {
-        let kind = FluidKind::ALL.iter().copied().find(|k| k.name() == id)?;
-        let amount = if matches!(kind, FluidKind::FlowingWater | FluidKind::FlowingLava) { 1 } else { 8 };
-        let default: serde_json::Value = serde_json::from_str(&FluidState::new(kind, amount, false).to_json().ok()?).ok()?;
-        let mut properties = serde_json::Map::new();
-        if let Some(values) = default["properties"].as_object() {
-            properties.insert("falling".into(), serde_json::json!(["false", "true"]));
-            if values.contains_key("level") {
-                properties.insert(
-                    "level".into(),
-                    serde_json::json!((1..=8).map(|i| i.to_string()).collect::<Vec<_>>()),
-                );
-            }
-        }
-        definitions.insert(id.to_owned(), serde_json::json!({ "properties": properties, "default": default }));
-    }
-    Some(serde_json::json!({ "fluid_state_definitions": definitions }))
-}
-
 /// Decode the full export against the same registry; never publish a partial table.
 pub fn load(
-    value: &serde_json::Value,
-    fluids: &[&str],
-) -> io::Result<HashMap<String, FluidDefinition>> {
-    #[cfg(target_os = "ios")]
-    if value.get("fluid_state_definitions").is_none()
-        && let Some(legacy) = legacy_export(fluids)
-    {
-        log::warn!("Horizon: these game files predate the fluid export; using vanilla's fluid definitions (prepare them again to silence this)");
-        return load_export(&legacy, fluids);
-    }
-    load_export(value, fluids)
-}
-
-fn load_export(
     value: &serde_json::Value,
     fluids: &[&str],
 ) -> io::Result<HashMap<String, FluidDefinition>> {
@@ -161,20 +120,13 @@ fn decode_exact(value: &serde_json::Value) -> Option<FluidState> {
 mod tests {
     use super::*;
     #[test]
-    fn the_rebuilt_export_for_older_preparations_is_accepted() {
-        let fluids: Vec<&str> = crate::fluid::FluidKind::ALL.iter().map(|k| k.name()).collect();
-        let legacy = legacy_export(&fluids).expect("vanilla's fluids rebuild");
-        let definitions = load_export(&legacy, &fluids).expect("the rebuilt export passes the same checks");
-        assert_eq!(definitions.len(), fluids.len());
-        assert!(definitions["minecraft:water"].default.is_source());
-        assert!(!definitions["minecraft:flowing_water"].default.is_source());
-    }
-    #[test]
     fn defaults_are_exact_and_errors_are_typed() {
-        let mut value = serde_json::json!({"fluid_state_definitions":{"minecraft:water":{"properties":{"falling":["true","false"]},"default":{"id":"minecraft:water","properties":{"falling":"true"}}}}});
+        // 26.4's water (FlowingFluid.createFluidStateDefinition, makeDefaultState).
+        let levels = (1..=8).map(|l| l.to_string()).collect::<Vec<_>>();
+        let mut value = serde_json::json!({"fluid_state_definitions":{"minecraft:water":{"properties":{"level":levels,"source":["true","false"]},"default":{"id":"minecraft:water","properties":{"level":"8","source":"true"}}}}});
         let definitions = load(&value, &["minecraft:water"]).unwrap();
         assert!(definitions["minecraft:water"].default.is_source());
-        assert!(definitions["minecraft:water"].default.falling());
+        assert!(!definitions["minecraft:water"].default.falling());
         let cached = postcard::to_allocvec(&definitions).unwrap();
         let restored: HashMap<String, FluidDefinition> = postcard::from_bytes(&cached).unwrap();
         assert_eq!(
@@ -186,9 +138,10 @@ mod tests {
             definitions["minecraft:water"].properties
         );
         for properties in [
-            serde_json::json!({"falling": []}),
-            serde_json::json!({"falling": ["true", "true"]}),
-            serde_json::json!({"falling": ["true", "bad"]}),
+            serde_json::json!({"level": levels, "source": []}),
+            serde_json::json!({"level": levels, "source": ["true", "true"]}),
+            serde_json::json!({"level": levels, "source": ["true", "bad"]}),
+            serde_json::json!({"level": ["8", "9"], "source": ["true", "false"]}),
         ] {
             let mut malformed = value.clone();
             malformed["fluid_state_definitions"]["minecraft:water"]["properties"] = properties;
@@ -196,9 +149,9 @@ mod tests {
         }
         assert!(load(&value, &["minecraft:lava"]).is_err());
         for malformed in [
-            serde_json::json!({"id":"water","properties":{"falling":"true"}}),
-            serde_json::json!({"id":"minecraft:water","properties":{"falling":"bad"}}),
-            serde_json::json!({"id":"minecraft:lava","properties":{"falling":"true"}}),
+            serde_json::json!({"id":"water","properties":{"level":"8","source":"true"}}),
+            serde_json::json!({"id":"minecraft:water","properties":{"level":"8","source":"bad"}}),
+            serde_json::json!({"id":"minecraft:lava","properties":{"level":"8","source":"true"}}),
         ] {
             value["fluid_state_definitions"]["minecraft:water"]["default"] = malformed;
             let error = load(&value, &["minecraft:water"]).unwrap_err();

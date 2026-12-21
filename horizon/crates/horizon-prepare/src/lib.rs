@@ -11,9 +11,9 @@
 //! run, keyed by the sha256 of their inputs and outputs recorded in the manifest, as before.
 
 pub mod artifacts;
-pub mod assemble;
 mod check;
 pub mod exporters;
+pub mod facts;
 mod files;
 mod inventory;
 pub mod java;
@@ -22,7 +22,6 @@ mod pool;
 pub mod pyjson;
 mod sounds;
 mod survival;
-pub mod tables;
 mod worker;
 
 pub use check::{check, missing_extras, STAMP};
@@ -219,6 +218,13 @@ pub(crate) fn read_json(path: &Path) -> Result<Value, String> {
     pyjson::loads(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The earlier manifest, or an empty document when it is absent or was left
+/// half-written (the manifest is written last and in place, so an interrupted
+/// prepare would otherwise block every later one at the read).
+fn previous_manifest(path: &Path) -> Value {
+    read_json(path).unwrap_or_else(|_| Value::Object(Vec::new()))
+}
+
 /// Whether an exporter's earlier output is still one: a killed JVM can leave
 /// an empty or half-written file, which an `exists` check alone would trust.
 fn reusable_export(path: &Path) -> bool {
@@ -369,7 +375,7 @@ pub(crate) fn zip_text(archive: &mut Jar, name: &str) -> Result<String, String> 
 }
 
 /// The archive's member names in its own order (Python's `namelist`).
-pub(crate) fn zip_names(archive: &Jar) -> Result<Vec<String>, String> {
+fn zip_names(archive: &Jar) -> Result<Vec<String>, String> {
     archive
         .file_names()
         .map(|name| name.map(|name| name.into_owned()))
@@ -691,11 +697,7 @@ fn prepare_impl(
             Value::Str(digest(&oracle, "sha256")?),
         ),
     ]);
-    let previous = if manifest_path.exists() {
-        read_json(&manifest_path)?
-    } else {
-        Value::Object(Vec::new())
-    };
+    let previous = previous_manifest(&manifest_path);
     log(&format!("Checked the game files{}", took(started)));
     // The steps run on lanes of their own; their progress lines and stages come back here,
     // to `log` and `progress`.
@@ -788,57 +790,6 @@ type Entries = Vec<(&'static str, Value)>;
 /// idle: a 6-core laptop finished its other JVMs 20 s before the server lane.
 const SPLIT_BLOCKS_JOBS: usize = 6;
 
-/// The block tags of the jars (they must agree), written to `block-tags.json`. Plain jar text, so
-/// `assemble` makes it from the player's jars and the tables pack never carries it.
-fn block_tags(run: &Run) -> Result<Value, String> {
-    let prefix = "data/minecraft/tags/block/";
-    let tags = json_resources(&mut open_zip(&run.server)?, prefix)?;
-    if tags != json_resources(&mut open_zip(&run.client)?, prefix)? {
-        return Err("Reference block tags disagree".into());
-    }
-    write_json(&run.resources.join("block-tags.json"), &tags)?;
-    Ok(tags)
-}
-
-/// The copy that needs no Java: the client's assets and data from the jar and the asset store,
-/// and the world generator's bundle from the jars. `assemble` runs just this and `worldgen_tables`
-/// on a phone. (The lane of `steps` opens its stage before calling it.) `with_sounds` adds the sounds (about
-/// 380 MB) from the asset store, which a desktop `--prepare` leaves to `--complete` and `assemble` does itself.
-fn client_files(run: &Run, minecraft: Option<&Path>, with_sounds: bool) -> Result<Entries, String> {
-    let (root, repo) = (&run.resources, &run.root);
-    (run.log)("Copying the client's assets and data");
-    let started = Instant::now();
-    let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
-    let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
-    sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
-    if with_sounds {
-        // No asset store means no sounds (the game is silent), as `optional_imports` treats the other extras; a store
-        // that is there but wrong is an error.
-        match indexed.as_mut() {
-            Ok(assets) => {
-                sounds::copy_sounds(assets, run.log)?;
-            }
-            Err(error) => (run.log)(&format!("No sounds: {error}")),
-        }
-    }
-    (run.log)(&format!(
-        "Copied the client's assets and data{}",
-        took(started)
-    ));
-    worldgen_bundles(run)?;
-    block_tags(run)?;
-    Ok(vec![
-        (
-            "data_version",
-            version
-                .get("world_version")
-                .cloned()
-                .ok_or("version.json has no world_version")?,
-        ),
-        ("resource_files", Value::Int(count.to_string())),
-    ])
-}
-
 fn steps(
     run: &Run,
     lock: &artifacts::Lock,
@@ -851,7 +802,12 @@ fn steps(
     let client_cp = run.client_classpath.as_str();
 
     run.stage();
-    let tags = block_tags(run)?;
+    let block_tags = "data/minecraft/tags/block/";
+    let tags = json_resources(&mut open_zip(&run.server)?, block_tags)?;
+    if tags != json_resources(&mut open_zip(&run.client)?, block_tags)? {
+        return Err("Reference block tags disagree".into());
+    }
+    write_json(&root.join("block-tags.json"), &tags)?;
     let tags = &tags;
 
     let binding = run.oracle("VanillaBlockStateBindingOracle.java");
@@ -1290,7 +1246,26 @@ fn steps(
     // the vanilla pack's icon (`pack.png`) for the pack screen.
     let files: pool::Lane<Entries> = Box::new(|| {
         run.stage();
-        client_files(run, minecraft, false)
+        (run.log)("Copying the client's assets and data");
+        let started = Instant::now();
+        let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
+        let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
+        sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
+        (run.log)(&format!(
+            "Copied the client's assets and data{}",
+            took(started)
+        ));
+        worldgen_bundles(run)?;
+        Ok(vec![
+            (
+                "data_version",
+                version
+                    .get("world_version")
+                    .cloned()
+                    .ok_or("version.json has no world_version")?,
+            ),
+            ("resource_files", Value::Int(count.to_string())),
+        ])
     });
 
     let mut lanes = vec![server, client, reports, files];
@@ -1533,13 +1508,29 @@ const BLOCK_BEHAVIOR_FILES: [&str; 6] = [
 /// The chunk generator's resource bundle in `<resources>/worldgen` (see GeneratorData::load), from
 /// the jars: structure templates and the worldgen registries.
 fn worldgen_bundles(run: &Run) -> Result<(), String> {
-    (run.log)("Writing the world generator's bundle");
+    write_worldgen_bundles(
+        &run.server,
+        &run.client,
+        &run.resources.join("worldgen"),
+        run.log,
+    )
+}
+
+/// Writes the chunk generator's bundle in `out` from the `server` and `client` jars. Also
+/// `assemble`'s, which has the client jar alone and passes it for both: it holds both sides'
+/// data pack.
+pub(crate) fn write_worldgen_bundles(
+    server_jar: &Path,
+    client_jar: &Path,
+    out: &Path,
+    log: Log,
+) -> Result<(), String> {
+    (log)("Writing the world generator's bundle");
     let started = Instant::now();
-    let out = run.resources.join("worldgen");
-    mkdir(&out)?;
+    mkdir(out)?;
     // Structure templates: gzip NBT files under structure/<namespace>/<path>.nbt.
     let prefix = "data/minecraft/structure/";
-    let (server, client) = (open_zip(&run.server)?, open_zip(&run.client)?);
+    let (server, client) = (open_zip(server_jar)?, open_zip(client_jar)?);
     // zip_names gives each name once.
     let templates: Vec<String> = zip_names(&server)?
         .into_iter()
@@ -1563,7 +1554,7 @@ fn worldgen_bundles(run: &Run) -> Result<(), String> {
             &pyjson::dumps(&resources, &pyjson::COMPACT),
         )
     })?;
-    (run.log)(&format!(
+    (log)(&format!(
         "Wrote the world generator's bundle{}",
         took(started)
     ));
@@ -1769,6 +1760,27 @@ mod tests {
         assert!(!reusable_export(&dir.join("cut.json")));
         write(&dir.join("whole.json"), br#"{"states": []}"#).unwrap();
         assert!(reusable_export(&dir.join("whole.json")));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_half_written_manifest_resumes_as_an_empty_one() {
+        let dir =
+            std::env::temp_dir().join(format!("horizon-prepare-manifest-{}", std::process::id()));
+        mkdir(&dir).unwrap();
+        let path = dir.join("horizon-resources.json");
+        // Absent, empty, or cut: the next prepare starts every step again
+        // instead of failing at the read for good.
+        assert_eq!(previous_manifest(&path), Value::Object(Vec::new()));
+        write(&path, b"").unwrap();
+        assert_eq!(previous_manifest(&path), Value::Object(Vec::new()));
+        write(&path, br#"{"schema": "#).unwrap();
+        assert_eq!(previous_manifest(&path), Value::Object(Vec::new()));
+        write(&path, br#"{"schema": 2}"#).unwrap();
+        assert_eq!(
+            previous_manifest(&path),
+            Value::Object(vec![("schema".into(), Value::Int("2".into()))])
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

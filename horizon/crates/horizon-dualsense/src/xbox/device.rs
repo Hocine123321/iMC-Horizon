@@ -424,7 +424,7 @@ fn send_bluetooth<E: std::fmt::Display>(
 }
 
 /// Everywhere else the interrupt-out pipe is the path hidapi and SDL take, and it delivers.
-#[cfg(not(any(windows, target_os = "ios")))]
+#[cfg(not(windows))]
 fn write_bluetooth(device: &HidDevice, report: &[u8]) -> std::result::Result<(), HidError> {
     device.write(report).map(|_| ())
 }
@@ -501,7 +501,6 @@ fn probe_write(
 /// carries output. A DualShock 4 on Bluetooth also gets a line naming the pad, whether it lists a
 /// serial, and which report it was given: that is the question a "no vibration over Bluetooth"
 /// report turns on.
-#[cfg(not(target_os = "ios"))]
 fn log_open(info: &hidapi::DeviceInfo, frame: Frame, transport: Transport, report: Report) {
     if std::env::var_os("HORIZON_CONTROLLER_LOG").is_none() {
         return;
@@ -550,7 +549,6 @@ fn log_open(info: &hidapi::DeviceInfo, frame: Frame, transport: Transport, repor
 /// pads list theirs. A pad that lists none is one of the clones that only know the USB report,
 /// which is where Windows lists it as a generic "HID-compliant game controller". A pad that
 /// copies a serial too is why `HORIZON_CONTROLLER_REPORT` exists.
-#[cfg_attr(target_os = "ios", allow(dead_code))]
 fn is_sonys_dualshock(serial: Option<&str>) -> bool {
     serial.is_some_and(|serial| {
         let digits: Vec<char> = serial.chars().filter(char::is_ascii_hexdigit).collect();
@@ -581,9 +579,13 @@ pub struct Link {
 }
 
 impl Link {
-    /// Start the thread and look for the pad `target` names.
+    /// Start the thread and look for the pad `target` names. Where the output is turned off
+    /// ([`crate::output_allowed`]) no thread starts and the Link stays closed.
     #[cfg(not(target_os = "ios"))]
     pub fn start(target: Target) -> Link {
+        if !crate::output_allowed() {
+            return Link::closed();
+        }
         let (tx, rx) = mpsc::channel();
         let open = Arc::new(AtomicU8::new(0));
         let shown = open.clone();
@@ -602,6 +604,11 @@ impl Link {
     /// No output on iOS: hidapi has no backend there. The Link never opens.
     #[cfg(target_os = "ios")]
     pub fn start(_target: Target) -> Link {
+        Link::closed()
+    }
+
+    /// A Link with no thread: it never opens a pad, and what it is told goes nowhere.
+    fn closed() -> Link {
         Link {
             tx: None,
             open: Arc::new(AtomicU8::new(0)),
@@ -861,6 +868,10 @@ impl Writer {
             self.next_scan = next_scan;
         } else {
             self.scans_left = 0;
+            log::warn!(
+                "Horizon: the pad opens for output and fails at once; \
+                 it is left alone until a controller comes or goes"
+            );
         }
     }
 }

@@ -12,7 +12,7 @@ macro_rules! section_scene {
         horizon_client_gameplay::section_scene::SectionScene {
             world: &$game.world,
             facts: $game.res.facts(),
-            renderer: $game.renderer.as_deref(),
+            renderer: $game.renderer.as_ref(),
             streaming: &$game.streaming,
             pending_uploads: &$game.pending_uploads,
         }

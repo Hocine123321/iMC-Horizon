@@ -131,11 +131,17 @@ pub enum PresentMode {
     Immediate,
 }
 
-/// `GpuSurface.PresentMode.getSupportedVsyncMode`: vsync means Fifo only,
-/// otherwise the first of Immediate, Mailbox, Fifo that is supported.
+/// `GpuSurface.PresentMode.getSupportedVsyncMode`: vsync means Fifo first,
+/// then the other tear-free mode (Mailbox) and only then Immediate, for a
+/// surface that offers no Fifo; otherwise the first of Immediate, Mailbox,
+/// Fifo that is supported.
 pub fn vsync_present_mode(supported: &[PresentMode], vsync: bool) -> Option<PresentMode> {
     let preferred: &[PresentMode] = if vsync {
-        &[PresentMode::Fifo]
+        &[
+            PresentMode::Fifo,
+            PresentMode::Mailbox,
+            PresentMode::Immediate,
+        ]
     } else {
         &[
             PresentMode::Immediate,
@@ -147,10 +153,13 @@ pub fn vsync_present_mode(supported: &[PresentMode], vsync: bool) -> Option<Pres
 }
 
 /// The present mode for the VSync option and Horizon's present-mode setting
-/// (`None` for Auto). VSync on always means Fifo, in a window and in
-/// fullscreen alike, as in vanilla. With VSync off, explicit Mailbox
-/// falls back to tear-free Fifo rather than Immediate; other modes
-/// fall back to vanilla's choice when unavailable.
+/// (`None` for Auto). VSync on means Fifo first, in a window and in
+/// fullscreen alike, as in vanilla, falling back to Mailbox and then
+/// Immediate on a surface that offers no Fifo rather than configuring a
+/// mode it does not offer. With VSync off, explicit Mailbox falls back to
+/// tear-free Fifo rather than Immediate where Fifo is offered, and to
+/// vanilla's choice where a surface offers neither tear-free mode; other
+/// modes fall back to vanilla's choice when unavailable.
 pub fn chosen_present_mode(
     supported: &[PresentMode],
     vsync: bool,
@@ -159,7 +168,8 @@ pub fn chosen_present_mode(
     match setting {
         Some(PresentMode::Mailbox) if !vsync => [PresentMode::Mailbox, PresentMode::Fifo]
             .into_iter()
-            .find(|mode| supported.contains(mode)),
+            .find(|mode| supported.contains(mode))
+            .or_else(|| vsync_present_mode(supported, vsync)),
         Some(mode) if !vsync && supported.contains(&mode) => Some(mode),
         _ => vsync_present_mode(supported, vsync),
     }
@@ -624,13 +634,6 @@ pub fn borderless_fullscreen(window: &winit::window::Window) -> winit::window::F
     )
 }
 
-/// The size to ask a new window for. On iOS winit takes `inner_size` as the frame of the
-/// `UIWindow`, from the screen's corner, so a desktop-sized request (1040x700 points) makes a
-/// window larger than the phone and hangs it off the edges; with no size it fills the screen.
-pub fn creation_size(size: winit::dpi::LogicalSize<f64>) -> Option<winit::dpi::LogicalSize<f64>> {
-    (!cfg!(target_os = "ios")).then_some(size)
-}
-
 /// A window created fullscreen that the system also marked maximized enters it again
 /// unmaximized ([`enter_fullscreen`]); only Windows does that.
 pub fn settle_created_fullscreen(window: &winit::window::Window, fullscreen: bool) {
@@ -722,19 +725,6 @@ pub fn with_icon(attributes: winit::window::WindowAttributes) -> winit::window::
     #[cfg(target_os = "windows")]
     let attributes =
         winit::platform::windows::WindowAttributesExtWindows::with_taskbar_icon(attributes, icon);
-    // iMC (iOS): the app's Info.plist allows portrait for the launcher, so the game window says it is
-    // landscape only. winit's default would let the game turn upright.
-    // While the app waits for Play (crate::ios_hold) the window is portrait, like the launcher over it, so the
-    // app does not start in landscape and turn; Play switches it to landscape (`Loading::about_to_wait`).
-    #[cfg(target_os = "ios")]
-    let attributes = winit::platform::ios::WindowAttributesExtIOS::with_valid_orientations(
-        attributes,
-        if crate::ios_hold::window_starts_portrait() {
-            winit::platform::ios::ValidOrientations::Portrait
-        } else {
-            winit::platform::ios::ValidOrientations::Landscape
-        },
-    );
     attributes
 }
 
@@ -774,15 +764,6 @@ pub fn display(window: &winit::window::Window) -> Option<Display> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_new_window_asks_for_its_size_except_on_ios() {
-        let size = winit::dpi::LogicalSize::new(1040.0, 700.0);
-        assert_eq!(
-            creation_size(size),
-            if cfg!(target_os = "ios") { None } else { Some(size) }
-        );
-    }
 
     #[test]
     fn shared_gui_size_applies_unicode_and_rounds_up() {
@@ -1103,6 +1084,19 @@ mod tests {
             vsync_present_mode(&[PresentMode::Fifo, PresentMode::Immediate], false),
             Some(PresentMode::Immediate)
         );
+        // A surface with no Fifo (some Linux GL/Wayland caps) keeps VSync
+        // tear-free with Mailbox rather than reporting no mode, which the
+        // caller used to turn into a forced, unsupported Fifo (#21436).
+        assert_eq!(
+            vsync_present_mode(&[PresentMode::Mailbox, PresentMode::Immediate], true),
+            Some(PresentMode::Mailbox)
+        );
+        assert_eq!(
+            vsync_present_mode(&[PresentMode::Immediate], true),
+            Some(PresentMode::Immediate)
+        );
+        assert_eq!(vsync_present_mode(&[], true), None);
+        assert_eq!(vsync_present_mode(&[], false), None);
     }
     #[test]
     fn vsync_on_waits_for_the_display_whatever_the_present_mode() {
@@ -1127,6 +1121,13 @@ mod tests {
             chosen_present_mode(&without_mailbox, false, None),
             Some(Immediate)
         );
+        // Neither tear-free mode offered: vanilla's choice, not no mode.
+        assert_eq!(
+            chosen_present_mode(&[Immediate], false, Some(Mailbox)),
+            Some(Immediate)
+        );
+        // VSync on a surface with no Fifo keeps to Mailbox.
+        assert_eq!(chosen_present_mode(&[Mailbox], true, None), Some(Mailbox));
     }
 
     #[test]

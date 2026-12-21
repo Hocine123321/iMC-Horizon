@@ -239,17 +239,6 @@ pub fn add_assets(
     assets.copy(*wanted, label, required, log)
 }
 
-/// The sounds, copied from the store an `Assets` already holds. `assemble` uses this inside its own lock
-/// (`add_assets("sounds", ..)` would take the same lock again), so the phone's folder gets them from the
-/// asset objects the download already fetched, with no second download and nothing bundled in the app.
-pub(crate) fn copy_sounds(assets: &mut Assets, log: Log) -> Result<PathBuf, String> {
-    let (_, wanted, label, required) = KINDS
-        .iter()
-        .find(|(name, ..)| *name == "sounds")
-        .ok_or("no assets called sounds")?;
-    assets.copy(*wanted, label, required, log)
-}
-
 /// A preparation's index and verified destinations. Never persisted: a later invocation
 /// checks the bytes again, including when repairing a corrupt prepared file.
 pub(crate) struct Assets {
@@ -326,6 +315,30 @@ impl Assets {
     ) -> Result<PathBuf, String> {
         copy_indexed(self, wanted_asset, label, required, log)
     }
+}
+
+/// The asset store and an index's objects for an assembly, which has no preparation lock or
+/// version manifest: `horizon-prepare assemble` reads the player's index bytes directly.
+/// Each object copied is still checked against its SHA-1.
+pub(crate) fn assets_from_index(
+    store: &Path,
+    target: &Path,
+    index: &[u8],
+) -> Result<Assets, String> {
+    let text = std::str::from_utf8(index).map_err(|e| e.to_string())?;
+    let objects = crate::pyjson::loads(text)?;
+    let objects = objects
+        .get("objects")
+        .and_then(Value::as_object)
+        .ok_or("the asset index has no objects")?
+        .to_vec();
+    fs::create_dir_all(target).map_err(|e| format!("{}: {e}", target.display()))?;
+    Ok(Assets {
+        store: store.to_path_buf(),
+        target: target.to_path_buf(),
+        objects,
+        verified: HashSet::new(),
+    })
 }
 
 fn copy_indexed(
@@ -559,28 +572,6 @@ mod tests {
         assert_eq!(*lines.borrow(), ["Sound assets ready: 3 files, 0.0 MB"]);
         // Again: the verified copies are kept.
         f.run().unwrap();
-    }
-
-    #[test]
-    fn the_sounds_copy_on_an_already_loaded_store_matches_the_sounds_stage() {
-        // `assemble` loads the store once for the whole copy and adds the sounds to it (the stage's own lock is
-        // already held there), so the result must be the stage's: the same files, nothing else.
-        let f = Fixture::new("loaded");
-        let mut assets = Assets::load(
-            &f.root,
-            None,
-            Some(&f.minecraft),
-            &Inputs::default(),
-            &|_| {},
-        )
-        .unwrap();
-        let lines = std::cell::RefCell::new(Vec::new());
-        let target = copy_sounds(&mut assets, &|l| lines.borrow_mut().push(l.to_string())).unwrap();
-        for (name, data) in &f.objects[..3] {
-            assert_eq!(&fs::read(target.join("assets").join(name)).unwrap(), data);
-        }
-        assert!(!target.join("assets/minecraft/lang").exists());
-        assert_eq!(*lines.borrow(), ["Sound assets ready: 3 files, 0.0 MB"]);
     }
 
     #[test]

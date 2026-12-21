@@ -54,7 +54,7 @@ impl Game<'_> {
         // The mods' render hooks: whether any listens this frame, and no entity canceled yet.
         super::native_mob_draw::begin_entity_frame();
         self.occlusion
-            .prepare_shadow_casters(self.renderer.as_deref(), self.pack_ids.is_some());
+            .prepare_shadow_casters(self.renderer.as_ref(), self.pack_ids.is_some());
     }
 
     pub(super) fn cull_entity_vertices(&self, vertices: &mut Vec<Vertex>, start: usize) -> bool {
@@ -379,7 +379,7 @@ mod precheck_envelope_tests {
 
     #[test]
     fn vanilla_models_and_animations_stay_inside_the_precheck_envelope() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/horizon-client/26.3");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/horizon-client/26.4.1");
         if !root.join("entity-models.json").exists() {
             eprintln!("no prepared resources: skipped model coverage");
             return;

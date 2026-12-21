@@ -42,15 +42,3 @@ pub(super) fn app_for<'a>(game: Game<'a>) -> Box<dyn GameApp<'a> + 'a> {
         None => Box::new(game),
     }
 }
-
-/// iMC (iOS): `app_for` from a game already on the heap. On iOS the main thread has 1 MB of stack and a
-/// `Game` is hundreds of kilobytes, so the caller never holds one by value: with no factory registered the
-/// box itself becomes the handler (no move); with one, the move happens in this frame alone
-/// (docs/IOS_CRASH_STACK.md).
-#[inline(never)]
-pub(super) fn app_for_boxed<'a>(game: Box<Game<'a>>) -> Box<dyn GameApp<'a> + 'a> {
-    match FACTORY.get() {
-        Some(factory) => factory(*game),
-        None => game,
-    }
-}

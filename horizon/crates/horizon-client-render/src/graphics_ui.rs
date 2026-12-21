@@ -9,7 +9,7 @@ use crate::{
     graphics::{
         EntityCullingMode, FarDetail, FrameGeneration, GpuCullingMode, GraphicsApi, HdrLook,
         HdrMode, HdrSetup as Setup, LeafCullingMode, Overlay, Pacing, ParallelTickMode,
-        ParticleCullingMode, PresentMode, Preset, RayTracingMode, Upscaling,
+        ParticleCullingMode, PresentMode, Preset, RayTracingMode, TerrainPipelineMode, Upscaling,
     },
     graphics_style::Cost,
     lang,
@@ -63,25 +63,16 @@ pub enum Page {
     Advanced,
     /// HDR output's own settings.
     Hdr,
-    /// The iOS app's own graphics-side settings (`imc_settings`): Safe Mode, the phone
-    /// preset and the settings greying. Last of the listed pages, so the ones before it keep
-    /// their places.
-    Imc,
-    /// The iOS app's touch settings (`imc_settings`): the on-screen controls, touch alignment
-    /// and the cursor. Not one of this screen's tabs ([`Page::ALL`]): the Controls page opens it
-    /// on its own (`GraphicsScreen::touch_view`, `options_ui::Page::ControlsTouch`).
-    Touch,
     Benchmark,
 }
 impl Page {
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 7] = [
         Page::General,
         Page::Quality,
         Page::Performance,
         Page::Shaders,
         Page::Advanced,
         Page::Hdr,
-        Page::Imc,
         Page::Benchmark,
     ];
     pub fn name(self) -> &'static str {
@@ -92,8 +83,6 @@ impl Page {
             Page::Shaders => "Shaders",
             Page::Advanced => "Advanced",
             Page::Hdr => "HDR",
-            Page::Imc => "iMC",
-            Page::Touch => "Touch",
             Page::Benchmark => benchmark::NAME,
         }
     }
@@ -106,8 +95,6 @@ impl Page {
             Page::Shaders => "Shader packs, Horizon's and shaders/ folder ones, and their options.",
             Page::Advanced => "How frames reach the screen, and the performance overlay.",
             Page::Hdr => "Brighter-than-white output on an HDR display.",
-            Page::Imc => "The iPhone app's own settings: Safe Mode, the phone preset and greying what an iPhone doesn't use.",
-            Page::Touch => "The on-screen controls, where touches land, and the cursor.",
             Page::Benchmark => benchmark::ABOUT,
         }
     }
@@ -169,6 +156,8 @@ pub enum H {
     /// Opens the shader pack list (`options_ui::Page::ShaderPacks`).
     ShaderPacks,
     GraphicsApi,
+    /// Preferred solid-terrain pipeline (`Graphics::terrain_pipeline`): Auto, MDI or Mesh Shaders.
+    TerrainPipeline,
     TranslucentBatching,
 }
 
@@ -178,47 +167,7 @@ pub enum Item {
     Horizon(H),
     /// A Horizon extra that changes the picture (`extras::Item`, kept in `horizon-extras.txt`).
     Extra(crate::extras::Item),
-    /// An iMC setting (`imc_settings::Item`, kept in `horizon-imc.txt`).
-    Imc(horizon_client_input::imc_settings::Item),
-    /// A button of the iMC page that does something instead of holding a value.
-    ImcDo(ImcDo),
     Benchmark(BenchmarkRow),
-}
-
-/// What the iMC page's press rows do. The options screen runs them (`Action::Imc`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImcDo {
-    /// Sets the engine up for a phone in one tap (`mobile_preset`).
-    MobilePreset,
-    /// Moves the on-screen buttons over the real view; needs a world.
-    EditControls,
-    /// Measures where this phone's touches land.
-    Calibrate,
-    /// Puts every iMC setting back.
-    Reset,
-    /// Opens the page of the six extra on-screen buttons (Chat, F3, F2, View, two keys).
-    ExtraButtons,
-}
-impl ImcDo {
-    pub fn caption(self) -> &'static str {
-        match self {
-            ImcDo::MobilePreset => "Phone preset",
-            ImcDo::EditControls => "Edit touch controls",
-            ImcDo::Calibrate => "Calibrate touch",
-            ImcDo::Reset => "Reset iMC settings",
-            ImcDo::ExtraButtons => "Extra buttons",
-        }
-    }
-    /// The language key of the caption, as the old page's buttons had.
-    pub fn caption_key(self) -> &'static str {
-        match self {
-            ImcDo::MobilePreset => "horizon.imc.mobile",
-            ImcDo::EditControls => "horizon.imc.editor",
-            ImcDo::Calibrate => "horizon.imc.calibrate",
-            ImcDo::Reset => "horizon.imc.reset",
-            ImcDo::ExtraButtons => "horizon.imc.extra_buttons",
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -247,64 +196,6 @@ fn e(item: crate::extras::Item, cost: Cost) -> Setting {
         item: Item::Extra(item),
         cost,
         text: item.description_key(),
-    }
-}
-
-/// An iMC setting's row: its description is its own language key (`horizon.imc.<key>.tooltip`),
-/// as the old page's tooltip was. `cost` is what turning it on spends.
-fn m(item: horizon_client_input::imc_settings::Item, cost: Cost) -> Setting {
-    Setting {
-        item: Item::Imc(item),
-        cost,
-        text: imc_description_key(item),
-    }
-}
-/// A press row of the iMC page.
-fn md(item: ImcDo, cost: Cost) -> Setting {
-    Setting {
-        item: Item::ImcDo(item),
-        cost,
-        text: match item {
-            ImcDo::MobilePreset => "horizon.imc.mobile.tooltip",
-            ImcDo::EditControls => "horizon.imc.editor.tooltip",
-            ImcDo::Calibrate => "horizon.imc.calibrate.tooltip",
-            // No tooltip key of its own in the old page: the English text is the fallback.
-            ImcDo::Reset => "horizon.imc.reset.tooltip",
-            ImcDo::ExtraButtons => "horizon.imc.extra_buttons.tooltip",
-        },
-    }
-}
-/// `imc_settings::Item::description_key` as a `&'static str` (the rows carry a static key).
-fn imc_description_key(item: horizon_client_input::imc_settings::Item) -> &'static str {
-    use horizon_client_input::imc_settings::Item as I;
-    match item {
-        I::Controls => "horizon.imc.touchControls.tooltip",
-        I::LookSpeed => "horizon.imc.lookSpeed.tooltip",
-        I::StickSize => "horizon.imc.stickSize.tooltip",
-        I::MoveZone => "horizon.imc.moveZone.tooltip",
-        I::HoldTime => "horizon.imc.holdTime.tooltip",
-        I::DoubleTapJump => "horizon.imc.doubleTapJump.tooltip",
-        I::GreyUnused => "horizon.imc.greyUnused.tooltip",
-        I::MenuTouch => "horizon.imc.menuTouch.tooltip",
-        I::ButtonShiftX => "horizon.imc.buttonShiftX.tooltip",
-        I::ButtonShiftY => "horizon.imc.buttonShiftY.tooltip",
-        I::AutoSprint => "horizon.imc.autoSprint.tooltip",
-        I::ShiftX => "horizon.imc.shiftX.tooltip",
-        I::ShiftY => "horizon.imc.shiftY.tooltip",
-        I::SafeMargin => "horizon.imc.safeMargin.tooltip",
-        I::SafeMode => "horizon.imc.autoPerformance.tooltip",
-        I::AutoSensitivity => "horizon.imc.autoSensitivity.tooltip",
-        I::AutoMinDistance => "horizon.imc.autoMinDistance.tooltip",
-        I::AutoFarTerrain => "horizon.imc.autoFarTerrain.tooltip",
-        I::AutoRenderDistance => "horizon.imc.autoRenderDistance.tooltip",
-        I::AutoResolution => "horizon.imc.autoResolution.tooltip",
-        I::CursorInventory => "horizon.imc.cursorInventory.tooltip",
-        I::CursorSpeed => "horizon.imc.cursorSpeed.tooltip",
-        I::CursorHold => "horizon.imc.cursorHold.tooltip",
-        I::CursorDragGrab => "horizon.imc.cursorDragGrab.tooltip",
-        I::WorldControls => "horizon.imc.worldControls.tooltip",
-        I::AirHold => "horizon.imc.airHold.tooltip",
-        I::AirHoldDelay => "horizon.imc.airHoldDelay.tooltip",
     }
 }
 
@@ -720,6 +611,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             "Vulkan, then DirectX 12 (Windows) or OpenGL (Linux) where it fails. Next start.",
                         ),
                         h(
+                            H::TerrainPipeline,
+                            Saves,
+                            "Solid terrain draw path: Auto picks the fastest on your GPU. Next start.",
+                        ),
+                        h(
                             H::TranslucentBatching,
                             Saves,
                             "Water and glass in one buffer: fewer draw calls, a bit more VRAM. Next start.",
@@ -791,77 +687,6 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                 ),
             ],
         ),
-        (
-            Page::Imc,
-            {
-                use horizon_client_input::imc_settings::Item as I;
-                vec![
-                    (
-                        "Safe Mode",
-                        vec![
-                            m(I::SafeMode, Saves),
-                            m(I::AutoSensitivity, None),
-                            m(I::AutoRenderDistance, Saves),
-                            m(I::AutoMinDistance, None),
-                            m(I::AutoFarTerrain, Saves),
-                            m(I::AutoResolution, Saves),
-                        ],
-                    ),
-                    ("Interface", vec![m(I::GreyUnused, None)]),
-                    (
-                        "Presets",
-                        vec![md(ImcDo::MobilePreset, Saves), md(ImcDo::Reset, None)],
-                    ),
-                ]
-            },
-        ),
-        // The touch settings, which the Controls page opens (`Page::Touch` is not a tab here).
-        (
-            Page::Touch,
-            {
-                use horizon_client_input::imc_settings::Item as I;
-                vec![
-                    (
-                        "Touch controls",
-                        vec![
-                            m(I::Controls, None),
-                            m(I::WorldControls, None),
-                            m(I::AirHold, None),
-                            m(I::AirHoldDelay, None),
-                            m(I::DoubleTapJump, None),
-                            m(I::LookSpeed, None),
-                            m(I::HoldTime, None),
-                            m(I::StickSize, None),
-                            m(I::MoveZone, None),
-                            m(I::AutoSprint, None),
-                            md(ImcDo::EditControls, None),
-                            md(ImcDo::ExtraButtons, None),
-                        ],
-                    ),
-                    (
-                        "Touch alignment",
-                        vec![
-                            m(I::MenuTouch, None),
-                            m(I::SafeMargin, None),
-                            m(I::ShiftX, None),
-                            m(I::ShiftY, None),
-                            m(I::ButtonShiftX, None),
-                            m(I::ButtonShiftY, None),
-                            md(ImcDo::Calibrate, None),
-                        ],
-                    ),
-                    (
-                        "Cursor",
-                        vec![
-                            m(I::CursorInventory, None),
-                            m(I::CursorSpeed, None),
-                            m(I::CursorHold, None),
-                            m(I::CursorDragGrab, None),
-                        ],
-                    ),
-                ]
-            },
-        ),
     ];
     // The fork forces ticking serial, so Parallel Tick would be a no-op setting.
     for (_, groups) in &mut pages {
@@ -871,13 +696,13 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
     }
     // Only Windows and Linux have more than one graphics API, translucent batching (Metal
     // draws flat) and GPU culling (Metal draws no count the GPU wrote).
-    if cfg!(target_vendor = "apple") {
+    if cfg!(target_os = "macos") {
         for (_, groups) in &mut pages {
             for (_, rows) in groups {
                 rows.retain(|r| {
                     !matches!(
                         r.item,
-                        Item::Horizon(H::GraphicsApi | H::TranslucentBatching | H::GpuCulling)
+                        Item::Horizon(H::GraphicsApi | H::TranslucentBatching | H::GpuCulling,)
                     )
                 });
             }
@@ -935,6 +760,16 @@ fn hdr_held(s: &Settings) -> &'static str {
     }
 }
 
+const MESH_MEMORY: &str = "horizon.graphics.mesh_memory";
+
+/// A full view is roughly a disc with one chunk of slack (`streaming::in_view_distance`).
+/// Budget about 300 KiB per column (3,200 quads at four 24-byte vertices each). Terrain,
+/// packs, packed meshes and server view limits all affect the actual cost.
+fn estimated_mesh_memory_gb(distance: i32) -> u32 {
+    let columns = std::f64::consts::PI * (f64::from(distance) + 1.0).powi(2);
+    (columns * 300.0 * 1024.0 / 1e9).round() as u32
+}
+
 /// The description beside `item` where it depends on [`setup`]; `text` otherwise.
 fn description(
     item: Item,
@@ -964,6 +799,33 @@ fn description(
         }
         (Item::Horizon(H::GpuCulling), _) if s.horizon.gpu_culling == GpuCullingMode::Auto => {
             "Auto: tries it where your CPU limits the frame, keeps it if frames get faster."
+        }
+        (Item::Horizon(H::TerrainPipeline), _) => {
+            let effective = match s.horizon.terrain_pipeline {
+                TerrainPipelineMode::Flat if !crate::graphics::flat_pipeline_offered() => {
+                    TerrainPipelineMode::Mdi
+                }
+                TerrainPipelineMode::Mesh
+                    if crate::graphics::mesh_pipeline_offer().reason().is_some() =>
+                {
+                    TerrainPipelineMode::Mdi
+                }
+                other => other,
+            };
+            match effective {
+                TerrainPipelineMode::Auto => {
+                    "Auto: benchmarks MDI, Flat, and Mesh Shaders (when supported) on your GPU. Next start."
+                }
+                TerrainPipelineMode::Mdi => {
+                    "Standard per-section multi-draw indirect terrain pipeline. Next start."
+                }
+                TerrainPipelineMode::Flat => {
+                    "Single-list flat pulled terrain pipeline for tiled GPUs. Next start."
+                }
+                TerrainPipelineMode::Mesh => {
+                    "Hardware mesh-shader terrain pipeline with per-GPU autotuning. Next start."
+                }
+            }
         }
         (Item::Horizon(H::EntityCulling), _) => match s.horizon.entity_culling {
             EntityCullingMode::Off => "No entity occlusion culling.",
@@ -1217,6 +1079,23 @@ impl H {
             // A press across the row, as Calibrate...: the list it opens shows the pick.
             H::ShaderPacks => Text::literal(lang::get("Shader Packs...")),
             H::GraphicsApi => labelled("Graphics API", g.api.label()),
+            H::TerrainPipeline => labelled(
+                "Terrain Pipeline",
+                match g.terrain_pipeline {
+                    TerrainPipelineMode::Auto => {
+                        crate::graphics::mesh_pipeline_auto_pick().auto_label()
+                    }
+                    TerrainPipelineMode::Flat if !crate::graphics::flat_pipeline_offered() => {
+                        TerrainPipelineMode::Mdi.label()
+                    }
+                    TerrainPipelineMode::Mesh
+                        if crate::graphics::mesh_pipeline_offer().reason().is_some() =>
+                    {
+                        TerrainPipelineMode::Mdi.label()
+                    }
+                    other => other.label(),
+                },
+            ),
             // Greyed out where the device can't (`Item::blocked`): Off, as it is there, while
             // the saved value waits for a device that can.
             H::TranslucentBatching => labelled(
@@ -1352,6 +1231,20 @@ impl H {
             H::GraphicsApi => {
                 let next = step(GraphicsApi::choices(), g.api, back);
                 set_graphics_api(s, next);
+            }
+            H::TerrainPipeline => {
+                let mesh_offered = crate::graphics::mesh_pipeline_offer().reason().is_none();
+                let flat_offered = crate::graphics::flat_pipeline_offered();
+                let displayed = match g.terrain_pipeline {
+                    TerrainPipelineMode::Mesh if !mesh_offered => TerrainPipelineMode::Mdi,
+                    TerrainPipelineMode::Flat if !flat_offered => TerrainPipelineMode::Mdi,
+                    other => other,
+                };
+                g.terrain_pipeline = step(
+                    TerrainPipelineMode::choices(mesh_offered, flat_offered),
+                    displayed,
+                    back,
+                );
             }
             H::TranslucentBatching => g.translucent_batching = !g.translucent_batching,
             H::Pacing => {
@@ -1568,26 +1461,6 @@ impl Item {
         if !self.available() {
             return Some("This feature is not yet available in Horizon.");
         }
-        // iMC Settings > Grey out unused settings: a setting an iPhone has no use for.
-        if s.imc.grey_unused
-            && let Some(reason) = match self {
-                Item::Vanilla(o) => crate::ios_unused::opt(o),
-                Item::Horizon(h) => crate::ios_unused::graphics(h),
-                Item::Extra(e) => crate::ios_unused::extra(e),
-                // The iMC page is the phone's own: nothing on it is unused.
-                Item::Imc(_) | Item::ImcDo(_) | Item::Benchmark(_) => None,
-            }
-        {
-            return Some(reason);
-        }
-        // The old page greyed what does nothing: an Safe Mode choice while it is off, and
-        // the touch editor outside a world.
-        match self {
-            Item::Imc(i) if !s.imc.is_active(i) => {
-                return Some("Turn Safe Mode on to use it.");
-            }
-            _ => {}
-        }
         match self {
             Item::Horizon(
                 H::Hdr
@@ -1650,7 +1523,10 @@ impl Item {
             Item::Vanilla(Opt::MaxAnisotropy) if s.file.int("textureFiltering") != 2 => {
                 Some("Only with Anisotropic texture filtering.")
             }
-            Item::Horizon(H::LeafCulling) if !s.horizon.vanilla_models(&s.resource_packs) => {
+            Item::Horizon(H::LeafCulling)
+                if s.packs_override_leaves
+                    .unwrap_or_else(|| !s.horizon.vanilla_models(&s.resource_packs)) =>
+            {
                 Some("Only with the default resource pack.")
             }
             _ => None,
@@ -1662,7 +1538,7 @@ impl Item {
             && self.slider(s).is_none()
             && !matches!(
                 self,
-                Item::Horizon(H::HdrCalibrate | H::ShaderPacks) | Item::ImcDo(_) | Item::Benchmark(_)
+                Item::Horizon(H::HdrCalibrate | H::ShaderPacks) | Item::Benchmark(_)
             )
     }
     /// On/off settings and their value.
@@ -1691,8 +1567,6 @@ impl Item {
             }
             Item::Vanilla(Opt::Vsync) => s.vsync,
             Item::Extra(e) => return e.switch(&s.extras),
-            Item::Imc(i) => return imc_switch(i, s),
-            Item::ImcDo(_) => return None,
             Item::Vanilla(Opt::Fullscreen) => s.fullscreen,
             Item::Vanilla(Opt::ExclusiveFullscreen) => s.file.bool("exclusiveFullscreen"),
             Item::Vanilla(Opt::SmoothLighting) => s.smooth_lighting,
@@ -1708,7 +1582,7 @@ impl Item {
         match self {
             Item::Vanilla(o) => o.slider_position(s),
             Item::Horizon(h) => h.slider(s),
-            Item::Extra(_) | Item::Imc(_) | Item::ImcDo(_) | Item::Benchmark(_) => None,
+            Item::Extra(_) | Item::Benchmark(_) => None,
         }
     }
     pub fn label(self, s: &Settings, out: &EffectiveOutput) -> Text {
@@ -1726,21 +1600,6 @@ impl Item {
                 Text::literal(e.caption_text()),
                 Text::literal(e.value(&s.extras)),
             ),
-            Item::Imc(i) => Text::option_name_value(
-                Text::literal(lang::get_or(&i.caption_key(), i.caption())),
-                Text::literal(imc_value(i, s)),
-            ),
-            // The preset row names what is on now and what a press does next, so a press that
-            // worked is visible and a preset changed by hand stops claiming to be on.
-            Item::ImcDo(ImcDo::MobilePreset) => {
-                let caption = lang::get_or(ImcDo::MobilePreset.caption_key(), "Phone preset");
-                let (now, next) = match crate::mobile_preset::current(s) {
-                    Some(k) => (k.name(), k.next().name()),
-                    None => ("Custom", crate::mobile_preset::Kind::Mobile.name()),
-                };
-                Text::literal(format!("{caption}: {now} (tap for {next})"))
-            }
-            Item::ImcDo(d) => Text::literal(lang::get_or(d.caption_key(), d.caption())),
             Item::Benchmark(_) => Text::literal(lang::get(benchmark::NAME)),
         }
     }
@@ -1752,7 +1611,7 @@ impl Item {
             // Options.applyGraphicsPreset, as Video Settings' slider does it.
             Item::Vanilla(o) => crate::options_ui::set_slider(o, s, v),
             Item::Horizon(h) => h.set_slider(s, v),
-            Item::Extra(_) | Item::Imc(_) | Item::ImcDo(_) | Item::Benchmark(_) => return,
+            Item::Extra(_) | Item::Benchmark(_) => return,
         }
         self.touched(s);
     }
@@ -1764,8 +1623,6 @@ impl Item {
             Item::Vanilla(o) => o.cycle(s, back, framebuffer),
             Item::Horizon(h) => h.cycle(s, back, out),
             Item::Extra(e) => e.cycle(&mut s.extras, back),
-            Item::Imc(i) => s.imc.cycle(i, back),
-            Item::ImcDo(_) => {}
             Item::Benchmark(_) => return,
         }
         self.touched(s);
@@ -1775,8 +1632,6 @@ impl Item {
         let presetless = matches!(
             self,
             Item::Extra(_)
-                | Item::Imc(_)
-                | Item::ImcDo(_)
                 | Item::Horizon(
                     H::Preset
                         | H::Overlay
@@ -1790,6 +1645,7 @@ impl Item {
                         | H::ShadowCache
                         | H::RayTracing
                         | H::GraphicsApi
+                        | H::TerrainPipeline
                         | H::TranslucentBatching
                 )
                 | Item::Vanilla(
@@ -1818,7 +1674,7 @@ impl Item {
         match self {
             Item::Vanilla(o) => o.slider_steps(),
             Item::Horizon(h) => h.slider_steps(),
-            Item::Extra(_) | Item::Imc(_) | Item::ImcDo(_) | Item::Benchmark(_) => None,
+            Item::Extra(_) | Item::Benchmark(_) => None,
         }
     }
     pub fn step_slider(self, s: &mut Settings, forward: bool, width: f32, out: &EffectiveOutput) {
@@ -1847,19 +1703,6 @@ fn parts(item: Item, s: &Settings, out: &EffectiveOutput) -> (String, Option<Str
     shell::name_and_value(&item.label(s, out).plain())
 }
 
-/// An iMC setting's value in the player's language ("On" and "Off" as the game's own).
-fn imc_value(i: horizon_client_input::imc_settings::Item, s: &Settings) -> String {
-    match s.imc.value(i) {
-        "On" => lang::get_or("options.on", "ON"),
-        "Off" => lang::get_or("options.off", "OFF"),
-        other => other.to_owned(),
-    }
-}
-/// The iMC settings that are plain on/off, shown as tick boxes like the other pages' switches.
-fn imc_switch(i: horizon_client_input::imc_settings::Item, s: &Settings) -> Option<bool> {
-    (s.imc.value(i) == "On" || s.imc.value(i) == "Off").then(|| s.imc.value(i) == "On")
-}
-
 /// A setting's row: its control, what it does (and what its chosen value does), what it costs,
 /// and why it can't be used now.
 fn row(setting: Setting, s: &Settings, out: &EffectiveOutput) -> Row<Item> {
@@ -1875,7 +1718,11 @@ fn row(setting: Setting, s: &Settings, out: &EffectiveOutput) -> Row<Item> {
         _ => value.map_or(Value::Press, Value::Choice),
     };
     let about = lang::get(setting.text);
-    let chosen = lang::get(description(item, s, out, setting.text));
+    let chosen = if item == Item::Vanilla(Opt::RenderDistance) && s.render_distance > 48 {
+        lang::tr(MESH_MEMORY, &[&estimated_mesh_memory_gb(s.render_distance)])
+    } else {
+        lang::get(description(item, s, out, setting.text))
+    };
     Row {
         agent_id: match item {
             Item::Vanilla(opt) => opt.agent_id(),
@@ -1954,10 +1801,6 @@ pub struct GraphicsScreen {
     /// The output of the renderer the settings are drawn for (`OptionsUi::draw_background`), handed in
     /// each time the screen is reached.
     pub(crate) output: EffectiveOutput,
-    /// iMC: the screen is open as the Controls page's touch settings (`Page::Touch` alone), not as
-    /// Horizon's graphics settings (every page but that one). The options screen sets it each
-    /// time it opens either.
-    pub(crate) touch_view: bool,
     pub(crate) benchmark: Option<std::sync::Arc<BenchmarkView>>,
 }
 
@@ -1974,6 +1817,8 @@ impl Screen for GraphicsScreen {
             self.output,
             g::translucent_batching_offered(),
             g::gpu_culling_offer(),
+            g::mesh_pipeline_offer(),
+            g::mesh_pipeline_auto_pick(),
             // What the OS reports, not whether it reports something: a reason that changes without a
             // moment of nothing (the saver, then the CPU's heat) has to rebuild the sheets too.
             os_limit(),
@@ -1982,8 +1827,8 @@ impl Screen for GraphicsScreen {
             read(s),
             s.fullbright_held,
             &s.running_pack,
+            s.packs_override_leaves,
             offers,
-            self.touch_view,
             self.benchmark.as_ref().map(std::sync::Arc::as_ptr),
         ))
     }
@@ -2013,11 +1858,8 @@ impl Screen for GraphicsScreen {
             listed: true,
             heading: None,
         };
-        // One screen, two ways in: the touch page alone (Controls > Touch controls), or every
-        // other page (Video Settings), so neither one's search finds the other's rows.
         rows()
             .into_iter()
-            .filter(|(page, _)| (*page == Page::Touch) == self.touch_view)
             .map(sheet)
             .chain(self.benchmark.iter().map(benchmark::sheet))
             .collect()
@@ -2043,24 +1885,6 @@ impl Screen for GraphicsScreen {
                     Output::Push(OptionsPage::ShaderPacks),
                 ]
             }
-            // The iMC page's press rows, which do what the old page's buttons did.
-            // Each press of the phone preset steps to the next one (Mobile, Battery saver,
-            // Smooth); from custom settings the first press is Mobile.
-            Item::ImcDo(ImcDo::MobilePreset) => {
-                let next = crate::mobile_preset::current(s).map_or(
-                    crate::mobile_preset::Kind::Mobile,
-                    crate::mobile_preset::Kind::next,
-                );
-                crate::mobile_preset::apply_kind(next, s);
-                vec![Output::Event(Event::Changed)]
-            }
-            Item::ImcDo(ImcDo::EditControls) => vec![Output::Event(Event::TouchEditor)],
-            Item::ImcDo(ImcDo::Calibrate) => vec![Output::Event(Event::TouchCalibrate)],
-            Item::ImcDo(ImcDo::Reset) => {
-                s.imc.reset();
-                vec![Output::Event(Event::Changed)]
-            }
-            Item::ImcDo(ImcDo::ExtraButtons) => vec![Output::Push(OptionsPage::TouchButtons)],
             _ => {
                 item.cycle(s, back, self.framebuffer, &self.output);
                 vec![Output::Event(Event::Changed)]
@@ -2567,7 +2391,7 @@ mod tests {
         // Up from Done: the page list's last page.
         ui.set_focus(Some(Target::Done));
         key(&mut ui, &mut s, K::ArrowUp);
-        assert_eq!(ui.focused(), Some(Target::Page(Page::Imc)));
+        assert_eq!(ui.focused(), Some(Target::Page(Page::Hdr)));
         // Its row wheeled far out of view: Down takes the first row in view, as it is.
         focus_on(&mut ui, Item::Horizon(H::Preset));
         ui.scroll(&s, SIZE, -1000.0);
@@ -2674,7 +2498,6 @@ mod tests {
         let mut screen = GraphicsScreen {
             framebuffer: FB,
             output: NONE,
-            touch_view: false,
             benchmark: None,
         };
         let default = Settings::default();
@@ -3075,7 +2898,7 @@ mod tests {
             .into_iter()
             .find(|(_, i)| *i == item)
             .map(|(p, _)| p);
-        if cfg!(target_vendor = "apple") {
+        if cfg!(target_os = "macos") {
             // Metal draws flat: never offered, so not shown.
             assert_eq!(page, None);
             return;
@@ -3121,7 +2944,7 @@ mod tests {
         use crate::graphics::GpuCullingOffer;
         let item = Item::Horizon(H::GpuCulling);
         let at = |item| items().into_iter().position(|(_, i)| i == item);
-        if cfg!(target_vendor = "apple") {
+        if cfg!(target_os = "macos") {
             // Metal draws no count the GPU wrote: never offered, so not shown.
             assert_eq!(at(item), None);
             return;
@@ -3311,7 +3134,19 @@ mod tests {
             Some("Only with the default resource pack.")
         );
 
+        // A non-leaf custom pack unblocks leaf culling once inspected.
+        s.packs_override_leaves = Some(false);
+        assert_eq!(item.blocked(&s, &NONE), None);
+
+        // A leaf-overriding pack blocks leaf culling even if local ids look vanilla.
         s.resource_packs = vec!["vanilla".into()];
+        s.packs_override_leaves = Some(true);
+        assert_eq!(
+            item.blocked(&s, &NONE),
+            Some("Only with the default resource pack.")
+        );
+
+        s.packs_override_leaves = None;
         assert_eq!(item.blocked(&s, &NONE), None);
     }
 
@@ -3481,6 +3316,7 @@ mod tests {
                 "Undo",
                 "Done",
                 "Only with the default resource pack.",
+                MESH_MEMORY,
             ] {
                 lang::get(text);
             }
@@ -3625,6 +3461,90 @@ mod tests {
     }
 
     #[test]
+    fn terrain_pipeline_setting_reflects_offer_and_autotune_pick() {
+        use crate::graphics::{
+            MeshPipelineAutoPick, MeshPipelineOffer, offer_flat_pipeline, offer_mesh_pipeline,
+            set_mesh_pipeline_auto_pick,
+        };
+
+        let mut s = Settings::default();
+        s.horizon.preset = Preset::Balanced;
+        let item = Item::Horizon(H::TerrainPipeline);
+
+        // Even without mesh shaders, Auto/MDI/Flat remain available (Mesh falls back to MDI label).
+        offer_mesh_pipeline(MeshPipelineOffer::Unsupported);
+        offer_flat_pipeline(true);
+        set_mesh_pipeline_auto_pick(MeshPipelineAutoPick::Unknown);
+        assert!(item.blocked(&s, &NONE).is_none());
+        s.horizon.terrain_pipeline = TerrainPipelineMode::Mesh;
+        assert_eq!(item.label(&s, &NONE).plain(), "Terrain Pipeline: MDI");
+        // Cycling from an unavailable saved Mesh choice starts from the displayed MDI value.
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Flat);
+        assert_eq!(s.horizon.preset, Preset::Balanced);
+        s.horizon.terrain_pipeline = TerrainPipelineMode::Mesh;
+        item.cycle(&mut s, true, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Auto);
+        assert_eq!(s.horizon.preset, Preset::Balanced);
+        // When Flat is also unavailable, saved Flat displays MDI and cycles only Auto <-> MDI.
+        offer_flat_pipeline(false);
+        s.horizon.terrain_pipeline = TerrainPipelineMode::Flat;
+        assert_eq!(item.label(&s, &NONE).plain(), "Terrain Pipeline: MDI");
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Auto);
+        offer_flat_pipeline(true);
+
+        s.horizon.terrain_pipeline = TerrainPipelineMode::Auto;
+        set_mesh_pipeline_auto_pick(MeshPipelineAutoPick::Flat);
+        assert_eq!(
+            item.label(&s, &NONE).plain(),
+            "Terrain Pipeline: Auto (Flat)"
+        );
+        // Cycling without mesh shaders visits Auto -> MDI -> Flat -> Auto.
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Mdi);
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Flat);
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Auto);
+
+        // When mesh shaders are offered, Auto displays any measured pick and cycles all 4 modes.
+        offer_mesh_pipeline(MeshPipelineOffer::Offered);
+        set_mesh_pipeline_auto_pick(MeshPipelineAutoPick::Unknown);
+        assert_eq!(item.label(&s, &NONE).plain(), "Terrain Pipeline: Auto");
+        set_mesh_pipeline_auto_pick(MeshPipelineAutoPick::Mdi);
+        assert_eq!(
+            item.label(&s, &NONE).plain(),
+            "Terrain Pipeline: Auto (MDI)"
+        );
+        set_mesh_pipeline_auto_pick(MeshPipelineAutoPick::Mesh);
+        assert_eq!(
+            item.label(&s, &NONE).plain(),
+            "Terrain Pipeline: Auto (Mesh)"
+        );
+
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Mdi);
+        assert_eq!(item.label(&s, &NONE).plain(), "Terrain Pipeline: MDI");
+
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Flat);
+        assert_eq!(item.label(&s, &NONE).plain(), "Terrain Pipeline: Flat");
+
+        item.cycle(&mut s, false, [854, 480], &NONE);
+        assert_eq!(s.horizon.terrain_pipeline, TerrainPipelineMode::Mesh);
+        assert_eq!(
+            item.label(&s, &NONE).plain(),
+            "Terrain Pipeline: Mesh Shaders"
+        );
+
+        // Restore clean global state.
+        offer_mesh_pipeline(MeshPipelineOffer::Unsupported);
+        offer_flat_pipeline(true);
+        set_mesh_pipeline_auto_pick(MeshPipelineAutoPick::Unknown);
+    }
+
+    #[test]
     fn set_key_runs_the_graphics_screen_side_effects() {
         let mut s = Settings::default();
         // Preset applies its table (vanilla and Horizon settings) just like cycling Preset.
@@ -3685,6 +3605,50 @@ mod tests {
         set_key(&mut s, "fog", "true").unwrap();
         assert!(s.horizon.fog);
         assert_eq!(s.horizon.workers, 128);
+    }
+
+    #[test]
+    fn render_distance_warns_about_mesh_memory_past_48_chunks() {
+        use crate::hud::{HudAtlas, HudBatch};
+        let atlas = HudAtlas::build(&horizon_assets::resource_source::ResourceSource::directory(
+            "/nonexistent".into(),
+        ))
+        .unwrap();
+        let mut ui = ui();
+        let mut s = Settings::default();
+        let mut strip = |distance, lod| {
+            s.render_distance = distance;
+            s.horizon.lod_distance = lod;
+            let mut batch = HudBatch::scratch([1708, 960]);
+            let size = (batch.width, batch.height);
+            let at = ui.point_at(&s, size, Item::Vanilla(Opt::RenderDistance));
+            ui.draw_test_frame(&s, &mut batch, &atlas, at, false, None, &mut |_, _| {});
+            crate::widgets::end_frame(crate::widgets::generation() + 1);
+            let dock = Columns::of(size.0, size.1).dock;
+            let note = crate::widgets::last_labelled()
+                .into_iter()
+                .find(|w| [w.x, w.y, w.w, w.h] == dock)
+                .unwrap()
+                .label;
+            let lines = atlas.font.split(&Text::literal(&note), dock[2] - 24.0);
+            assert!(lines.len() <= 2, "truncated description: {note}");
+            note
+        };
+        lang::scoped(lang::Language::load(&[], "en_us"), || {
+            let normal = strip(48, 0);
+            assert!(normal.starts_with("Full-detail terrain range."));
+            let warning = strip(49, 0);
+            assert!(warning.contains("~2 GB"), "{warning}");
+            assert!(warning.contains("LOD Distance"), "{warning}");
+            let far = strip(128, 256);
+            assert!(far.contains("~16 GB"), "{far}");
+            assert_eq!(strip(32, 256), normal);
+        });
+        lang::scoped(lang::Language::load(&[], "de_de"), || {
+            let warning = strip(64, 0);
+            assert!(warning.contains("~4 GB"), "{warning}");
+            assert!(warning.contains("LOD-Weite"), "{warning}");
+        });
     }
 }
 
