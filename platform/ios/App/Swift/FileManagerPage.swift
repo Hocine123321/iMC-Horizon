@@ -125,7 +125,8 @@ struct FileManagerPage: View {
         _c = StateObject(wrappedValue: FolderController(path: path))
     }
 
-    private var core: some View {
+    // FolderRoute and FileRoute are resolved by the stack that shows this page (SettingsTab).
+    var body: some View {
         List {
             if let error = c.error {
                 Text(error).foregroundStyle(.secondary).listRowBackground(Color.clear)
@@ -170,17 +171,6 @@ struct FileManagerPage: View {
             }
             Button("Cancel", role: .cancel) { deleting = nil }
         } message: { Text(deleting.map { c.warning(for: $0) } ?? "") }
-    }
-
-    /// The folder at the root of the stack knows how to open a folder or a text file; the pages it pushes do not repeat that.
-    var body: some View {
-        if path.isEmpty {
-            core
-                .navigationDestination(for: FolderRoute.self) { FileManagerPage(path: $0.path) }
-                .navigationDestination(for: FileRoute.self) { TextFilePage(route: $0, browser: c.browser) }
-        } else {
-            core
-        }
     }
 
     private var footer: String {
@@ -262,9 +252,11 @@ struct FileManagerPage: View {
 
 struct TextFilePage: View {
     let route: FileRoute
-    let browser: HZFileBrowser
+    private let browser = HZFileBrowser(root: LauncherFile.root)
     @State private var text: String? = nil
     @State private var sharing: ShareItem? = nil
+
+    init(route: FileRoute) { self.route = route }
 
     var body: some View {
         ScrollView {

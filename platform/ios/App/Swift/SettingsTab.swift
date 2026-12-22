@@ -26,7 +26,9 @@ struct Page<Content: View>: View {
 /// The third tab: a short list of places. Each opens a page of its own.
 struct SettingsTab: View {
     enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer, updates }
-    @State private var path: [Route] = []
+    /// Type-erased, because this stack pushes more than `Route`: the file manager pushes FolderRoute and FileRoute, and a
+    /// stack whose path is `[Route]` silently ignores those (folders then do nothing when tapped).
+    @State private var path = NavigationPath()
     @ObservedObject private var prefs = Prefs.shared
     @State private var accountName: String? = nil
     @State private var confirmReset = false
@@ -116,6 +118,8 @@ struct SettingsTab: View {
                 case .updates: UpdatePage()
                 }
             }
+            .navigationDestination(for: FolderRoute.self) { FileManagerPage(path: $0.path) }
+            .navigationDestination(for: FileRoute.self) { TextFilePage(route: $0) }
             .alert("Reset launcher settings?", isPresented: $confirmReset) {
                 Button("Reset", role: .destructive) { prefs.resetLauncherSettings() }
                 Button("Cancel", role: .cancel) {}
