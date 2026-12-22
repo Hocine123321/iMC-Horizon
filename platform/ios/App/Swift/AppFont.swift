@@ -108,23 +108,23 @@ enum FontChrome {
         let tab = attributes(.caption2, 10, false)
         let segment = attributes(.footnote, 13, false)
 
-        func style(_ bar: UINavigationBar) { bar.titleTextAttributes = title; bar.largeTitleTextAttributes = large }
-        func style(_ item: UITabBarItem) { item.setTitleTextAttributes(tab, for: .normal) }
-        func style(_ control: UISegmentedControl) { control.setTitleTextAttributes(segment, for: .normal) }
+        func styleBar(_ bar: UINavigationBar) { bar.titleTextAttributes = title; bar.largeTitleTextAttributes = large }
+        func styleItem(_ item: UITabBarItem) { item.setTitleTextAttributes(tab, for: .normal) }
+        func styleControl(_ control: UISegmentedControl) { control.setTitleTextAttributes(segment, for: .normal) }
 
         // New bars take these; the ones already on screen are set one by one.
-        style(UINavigationBar.appearance())
-        style(UITabBarItem.appearance())
-        style(UISegmentedControl.appearance())
+        styleBar(UINavigationBar.appearance())
+        styleItem(UITabBarItem.appearance())
+        styleControl(UISegmentedControl.appearance())
 
         func walk(_ view: UIView) {
-            if let bar = view as? UINavigationBar { style(bar) }
-            if let bar = view as? UITabBar { bar.items?.forEach { style($0) } }
-            if let control = view as? UISegmentedControl { style(control) }
-            view.subviews.forEach(walk)
+            if let bar = view as? UINavigationBar { styleBar(bar) }
+            if let bar = view as? UITabBar { for item in bar.items ?? [] { styleItem(item) } }
+            if let control = view as? UISegmentedControl { styleControl(control) }
+            for child in view.subviews { walk(child) }
         }
         for scene in UIApplication.shared.connectedScenes {
-            (scene as? UIWindowScene)?.windows.forEach(walk)
+            for window in (scene as? UIWindowScene)?.windows ?? [] { walk(window) }
         }
     }
 }
