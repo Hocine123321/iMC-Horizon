@@ -25,7 +25,7 @@ struct Page<Content: View>: View {
 
 /// The third tab: a short list of places. Each opens a page of its own.
 struct SettingsTab: View {
-    enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer, updates }
+    enum Route: Hashable { case account, look, game, marketplace, download, files, fileManager, diagnostics, about, developer, updates, storage }
     /// Type-erased, because this stack pushes more than `Route`: the file manager pushes FolderRoute and FileRoute, and a
     /// stack whose path is `[Route]` silently ignores those (folders then do nothing when tapped).
     @State private var path = NavigationPath()
@@ -77,6 +77,8 @@ struct SettingsTab: View {
                             link(.files, "externaldrive.fill", .brand, "Game files", "Import, check or replace them.")
                             Sep()
                             link(.fileManager, "folder.fill", .brand, "File manager", "Everything in the Horizon folder.")
+                            Sep()
+                            link(.storage, "internaldrive.fill", .brand, "Storage", "How much space the app uses, and on what.")
                         }
                         GlassGroup {
                             link(.diagnostics, "stethoscope", .brand, "Diagnostics", "Run a check, read the logs.")
@@ -116,6 +118,7 @@ struct SettingsTab: View {
                 case .about: AboutPage()
                 case .developer: DeveloperPage()
                 case .updates: UpdatePage()
+                case .storage: StoragePage()
                 }
             }
             .navigationDestination(for: FolderRoute.self) { FileManagerPage(path: $0.path) }
