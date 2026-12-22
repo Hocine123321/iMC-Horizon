@@ -291,10 +291,10 @@ struct MarketDetailPageStore: View {
             ProjectIcon(kind: c.row.kind, url: c.row.iconURL, size: min(heroIcon, 180))
                 .shadow(color: brand.opacity(0.35), radius: 18, y: 8)
                 .padding(.bottom, 8)
-            Text(c.row.source).font(.headline.weight(.bold)).foregroundStyle(brand)
-            Text(c.title).font(.system(size: titleSize, weight: .heavy, design: .rounded))
+            Text(c.row.source).appFont(.headline, .bold).foregroundStyle(brand)
+            Text(c.title).appFont(size: titleSize, .heavy, design: .rounded)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Text(c.byline).font(.title3.weight(.semibold)).foregroundStyle(brand).multilineTextAlignment(.center)
+            Text(c.byline).appFont(.title3, .semibold).foregroundStyle(brand).multilineTextAlignment(.center)
             metaRow.padding(.top, 6)
         }
         .padding(.vertical, 24).padding(.horizontal, 16).frame(maxWidth: .infinity)
@@ -313,7 +313,7 @@ struct MarketDetailPageStore: View {
         return HStack(spacing: 10) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 if index > 0 { Circle().fill(brand).frame(width: 5, height: 5).accessibilityHidden(true) }
-                Label(item.1, systemImage: item.0).font(.subheadline.weight(.bold)).labelStyle(.titleAndIcon).lineLimit(1)
+                Label(item.1, systemImage: item.0).appFont(.subheadline, .bold).labelStyle(.titleAndIcon).lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -327,21 +327,21 @@ struct MarketDetailPageStore: View {
                 Haptics.tap()
                 if prefs.confirmInstalls { confirmInstall = true } else { c.install() }
             } label: {
-                Text(c.buttonTitle).font(.title3.weight(.bold)).frame(maxWidth: .infinity, minHeight: 56)
+                Text(c.buttonTitle).appFont(.title3, .bold).frame(maxWidth: .infinity, minHeight: 56)
             }
             .primaryAction().tint(brand).controlSize(.large).buttonBorderShape(.capsule).disabled(!c.canInstall)
             if c.busy { MixBar(fraction: c.progress, height: 10) }
             if c.installedVersion != nil {
                 Button(role: .destructive) { confirmRemove = true } label: {
-                    Label("Remove", systemImage: "trash").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 42)
+                    Label("Remove", systemImage: "trash").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 42)
                 }
                 .secondaryAction().tint(brand2).buttonBorderShape(.capsule).disabled(c.busy)
             }
-            Text(statusLine).font(.footnote).foregroundStyle(statusColour).multilineTextAlignment(.center)
+            Text(statusLine).appFont(.footnote).foregroundStyle(statusColour).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
             if let page = modrinthPage {
                 Link(destination: page) {
-                    Label("View on Modrinth", systemImage: "arrow.up.right").labelStyle(TrailingIcon()).font(.headline).foregroundStyle(brand)
+                    Label("View on Modrinth", systemImage: "arrow.up.right").labelStyle(TrailingIcon()).appFont(.headline).foregroundStyle(brand)
                 }
             }
         }
@@ -351,7 +351,7 @@ struct MarketDetailPageStore: View {
     /// The label then its icon, as in "View in App Store ↗".
     private struct TrailingIcon: LabelStyle {
         func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: 6) { configuration.title; configuration.icon.font(.subheadline.weight(.bold)) }
+            HStack(spacing: 6) { configuration.title; configuration.icon.appFont(.subheadline, .bold) }
         }
     }
 
@@ -430,12 +430,12 @@ struct MarketDetailPageStore: View {
 
     private var detailsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Details").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4)
+            Text("Details").appFont(.title2, .heavy, design: .rounded).padding(.horizontal, 4)
             VStack(spacing: 0) {
                 if downloads > 0 {
                     HStack(alignment: .firstTextBaseline, spacing: 18) {
-                        Text(Self.short(downloads)).font(.system(size: bigFigure, weight: .heavy, design: .rounded)).frame(minWidth: 70, alignment: .leading)
-                        Text("\(downloads) downloads").font(.headline).foregroundStyle(brand)
+                        Text(Self.short(downloads)).appFont(size: bigFigure, .heavy, design: .rounded).frame(minWidth: 70, alignment: .leading)
+                        Text("\(downloads) downloads").appFont(.headline).foregroundStyle(brand)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 16)
@@ -457,13 +457,13 @@ struct MarketDetailPageStore: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.85), lineWidth: 2.5)
                 if let symbol = d.symbol {
-                    Image(systemName: symbol).font(.title3.weight(.bold))
+                    Image(systemName: symbol).appFont(.title3, .bold)
                 } else if let badge = d.badge {
-                    Text(badge).font(.system(size: badge.count > 3 ? 13 : 18, weight: .heavy, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+                    Text(badge).appFont(size: badge.count > 3 ? 13 : 18, .heavy, design: .rounded).minimumScaleFactor(0.6).lineLimit(1)
                 }
             }
             .frame(width: iconBox, height: iconBox).accessibilityHidden(true)
-            Text(d.text).font(.headline).foregroundStyle(brand).frame(maxWidth: .infinity, alignment: .leading)
+            Text(d.text).appFont(.headline).foregroundStyle(brand).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 20).padding(.vertical, 14)
@@ -495,16 +495,16 @@ struct MarketDetailPageStore: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { Haptics.select(); withAnimation(Motion.quick) { showChecks.toggle() } } label: {
                 HStack {
-                    Text("What the app checks").font(.headline)
+                    Text("What the app checks").appFont(.headline)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down").appFont(.subheadline, .semibold).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(showChecks ? 180 : 0))
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if showChecks {
-                Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(text).appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -515,8 +515,8 @@ struct MarketDetailPageStore: View {
 
     private func textCard(_ title: String?, _ body: String, big: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let title { Text(title).font(.headline) }
-            Text(body).font(big ? .body.weight(.medium) : .subheadline).foregroundStyle(big ? .primary : .secondary)
+            if let title { Text(title).appFont(.headline) }
+            Text(body).appFont(big ? .body : .subheadline, big ? .medium : nil).foregroundStyle(big ? .primary : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -526,7 +526,7 @@ struct MarketDetailPageStore: View {
     private func notice(_ text: String, warn: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: warn ? .warn : .bad, size: 36)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Text(text).appFont(.subheadline).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)

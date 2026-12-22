@@ -14,6 +14,7 @@
 #import "MarketFetcher.h"
 #import "ModrinthClient.h"
 #import "FileBrowser.h"
+#import "PixelFont.h"
 #import "Diagnostics.h"
 #import "SessionLog.h"
 #import "RefreshRate.h"

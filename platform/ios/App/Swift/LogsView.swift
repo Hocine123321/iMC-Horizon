@@ -49,7 +49,7 @@ struct LogsView: View {
             .scrollIndicators(.hidden)
             .overlay(alignment: .bottomTrailing) {
                 if source == .game || source == .startup {
-                    Button { withAnimation(Motion.smooth) { proxy.scrollTo("end", anchor: .bottom) } } label: { Image(systemName: "arrow.down.to.line").font(.headline).frame(width: 44, height: 44) }
+                    Button { withAnimation(Motion.smooth) { proxy.scrollTo("end", anchor: .bottom) } } label: { Image(systemName: "arrow.down.to.line").appFont(.headline).frame(width: 44, height: 44) }
                         .secondaryAction().circleShape().padding(18)
                         .accessibilityLabel("Jump to the end")
                 }
@@ -79,7 +79,7 @@ struct LogsView: View {
 
     private var runPicker: some View {
         HStack {
-            Text("Run").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Run").appFont(.subheadline, .semibold).foregroundStyle(.secondary)
             Spacer()
             Picker("Run", selection: $selection) {
                 ForEach(runs) { r in Text(titles[r.id] ?? r.id).tag(Optional(r.id)) }
@@ -100,11 +100,11 @@ struct LogsView: View {
             let bad = v.kind != .fine
             VStack(alignment: .leading, spacing: 8) {
                 Label(v.headline, systemImage: bad ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(bad ? brand2 : brand)
+                    .appFont(.headline).foregroundStyle(bad ? brand2 : brand)
                 ForEach(Array(v.lines.enumerated()), id: \.offset) { _, l in
-                    Text(l).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text(l).appFont(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
-                if let a = v.advice { Text(a).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let a = v.advice { Text(a).appFont(.subheadline, .medium).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .glassCard(cornerRadius: 22, tint: (bad ? brand2 : brand).opacity(0.16))
@@ -137,11 +137,11 @@ struct LogsView: View {
                 .padding(.horizontal, 14).padding(.vertical, 10).glassCapsule()
             }
             HStack(spacing: 10) {
-                Button { Haptics.tap(); if let u = RunReport.file(for: selectedRun) { sharing = ShareItem(url: u) } } label: { Label("Share this run", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
+                Button { Haptics.tap(); if let u = RunReport.file(for: selectedRun) { sharing = ShareItem(url: u) } } label: { Label("Share this run", systemImage: "square.and.arrow.up").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36) }
                     .secondaryAction().disabled(selectedRun == nil && path == nil)
-                Button { UIPasteboard.general.string = text; Haptics.success() } label: { Label("Copy", systemImage: "doc.on.doc").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
+                Button { UIPasteboard.general.string = text; Haptics.success() } label: { Label("Copy", systemImage: "doc.on.doc").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36) }
                     .secondaryAction().disabled(text.isEmpty)
-                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash").font(.subheadline.weight(.semibold)).frame(width: 36, height: 36) }
+                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash").appFont(.subheadline, .semibold).frame(width: 36, height: 36) }
                     .secondaryAction().circleShape().tint(brand2).disabled(path == nil)
                     .accessibilityLabel(selectedRun == nil ? "Delete this log" : "Delete this run")
             }
@@ -152,11 +152,11 @@ struct LogsView: View {
         let result = filtered(raw)
         let shown = result.text
         if shown.isEmpty {
-            Text(emptyText).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
+            Text(emptyText).appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
         } else {
             LongText(text: shown).padding(14).frame(maxWidth: .infinity, alignment: .leading).glassCard(cornerRadius: 20, repeated: true)
             if source == .game && result.kept < result.total {
-                Text("Showing \(result.kept) of \(result.total) lines. Choose All for the whole log.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("Showing \(result.kept) of \(result.total) lines. Choose All for the whole log.").appFont(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
         }
     }
@@ -173,10 +173,10 @@ struct LogsView: View {
     @ViewBuilder private var crashHeader: some View {
         if let c = crash {
             VStack(alignment: .leading, spacing: 8) {
-                Label(c.headline, systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(brand2)
-                Text(DiagFiles.ago(c.date)).font(.footnote).foregroundStyle(.tertiary)
-                Text(c.detail).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                Text(c.advice).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Label(c.headline, systemImage: "exclamationmark.triangle.fill").appFont(.headline).foregroundStyle(brand2)
+                Text(DiagFiles.ago(c.date)).appFont(.footnote).foregroundStyle(.tertiary)
+                Text(c.detail).appFont(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Text(c.advice).appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .glassCard(cornerRadius: 22, tint: brand2.opacity(0.18))
@@ -186,7 +186,7 @@ struct LogsView: View {
     @ViewBuilder private var sessionHeader: some View {
         if let s = stats {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Last session").font(.headline)
+                Text("Last session").appFont(.headline)
                 HStack {
                     stat("Length", "\(Int(s.duration / 60)) min")
                     stat("Peak use", s.peakFootprint.map { "\(Int($0)) MB" } ?? "-")
@@ -204,12 +204,12 @@ struct LogsView: View {
                 .chartXAxisLabel("minutes")
                 .chartYAxisLabel("MB")
                 .frame(height: 180)
-                Text(thermalLine(s)).font(.footnote).foregroundStyle(.secondary)
+                Text(thermalLine(s)).appFont(.footnote).foregroundStyle(.secondary)
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .glassCard(cornerRadius: 22)
         } else {
-            Text(emptyText).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
+            Text(emptyText).appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
         }
     }
 
@@ -220,8 +220,8 @@ struct LogsView: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
-            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(value).appFont(.title3, .semibold, design: .rounded).monospacedDigit()
+            Text(label).appFont(.footnote).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 

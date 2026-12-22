@@ -25,14 +25,14 @@ struct AboutPage: View {
                 BrandMark().frame(width: 96, height: 96)
                     .contentShape(Rectangle())
                     .onTapGesture { tapMark() }
-                Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
-                Text("Version \(tag)").font(.headline).foregroundStyle(brand)
+                Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
+                Text("Version \(tag)").appFont(.headline).foregroundStyle(brand)
                 Text("Launcher \(version) (\(build))  ·  Minecraft \(GameVersion.minecraft)")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .appFont(.subheadline).foregroundStyle(.secondary)
                 Text("Commit \(commit)").font(.caption.monospaced()).foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if let hint {
-                    Text(hint).font(.footnote.weight(.semibold)).foregroundStyle(brand)
+                    Text(hint).appFont(.footnote, .semibold).foregroundStyle(brand)
                         .transition(.opacity)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
@@ -107,8 +107,8 @@ struct AboutPage: View {
 
     private func card(_ title: String, _ body: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.headline)
-            Text(body).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(title).appFont(.headline)
+            Text(body).appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 24)

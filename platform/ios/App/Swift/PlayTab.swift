@@ -90,7 +90,7 @@ struct PlayTab: View {
                 if list.count > 1 {
                     Button { Haptics.select(); withAnimation(Motion.quick) { noticeShift += 1 } } label: {
                         Text("\(list.count - 1) more notice\(list.count == 2 ? "" : "s")")
-                            .font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 6)
+                            .appFont(.footnote, .semibold).padding(.horizontal, 14).padding(.vertical, 6)
                             .glassCapsule(interactive: true)
                     }
                     .buttonStyle(.press)
@@ -106,17 +106,17 @@ struct PlayTab: View {
             BrandMark().frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 3) {
                 Text("MINECRAFT \(GameVersion.minecraft)  ·  JAVA")
-                    .font(.caption.weight(.semibold)).tracking(1.4).foregroundStyle(.secondary)
+                    .appFont(.caption, .semibold).tracking(1.4).foregroundStyle(.secondary)
                 if blockStyle {
-                    Text("iMC Horizon").font(.pixel(34, relativeTo: .largeTitle))
+                    Text("iMC Horizon").blockFont(34, .largeTitle, .bold, design: .rounded, block: true)
                 } else {
-                    Text("iMC Horizon").font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
                 }
             }
             Spacer(minLength: 0)
             Button { Haptics.tap(); open(.account) } label: {
                 Image(systemName: state.accountName == nil ? "person.crop.circle" : "person.crop.circle.fill")
-                    .font(.title2).frame(width: 46, height: 46)
+                    .appFont(.title2).frame(width: 46, height: 46)
             }
             .secondaryAction().circleShape()
             .accessibilityLabel(state.accountName.map { "Account, signed in as \($0)" } ?? "Account, not signed in")
@@ -127,28 +127,28 @@ struct PlayTab: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
                 Circle().fill(dotColor).frame(width: 12, height: 12)
-                Text(title).font(blockStyle ? .pixel(24, relativeTo: .title3) : .title3.weight(.semibold))
+                Text(title).blockFont(24, .title3, .semibold, block: blockStyle)
             }
-            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(detail).appFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             if state.isReady {
                 Button { Haptics.tap(); tapPlay() } label: {
                     Label("Play", systemImage: "play.fill")
-                        .font(.title2.weight(.bold)).frame(maxWidth: .infinity, minHeight: 58)
+                        .appFont(.title2, .bold).frame(maxWidth: .infinity, minHeight: 58)
                 }
                 .primaryAction().tint(brand).controlSize(.large)
                 Text(state.accountName.map { "Playing as \($0)" } ?? "Not signed in: the game starts offline.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .appFont(.footnote).foregroundStyle(.secondary)
             } else {
                 Button { Haptics.tap(); open(.files) } label: {
                     Label("Import game files", systemImage: "square.and.arrow.down")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                        .appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .primaryAction().tint(brand).controlSize(.large)
                 // The steps for making the folder on a computer: read from GitHub, so they are never out of date.
                 Button { Haptics.tap(); open(.prepare) } label: {
                     Label("How to prepare the files", systemImage: "questionmark.circle")
-                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                        .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
                 }
                 .secondaryAction()
             }
@@ -172,9 +172,9 @@ struct PlayTab: View {
                 HStack(spacing: 14) {
                     IconTile(symbol: "checkmark.shield.fill", tone: .brand, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Checking your game files").font(.body.weight(.semibold))
+                        Text("Checking your game files").appFont(.body, .semibold)
                         Text("Once, the first time they are found. The game can start while this runs, but a missing file would stop it.")
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 ProgressView(value: fraction).tint(brand).animation(Motion.smooth, value: fraction)
@@ -183,16 +183,16 @@ struct PlayTab: View {
                 HStack(alignment: .top, spacing: 14) {
                     IconTile(symbol: "exclamationmark.triangle.fill", tone: .warn, size: 40)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Some game files are missing").font(.body.weight(.semibold))
+                        Text("Some game files are missing").appFont(.body, .semibold)
                         Text("The game waits at the title screen for a file it cannot find. Import the game files again to get them back.")
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(report.serious.prefix(4).enumerated()), id: \.offset) { _, p in
-                        Text("• " + p.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("• " + p.line).appFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    if report.serious.count > 4 { Text("and \(report.serious.count - 4) more").font(.caption).foregroundStyle(.tertiary) }
+                    if report.serious.count > 4 { Text("and \(report.serious.count - 4) more").appFont(.caption).foregroundStyle(.tertiary) }
                 }
                 HStack(spacing: 10) {
                     Button { Haptics.tap(); open(.files) } label: { Text("Import again").frame(maxWidth: .infinity) }.primaryAction()
@@ -203,11 +203,11 @@ struct PlayTab: View {
                 HStack(alignment: .top, spacing: 14) {
                     IconTile(symbol: "questionmark.circle.fill", tone: .warn, size: 40)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("The last start did not finish").font(.body.weight(.semibold))
+                        Text("The last start did not finish").appFont(.body, .semibold)
                         Text(checked == nil
                              ? "The game \(trouble.ending) \(trouble.stoppedAt). A game file that did not get across is a common cause. Verify the game files to find out."
                              : "The game \(trouble.ending) \(trouble.stoppedAt), but every game file checked out. Try again; if it repeats, share the logs from Diagnostics.")
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 HStack(spacing: 10) {
@@ -233,20 +233,20 @@ struct PlayTab: View {
                     IconTile(symbol: "arrow.triangle.2.circlepath", tone: .brand, size: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(stale.kind == .outdated ? "Your game files are out of date" : "Your game files may be out of date")
-                            .font(.body.weight(.semibold))
+                            .appFont(.body, .semibold)
                         Text(stale.summary + (onPhone
                              ? " Download the game files again to prepare them on this phone, or the game may stop at the title screen."
                              : " Prepare the folder again on your computer and import it, or the game may stop at the title screen."))
-                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 HStack(spacing: 10) {
                     Button { Haptics.tap(); open(onPhone ? .download : .prepare) } label: {
-                        Text(onPhone ? "Prepare again" : "How to prepare").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                        Text(onPhone ? "Prepare again" : "How to prepare").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .primaryAction().tint(brand)
                     Button { Haptics.tap(); withAnimation(Motion.smooth) { verify.dismissStaleWarning() } } label: {
-                        Text("Dismiss").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                        Text("Dismiss").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .secondaryAction()
                 }
@@ -264,12 +264,12 @@ struct PlayTab: View {
             HStack(spacing: 14) {
                 IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("The game stopped unexpectedly").font(.body.weight(.semibold))
+                    Text("The game stopped unexpectedly").appFont(.body, .semibold)
                     Text("There is a crash report. Open Diagnostics to read it or run a check.")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary)
             }
             .padding(16).frame(maxWidth: .infinity).contentShape(Rectangle())
         }
@@ -283,8 +283,8 @@ struct PlayTab: View {
             VStack(alignment: .leading, spacing: 12) {
                 IconTile(symbol: symbol, tone: tone, size: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(title).appFont(.headline)
+                    Text(detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -298,7 +298,7 @@ struct PlayTab: View {
 
     private var storageCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("On this phone").font(.headline)
+            Text("On this phone").appFont(.headline)
             HStack(alignment: .top) {
                 stat("Game files", state.isReady ? ByteText.string(state.resourceBytes) : "None")
                 Divider().frame(height: 36)
@@ -311,7 +311,7 @@ struct PlayTab: View {
                 MixBar(fraction: min(1, Double(state.freeBytes) / Double(need)))
                 Text(state.freeBytes >= need ? "Enough room to download the game."
                                              : "Downloading needs about \(ByteText.string(need)) free.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .appFont(.footnote).foregroundStyle(.secondary)
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -320,8 +320,8 @@ struct PlayTab: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(.title3, design: .rounded).weight(.semibold))
-            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(value).appFont(.title3, .semibold, design: .rounded)
+            Text(label).appFont(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -329,7 +329,7 @@ struct PlayTab: View {
     private var footer: some View {
         let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "?"
         return Text("Launcher \(version)  ·  Built on Horizon  ·  Not affiliated with Mojang or Microsoft")
-            .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center).padding(.top, 4)
+            .appFont(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center).padding(.top, 4)
     }
 
     private func tapPlay() {

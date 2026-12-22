@@ -132,7 +132,7 @@ struct FileManagerPage: View {
                 Text(error).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
             ForEach(c.entries, id: \.relativePath) { e in row(e) }
-            Text(footer).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(footer).appFont(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
         }
         .listStyle(.plain)
@@ -181,11 +181,11 @@ struct FileManagerPage: View {
         let content = HStack(spacing: 14) {
             IconTile(symbol: symbol(for: e), tone: e.isFolder ? .brand : .neutral, size: 38)
             VStack(alignment: .leading, spacing: 2) {
-                Text(e.name).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                Text(detail(e)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Text(e.name).appFont(.body, .semibold).lineLimit(1).truncationMode(.middle)
+                Text(detail(e)).appFont(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 6)
-            if e.isFolder { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+            if e.isFolder { Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -190,11 +190,11 @@ struct AccountPage: View {
         VStack(spacing: 16) {
             MinecraftHead(uuid: c.uuid, size: 96, onProblem: { headProblem = $0 })
             VStack(spacing: 6) {
-                Text(c.name ?? "").font(.system(.title, design: .rounded).weight(.bold))
+                Text(c.name ?? "").appFont(.title, .bold, design: .rounded)
                 StatusPill(kind: c.owns ? .ok : .warn, text: c.owns ? "Owns Java Edition" : "Ownership not confirmed")
             }
             if let why = headProblem, Prefs.shared.showHead {
-                Text("No head shown: \(why)").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text("No head shown: \(why)").appFont(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             if let uuid = c.uuid {
                 Button {
@@ -230,24 +230,24 @@ struct AccountPage: View {
                          detail: "The game starts as your profile, \(c.name ?? ""). Without a sign-in it starts offline.", chevron: false)
             }
             if let note = c.checkNote {
-                Text(note).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+                Text(note).appFont(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
             }
             HStack(spacing: 12) {
                 Button { Haptics.tap(); c.recheck() } label: {
                     HStack(spacing: 8) {
                         if c.phase == .checking { ProgressView() }
-                        Text(c.phase == .checking ? "Checking..." : "Check again").font(.headline)
+                        Text(c.phase == .checking ? "Checking..." : "Check again").appFont(.headline)
                     }
                     .frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .primaryAction().tint(brand).disabled(c.phase == .checking)
                 Button(role: .destructive) { confirmSignOut = true } label: {
-                    Text("Sign out").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                    Text("Sign out").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .secondaryAction().tint(brand2)
             }
             Button { c.signOutAndSignIn() } label: {
-                Text("Use a different account").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                Text("Use a different account").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
             }
             .secondaryAction()
         }
@@ -259,15 +259,15 @@ struct AccountPage: View {
         VStack(spacing: 16) {
             Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 54)).foregroundStyle(brand)
             VStack(spacing: 6) {
-                Text(headline).font(.system(.title2, design: .rounded).weight(.bold)).multilineTextAlignment(.center)
-                Text(subline).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(headline).appFont(.title2, .bold, design: .rounded).multilineTextAlignment(.center)
+                Text(subline).appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button { Haptics.tap(); c.signIn() } label: {
                 HStack(spacing: 8) {
                     if c.phase == .starting { ProgressView() }
                     Label(c.phase == .starting ? "Starting..." : "Sign in with Microsoft", systemImage: "arrow.right.circle.fill")
-                        .font(.headline)
+                        .appFont(.headline)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
             }
@@ -287,7 +287,7 @@ struct AccountPage: View {
 
     private var codeCard: some View {
         VStack(spacing: 16) {
-            Text("Enter this code").font(.headline).foregroundStyle(.secondary)
+            Text("Enter this code").appFont(.headline).foregroundStyle(.secondary)
             Button { c.copyCode() } label: {
                 Text(c.userCode)
                     .font(.system(size: codeSize, weight: .heavy, design: .monospaced)).tracking(4)
@@ -295,18 +295,18 @@ struct AccountPage: View {
             }
             .buttonStyle(.press)
             .accessibilityLabel("Sign-in code \(c.userCode.map { String($0) }.joined(separator: " ")). Tap to copy.")
-            Text("It is copied for you. Tap it to copy again.").font(.footnote).foregroundStyle(.secondary)
+            Text("It is copied for you. Tap it to copy again.").appFont(.footnote).foregroundStyle(.secondary)
             Button { Haptics.tap(); c.openMicrosoft() } label: {
                 Label("Open \(c.verificationURI.replacingOccurrences(of: "https://", with: ""))", systemImage: "safari.fill")
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+                    .appFont(.headline).frame(maxWidth: .infinity, minHeight: 50)
             }
             .primaryAction().tint(brand).controlSize(.large)
             VStack(spacing: 6) {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text(c.statusLine).font(.subheadline).foregroundStyle(.secondary)
+                    Text(c.statusLine).appFont(.subheadline).foregroundStyle(.secondary)
                 }
-                Text("The code works for \(timeText(c.secondsLeft)) more.").font(.footnote).foregroundStyle(.tertiary)
+                Text("The code works for \(timeText(c.secondsLeft)) more.").appFont(.footnote).foregroundStyle(.tertiary)
             }
             Button("Cancel", role: .cancel) { c.cancel() }.secondaryAction()
         }
@@ -318,8 +318,8 @@ struct AccountPage: View {
         HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand, size: 36)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Could not sign in").font(.headline)
-                Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Could not sign in").appFont(.headline)
+                Text(text).appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -329,7 +329,7 @@ struct AccountPage: View {
 
     private var stepsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("How signing in works").font(.headline)
+            Text("How signing in works").appFont(.headline)
             step(1, "Tap Sign in. The app asks Microsoft for a one-time code and copies it.")
             step(2, "Open the Microsoft page, paste the code and sign in with the account that owns Minecraft.")
             step(3, "Come back here. The app checks with Mojang that the account owns Java Edition.")
@@ -340,17 +340,17 @@ struct AccountPage: View {
 
     private func step(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.footnote.weight(.bold)).foregroundStyle(.white)
+            Text("\(n)").appFont(.footnote, .bold).foregroundStyle(.white)
                 .frame(width: 24, height: 24).background(Circle().fill(brand))
-            Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text).appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var aboutCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What the account is for").font(.headline)
+            Text("What the account is for").appFont(.headline)
             Text("Signing in is needed only to download the game; playing files already on this phone never asks for it. When you are signed in, the game plays as your profile. The sign-in stays on this phone, in the Keychain, and is removed when you sign out. The app never sees your Microsoft password: you type it on Microsoft's own page.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 24)

@@ -500,7 +500,7 @@ struct MarketplaceTab: View {
                                 .buttonStyle(.press)
                         }
                         if let footer = c.footer {
-                            Text(footer).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Text(footer).appFont(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                                 .padding(.horizontal, 24).padding(.top, 10)
                         }
                         if c.pageCount > 1 && !c.rows.isEmpty { PagerBar(page: c.page, pages: c.pageCount, goTo: { c.goTo($0) }) }
@@ -555,7 +555,7 @@ struct MarketplaceTab: View {
     }
 
     private func menuLabel(_ symbol: String, _ text: String, on: Bool) -> some View {
-        Label(text, systemImage: symbol).font(.footnote.weight(.semibold)).lineLimit(1)
+        Label(text, systemImage: symbol).appFont(.footnote, .semibold).lineLimit(1)
             .padding(.horizontal, 12).padding(.vertical, 7)
             .glassCapsule(tint: on ? brand.opacity(0.45) : nil, interactive: true)
     }
@@ -563,11 +563,11 @@ struct MarketplaceTab: View {
     /// "3 updates" and one button for all of them, over the Installed list.
     private var updateBar: some View {
         HStack(spacing: 12) {
-            Text(c.updatingAll ?? "\(c.updateCount) update\(c.updateCount == 1 ? "" : "s") available").font(.subheadline.weight(.semibold))
+            Text(c.updatingAll ?? "\(c.updateCount) update\(c.updateCount == 1 ? "" : "s") available").appFont(.subheadline, .semibold)
             Spacer(minLength: 8)
             if c.updatingAll != nil { ProgressView() } else {
                 Button { Haptics.tap(); confirmUpdateAll = true } label: {
-                    Text("Update all").font(.subheadline.weight(.bold)).padding(.horizontal, 14).padding(.vertical, 7)
+                    Text("Update all").appFont(.subheadline, .bold).padding(.horizontal, 14).padding(.vertical, 7)
                 }
                 .primaryAction().tint(brand)
             }
@@ -582,7 +582,7 @@ struct MarketplaceTab: View {
                 ForEach(c.tabs) { t in
                     let on = c.tab == t
                     Button { Haptics.select(); c.select(t) } label: {
-                        Text(t.title).font(.subheadline.weight(on ? .bold : .medium))
+                        Text(t.title).appFont(.subheadline, on ? .bold : .medium)
                             .lineLimit(1).fixedSize()
                             .padding(.horizontal, 16).padding(.vertical, 9)
                             .glassCapsule(tint: on ? brand.opacity(0.55) : nil, interactive: true)
@@ -615,7 +615,7 @@ struct PagerBar: View {
             Menu {
                 ForEach(jumpTargets, id: \.self) { p in Button("Page \(p + 1)") { goTo(p) } }
             } label: {
-                Text("Page \(page + 1) of \(pages)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                Text("Page \(page + 1) of \(pages)").appFont(.subheadline, .semibold).monospacedDigit()
                     .padding(.horizontal, 14).padding(.vertical, 9).glassCapsule(interactive: true)
             }
             button("chevron.right", "Next page", enabled: page < pages - 1) { goTo(page + 1) }
@@ -635,7 +635,7 @@ struct PagerBar: View {
 
     private func button(_ symbol: String, _ label: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.select(); action() } label: {
-            Image(systemName: symbol).font(.subheadline.weight(.bold)).frame(width: 38, height: 38)
+            Image(systemName: symbol).appFont(.subheadline, .bold).frame(width: 38, height: 38)
                 .glassCircle(interactive: true, repeated: true)
         }
         .buttonStyle(.press).disabled(!enabled).opacity(enabled ? 1 : 0.35)
@@ -675,10 +675,10 @@ struct MarketRowView: View {
         HStack(spacing: 14) {
             ProjectIcon(kind: row.kind, url: row.iconURL, size: compact ? 44 : 52)
             VStack(alignment: .leading, spacing: 3) {
-                Text(row.title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-                Text("\(MarketKind.name(row.kind))  ·  \(row.source)").font(.caption).foregroundStyle(.secondary)
+                Text(row.title).appFont(.body, .semibold).foregroundStyle(.primary).lineLimit(1)
+                Text("\(MarketKind.name(row.kind))  ·  \(row.source)").appFont(.caption).foregroundStyle(.secondary)
                 if !compact && !row.summary.isEmpty {
-                    Text(row.summary).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    Text(row.summary).appFont(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
@@ -694,19 +694,19 @@ struct MarketRowView: View {
     @ViewBuilder private var pill: some View {
         switch row.state {
         case .get:
-            Text(row.stateText).font(.footnote.weight(.bold)).foregroundStyle(.white)
+            Text(row.stateText).appFont(.footnote, .bold).foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 7)
                 .background(Capsule().fill(brand))
         case .installed:
-            Text(row.stateText).font(.footnote.weight(.semibold)).foregroundStyle(brand)
+            Text(row.stateText).appFont(.footnote, .semibold).foregroundStyle(brand)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(Capsule().fill(brand.opacity(0.18)))
         case .update:
-            Text(row.stateText).font(.footnote.weight(.bold)).foregroundStyle(.white)
+            Text(row.stateText).appFont(.footnote, .bold).foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 7)
                 .background(Capsule().fill(brand))
         case .unavailable:
-            Text(row.stateText).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            Text(row.stateText).appFont(.footnote, .medium).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(Capsule().fill(Color.primary.opacity(0.08)))
         }

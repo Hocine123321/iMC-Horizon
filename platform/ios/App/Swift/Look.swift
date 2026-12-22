@@ -370,7 +370,7 @@ struct SectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(blockStyle ? .pixel(14, relativeTo: .footnote) : .footnote.weight(.semibold)).tracking(1.1)
+            .blockFont(14, .footnote, .semibold, block: blockStyle).tracking(1.1)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -459,14 +459,14 @@ struct RowLabel: View {
         HStack(spacing: 14) {
             IconTile(symbol: symbol, tone: tone)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(title).appFont(.body, .semibold).foregroundStyle(.primary)
                 if let detail {
-                    Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
-            if let value { Text(value).font(.subheadline).foregroundStyle(.secondary) }
-            if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+            if let value { Text(value).appFont(.subheadline).foregroundStyle(.secondary) }
+            if chevron { Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .contentShape(Rectangle())
@@ -485,9 +485,9 @@ struct ToggleRow: View {
         HStack(spacing: 14) {
             IconTile(symbol: symbol, tone: tone)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
+                Text(title).appFont(.body, .semibold)
                 if let detail {
-                    Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
@@ -515,7 +515,7 @@ struct StatusPill: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(colour).frame(width: 8, height: 8)
-            Text(text).font(.caption.weight(.semibold))
+            Text(text).appFont(.caption, .semibold)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .glassCapsule()

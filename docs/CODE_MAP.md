@@ -280,6 +280,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `Diagnostics.m` | `diagnostics.txt` and the readings the check-up page uses (`HZDiagAvailableMemory`, `HZDiagFootprint`, `HZDiagEntitlement`) |
 | `EngineOverlay.m` | in-process play flag (`HZSetInProcessPlay`, `HZIsInProcessPlay`) |
 | `HorizonApp-Bridging-Header.h` | what Swift sees of Objective-C **and** the Rust C functions |
+| `PixelFont.c/.h` | builds a TrueType font from small one-bit glyph pictures (used by `MinecraftFont.swift`) |
 | `Horizon.entitlements`, `project.yml` (`info:` block) | permissions, Info.plist keys (orientations, file sharing, local network text, version stamps) |
 
 ### 7.2 SwiftUI (`SW/`)
@@ -299,6 +300,8 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `StartFailure.m` | main-queue timer started from `main.m`; presents an alert with the engine's recorded start failure (`horizon_ios_take_failure`), once |
 | `RunArchive.swift` | at launch (called first in `main.m`) copies the previous run's `home/logs/latest.log`, `session-log.csv` and `crash.txt` to `Documents/Horizon/runs/<UTC stamp>/` with a `run.txt` (started, app, unclean, played); keeps 5 runs where Play was pressed and 2 others. `RunReading.verdict` reads a kept run into a headline (crashed, loading did not finish, app in background, ended, ran normally); `RunReport.file` builds the one redacted file that is shared |
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
+| `StoragePage.swift` | Settings > Storage: the app's disk use by part (`StorageKind.of` sorts a path; mirrored in `tests/storage_rules_check.py`); rows with a folder open the file manager |
+| `AppFont.swift`, `MinecraftFont.swift` | Settings > Look > Font: System, Minecraft Java (built on the phone from the player's game files), Pixelify Sans. Style text with `.appFont(.body)`, not `.font(.body)` |
 | `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`); the optional Block style (`blockStyle`, `BlockButtonStyle` with its press haptic `Haptics.blockDown`, `StoneChecker`; the accent is the picked colour pair, `Palette.readable(on:scheme:)` picks the text colour on it) |
 | `EngineOverlay.swift`, `LauncherHost.swift` | in-process play overlay; the SwiftUI root host |
 
@@ -309,6 +312,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | Add a launcher tab | `SW/RootView.swift` (`enum Tab`, `TabView`), new `*Tab.swift` |
 | Add a Settings toggle saved in `launcher.txt` | `SW/Prefs.swift` (`@Published` + `LauncherFile.set`), UI in `SW/SettingsTab.swift`; if `main.m`/ObjC must read it, `LauncherModel.m` or `LauncherPrefs.m` |
 | Change brand colours / presets | `SW/Palette.swift` (`ThemePreset`, `Palette`), `SW/Prefs.swift` (`AccentLook`) |
+| Add launcher text | style it with `.appFont(...)` (`SW/AppFont.swift`) so the chosen font applies; SF Symbol sizes and monospaced text keep `.font(...)` |
 | Change the app icon | `python3 tools/make_app_icon.py`, copy PNGs to `platform/ios/Assets.xcassets/AppIcon.appiconset/`; the in-app mark is `BrandMark` in `SW/Look.swift` |
 | Change where game files are expected / what "ready" means | `APP/LauncherModel.m` `checkFiles:` and the manifest `horizon-resources.json`; the engine's own check is in `horizon-client` (`G/no_resources.rs`) |
 | Change the download | rules `APP/DownloadPlan.m`; disk `DownloadStore.m`; network `Downloader.m`; UI `SW/DownloadPage.swift`; docs `docs/IOS_DOWNLOAD_PLAN.md` |

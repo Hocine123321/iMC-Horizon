@@ -56,7 +56,7 @@ struct SettingsTab: View {
                         HStack {
                             Button { Haptics.select(); reportBug = true } label: {
                                 Label("Report a bug", systemImage: "ladybug.fill")
-                                    .font(.footnote.weight(.semibold))
+                                    .appFont(.footnote, .semibold)
                                     .padding(.horizontal, 12).padding(.vertical, 7)
                                     .background(.ultraThinMaterial, in: Capsule())
                             }
@@ -93,7 +93,7 @@ struct SettingsTab: View {
                             }
                         }
                         Button(role: .destructive) { confirmReset = true } label: {
-                            Text("Reset launcher settings").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                            Text("Reset launcher settings").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .secondaryAction().tint(brand2)
                         .padding(.top, 6)
@@ -140,12 +140,12 @@ struct SettingsTab: View {
                 Image(systemName: accountName == nil ? "person.crop.circle" : "person.crop.circle.fill")
                     .font(.system(size: 38)).foregroundStyle(brand)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(accountName ?? "Not signed in").font(.title3.weight(.semibold))
+                    Text(accountName ?? "Not signed in").appFont(.title3, .semibold)
                     Text(accountName == nil ? "Sign in with your Microsoft account." : "Microsoft account · tap to manage")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .appFont(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary)
             }
             .padding(18).frame(maxWidth: .infinity).contentShape(Rectangle())
         }
@@ -175,17 +175,17 @@ struct SliderRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title).font(.body.weight(.semibold))
+                Text(title).appFont(.body, .semibold)
                 Spacer()
-                if let valueText { Text(valueText).font(.subheadline).foregroundStyle(.secondary) }
+                if let valueText { Text(valueText).appFont(.subheadline).foregroundStyle(.secondary) }
             }
-            if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let detail { Text(detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Slider(value: $value, in: range)
             if leading != nil || trailing != nil {
                 HStack {
-                    Text(leading ?? "").font(.caption).foregroundStyle(.secondary)
+                    Text(leading ?? "").appFont(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Text(trailing ?? "").font(.caption).foregroundStyle(.secondary)
+                    Text(trailing ?? "").appFont(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -204,7 +204,7 @@ struct LookSettingsPage: View {
             SectionLabel("Appearance")
             GlassGroup {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Theme").font(.body.weight(.semibold))
+                    Text("Theme").appFont(.body, .semibold)
                     Picker("Theme", selection: $prefs.appearance) {
                         Text("System").tag(0)
                         Text("Dark").tag(1)
@@ -213,6 +213,8 @@ struct LookSettingsPage: View {
                     .pickerStyle(.segmented)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
+                Sep(inset: 16)
+                ForEach(FontChoice.allCases) { fontRow($0) }
             }
             SectionLabel("Style")
             GlassGroup {
@@ -229,11 +231,11 @@ struct LookSettingsPage: View {
                 Sep(inset: 16)
                 HStack(spacing: 12) {
                     Button { Haptics.tap(); prefs.swapColours() } label: {
-                        Label("Swap", systemImage: "arrow.left.arrow.right").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 38)
+                        Label("Swap", systemImage: "arrow.left.arrow.right").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 38)
                     }
                     .secondaryAction()
                     Button { Haptics.tap(); prefs.apply(ThemePreset.standard) } label: {
-                        Label("Reset", systemImage: "arrow.counterclockwise").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 38)
+                        Label("Reset", systemImage: "arrow.counterclockwise").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 38)
                     }
                     .secondaryAction().disabled(prefs.activePreset == ThemePreset.standard && prefs.balance == ThemePreset.standard.balance)
                 }
@@ -253,7 +255,7 @@ struct LookSettingsPage: View {
             }
             iconGrid
             Text("iOS shows a short notice each time the icon changes; an app cannot turn that off.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
+                .appFont(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
             SectionLabel("Performance")
             GlassGroup {
                 ToggleRow(symbol: "gauge.with.dots.needle.33percent", title: "Lightweight visuals",
@@ -271,13 +273,41 @@ struct LookSettingsPage: View {
                 ToggleRow(symbol: "wind", tone: .brand, title: "Reduce motion", detail: "No bounce on switches and tabs.", isOn: $prefs.reduceMotion)
             }
         }
+        .onAppear { MinecraftFont.retry() }
+    }
+
+    /// One typeface, its name written in it. The game's letters can only be read once the game is on the phone.
+    private func fontRow(_ choice: FontChoice) -> some View {
+        let usable = choice != .minecraft || MinecraftFont.available
+        let selected = prefs.fontChoice == choice
+        return Button {
+            Haptics.select()
+            MinecraftFont.retry()
+            prefs.fontChoice = choice
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.title).font(usable ? choice.font(.body, .semibold) : .body.weight(.semibold))
+                    if !usable { Text("Download or import the game first.").appFont(.footnote).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark").appFont(.body, .semibold).foregroundStyle(brand) }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .disabled(!usable)
+        .opacity(usable ? 1 : 0.5)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var preview: some View {
         HStack(spacing: 16) {
             BrandMark().frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 8) {
-                Text("iMC Horizon").font(.system(.title3, design: .rounded).weight(.bold))
+                Text("iMC Horizon").appFont(.title3, .bold, design: .rounded)
                 HStack(spacing: 8) {
                     Capsule().fill(brand).frame(width: 54, height: 12)
                     Capsule().fill(brand2).frame(width: 54, height: 12)
@@ -306,7 +336,7 @@ struct LookSettingsPage: View {
                         IconPreview(preset: preset, size: 72)
                             .overlay(RoundedRectangle(cornerRadius: 72 * 0.2237, style: .continuous).strokeBorder(selected ? brand : Color.clear, lineWidth: 3).padding(-3))
                             .animation(Motion.spring, value: selected)
-                        Text(preset.name).font(.caption.weight(selected ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(preset.name).appFont(.caption, selected ? .bold : .medium).lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(selected ? Color.primary : Color.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -328,7 +358,7 @@ struct LookSettingsPage: View {
                     Circle().fill(Palette.plain(hex: preset.second)).frame(width: 26, height: 26).offset(x: 8)
                 }
                 .frame(width: 44, height: 28)
-                Text(preset.name).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(preset.name).appFont(.subheadline, .semibold).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(brand) }
             }
@@ -350,8 +380,8 @@ struct LookSettingsPage: View {
         return HStack(spacing: 14) {
             IconTile(symbol: "eyedropper.halffull", tone: first ? .brand : .brand2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
-                Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).appFont(.body, .semibold)
+                Text(detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             ColorPicker(title, selection: binding, supportsOpacity: false).labelsHidden()

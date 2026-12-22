@@ -178,7 +178,7 @@ struct UpdatePage: View {
             ForEach(checker.newer) { release in releaseCard(release) }
             if checker.hasUpdate {
                 Text("iMC Horizon is not on the App Store. Download the new IPA from its release page and install it the same way as this one (AltStore, SideStore, Sideloadly or similar). Your worlds and settings stay in the Horizon folder.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
             }
             SectionLabel("Settings")
@@ -192,7 +192,7 @@ struct UpdatePage: View {
                           isOn: $prefs.includeTestBuilds)
             }
             Button { Haptics.tap(); checker.check(force: true) } label: {
-                Label("Check now", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                Label("Check now", systemImage: "arrow.clockwise").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 44)
             }
             .secondaryAction()
             .disabled(checker.state == .checking)
@@ -209,8 +209,8 @@ struct UpdatePage: View {
         HStack(spacing: 14) {
             IconTile(symbol: statusSymbol, tone: statusTone, size: 40)
             VStack(alignment: .leading, spacing: 3) {
-                Text(statusTitle).font(.headline)
-                Text(statusDetail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(statusTitle).appFont(.headline)
+                Text(statusDetail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if checker.state == .checking { ProgressView() }
@@ -265,28 +265,28 @@ struct UpdatePage: View {
         let notes = ReleaseParsing.whatsNew(r.notes)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(r.tag).font(.title3.weight(.bold))
+                Text(r.tag).appFont(.title3, .bold)
                 if let c = r.channel {
-                    Text(c.uppercased()).font(.caption2.weight(.bold)).padding(.horizontal, 7).padding(.vertical, 3)
+                    Text(c.uppercased()).appFont(.caption2, .bold).padding(.horizontal, 7).padding(.vertical, 3)
                         .background(Capsule().fill(Color.orange.opacity(0.25))).foregroundStyle(.orange)
                 }
                 Spacer(minLength: 8)
-                if let d = r.published { Text(d, style: .date).font(.caption).foregroundStyle(.secondary) }
+                if let d = r.published { Text(d, style: .date).appFont(.caption).foregroundStyle(.secondary) }
             }
-            Text("What's new").font(.subheadline.weight(.semibold))
+            Text("What's new").appFont(.subheadline, .semibold)
             if notes.isEmpty {
-                Text("This release has no notes.").font(.subheadline).foregroundStyle(.secondary)
+                Text("This release has no notes.").appFont(.subheadline).foregroundStyle(.secondary)
             } else {
                 MarkdownView(blocks: MarkdownLite.parse(notes))
             }
             HStack(spacing: 10) {
                 Button { Haptics.tap(); UIApplication.shared.open(r.page) } label: {
-                    Label("Release page", systemImage: "safari").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                    Label("Release page", systemImage: "safari").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
                 }
                 .secondaryAction()
                 if let ipa = r.ipa {
                     Button { Haptics.tap(); UIApplication.shared.open(ipa) } label: {
-                        Label("Get the IPA", systemImage: "arrow.down.circle.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                        Label("Get the IPA", systemImage: "arrow.down.circle.fill").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
                     }
                     .primaryAction()
                 }
@@ -308,11 +308,11 @@ struct UpdateBanner: View {
                 HStack(spacing: 14) {
                     IconTile(symbol: "arrow.down.app.fill", tone: .brand, size: 38)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Update \(latest.tag) is available").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        Text("Tap to see what's new.").font(.footnote).foregroundStyle(.secondary)
+                        Text("Update \(latest.tag) is available").appFont(.subheadline, .semibold).foregroundStyle(.primary)
+                        Text("Tap to see what's new.").appFont(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary)
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .glassCard(cornerRadius: 22, interactive: true)

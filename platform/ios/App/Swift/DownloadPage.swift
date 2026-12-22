@@ -287,8 +287,8 @@ struct DownloadPage: View {
                 Circle().fill(LinearGradient(colors: [brand, brand.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 76, height: 76)
                 Image(systemName: icon).font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
             }
-            Text(title).font(.system(.title2, design: .rounded).weight(.bold)).multilineTextAlignment(.center)
-            Text(subtitle).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(title).appFont(.title2, .bold, design: .rounded).multilineTextAlignment(.center)
+            Text(subtitle).appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(22).frame(maxWidth: .infinity)
@@ -309,9 +309,9 @@ struct DownloadPage: View {
     private var progressCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(Int((d.fraction * 100).rounded())) %").font(.system(size: percentSize, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(Int((d.fraction * 100).rounded())) %").appFont(size: percentSize, .bold, design: .rounded).monospacedDigit()
                 Spacer()
-                if let speed = d.speed { Text(speed).font(.subheadline.weight(.semibold)).monospacedDigit() }
+                if let speed = d.speed { Text(speed).appFont(.subheadline, .semibold).monospacedDigit() }
             }
             MixBar(fraction: d.fraction, height: 12)
             if d.stepFraction == nil { HStack {
@@ -319,9 +319,9 @@ struct DownloadPage: View {
                 Spacer()
                 if let left = d.timeLeft { Text(left) }
             }
-            .font(.footnote).foregroundStyle(.secondary).monospacedDigit() }
+            .appFont(.footnote).foregroundStyle(.secondary).monospacedDigit() }
             if d.filesTotal > 0 {
-                Text("\(d.filesDone) of \(d.filesTotal) files").font(.footnote).foregroundStyle(.secondary)
+                Text("\(d.filesDone) of \(d.filesTotal) files").appFont(.footnote).foregroundStyle(.secondary)
             }
             if !d.fileLine.isEmpty {
                 Text(d.fileLine).font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(2)
@@ -334,7 +334,7 @@ struct DownloadPage: View {
     private func notice(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: .warn, size: 36)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Text(text).appFont(.subheadline).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -345,24 +345,24 @@ struct DownloadPage: View {
         VStack(spacing: 12) {
             if d.canPrepare {
                 Button { Haptics.tap(); d.prepareNow() } label: {
-                    Text("Prepare").font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    Text("Prepare").appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .primaryAction().tint(brand).controlSize(.large)
             }
             if d.canPrepare || d.prepared && !d.busy {
                 Button { Haptics.tap(); d.start() } label: {
-                    Text(startTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                    Text(startTitle).appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .secondaryAction().tint(brand2).disabled(d.busy)
             } else {
                 Button { Haptics.tap(); d.start() } label: {
-                    Text(startTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    Text(startTitle).appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .primaryAction().tint(brand).controlSize(.large).disabled(d.busy)
             }
             if d.busy && d.phase != .gate {
                 Button(role: .cancel) { d.stop() } label: {
-                    Text("Stop").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                    Text("Stop").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .secondaryAction().tint(brand2)
             }

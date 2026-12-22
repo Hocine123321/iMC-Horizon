@@ -49,7 +49,11 @@ struct RootView: View {
         .environment(\.brand2Deep, look.brand2Deep)
         .environment(\.lightweight, look.lightweight)
         .environment(\.blockStyle, look.blockStyle)
-        .onAppear { state.refresh(); UpdateChecker.shared.check() }
+        .environment(\.fontChoice, look.fontChoice)
+        // Text with no style of its own.
+        .environment(\.font, look.fontChoice == .system ? nil : look.fontChoice.font(.body))
+        .onAppear { state.refresh(); UpdateChecker.shared.check(); FontChrome.apply(look.fontChoice) }
+        .onChange(of: look.fontChoice) { FontChrome.apply($0) }
         .onChange(of: tab) { _ in state.refresh() }
         .onChange(of: path) { _ in state.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in state.refresh(); UpdateChecker.shared.check() }

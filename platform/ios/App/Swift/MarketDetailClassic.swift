@@ -86,9 +86,9 @@ struct MarketDetailPageClassic: View {
         HStack(spacing: 16) {
             ProjectIcon(kind: c.row.kind, url: c.row.iconURL, size: 84)
             VStack(alignment: .leading, spacing: 5) {
-                Text(c.title).font(.system(.title2, design: .rounded).weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                Text(c.byline).font(.subheadline).foregroundStyle(.secondary)
-                Text("\(MarketKind.name(c.row.kind))  ·  \(c.row.source)").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Text(c.title).appFont(.title2, .bold, design: .rounded).fixedSize(horizontal: false, vertical: true)
+                Text(c.byline).appFont(.subheadline).foregroundStyle(.secondary)
+                Text("\(MarketKind.name(c.row.kind))  ·  \(c.row.source)").appFont(.caption, .semibold).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
         }
@@ -103,17 +103,17 @@ struct MarketDetailPageClassic: View {
                 if prefs.confirmInstalls { confirmInstall = true } else { c.install() }
             } label: {
                 Label(c.buttonTitle, systemImage: c.installedVersion != nil && !c.canInstall ? "checkmark.circle.fill" : (c.refusal == nil ? "arrow.down.circle.fill" : "nosign"))
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    .appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
             }
             .primaryAction().tint(brand).controlSize(.large).disabled(!c.canInstall)
             if c.busy { MixBar(fraction: c.progress, height: 10) }
             if c.installedVersion != nil {
                 Button(role: .destructive) { confirmRemove = true } label: {
-                    Label("Remove", systemImage: "trash").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 42)
+                    Label("Remove", systemImage: "trash").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 42)
                 }
                 .secondaryAction().tint(brand2).disabled(c.busy)
             }
-            Text(statusLine).font(.footnote).foregroundStyle(statusColour).multilineTextAlignment(.center)
+            Text(statusLine).appFont(.footnote).foregroundStyle(statusColour).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -210,16 +210,16 @@ struct MarketDetailPageClassic: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { Haptics.select(); withAnimation(Motion.quick) { showChecks.toggle() } } label: {
                 HStack {
-                    Text("What the app checks").font(.headline)
+                    Text("What the app checks").appFont(.headline)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down").appFont(.subheadline, .semibold).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(showChecks ? 180 : 0))
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if showChecks {
-                Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(text).appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -230,16 +230,16 @@ struct MarketDetailPageClassic: View {
 
     private func fact(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary).frame(width: 92, alignment: .leading)
-            Text(value).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            Text(label).appFont(.subheadline).foregroundStyle(.secondary).frame(width: 92, alignment: .leading)
+            Text(value).appFont(.subheadline).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
     }
 
     private func textCard(_ title: String?, _ body: String, big: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let title { Text(title).font(.headline) }
-            Text(body).font(big ? .body.weight(.medium) : .subheadline).foregroundStyle(big ? .primary : .secondary)
+            if let title { Text(title).appFont(.headline) }
+            Text(body).appFont(big ? .body : .subheadline, big ? .medium : nil).foregroundStyle(big ? .primary : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -249,7 +249,7 @@ struct MarketDetailPageClassic: View {
     private func notice(_ text: String, warn: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: warn ? .warn : .bad, size: 36)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Text(text).appFont(.subheadline).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)

@@ -55,7 +55,7 @@ struct MediaSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !images.isEmpty {
-                Text("Preview").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4)
+                Text("Preview").appFont(.title2, .heavy, design: .rounded).padding(.horizontal, 4)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
@@ -68,7 +68,7 @@ struct MediaSection: View {
                 }
             }
             if !videos.isEmpty {
-                Text("Videos").font(.system(.title2, design: .rounded).weight(.heavy)).padding(.horizontal, 4).padding(.top, images.isEmpty ? 0 : 6)
+                Text("Videos").appFont(.title2, .heavy, design: .rounded).padding(.horizontal, 4).padding(.top, images.isEmpty ? 0 : 6)
                 GlassGroup {
                     ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
                         if index > 0 { Sep(inset: 16) }
@@ -98,7 +98,7 @@ struct MediaSection: View {
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(brand.opacity(0.35), lineWidth: 1))
             .overlay(alignment: .bottomLeading) {
                 if !image.title.isEmpty {
-                    Text(image.title).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(image.title).appFont(.caption, .semibold).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.ultraThinMaterial, in: Capsule()).padding(8)
                 }
@@ -153,7 +153,7 @@ struct MediaGrid: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(alignment: .bottomLeading) {
                 if !image.title.isEmpty {
-                    Text(image.title).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(image.title).appFont(.caption, .semibold).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.ultraThinMaterial, in: Capsule()).padding(6)
                 }
@@ -180,14 +180,14 @@ private struct MediaViewer: View {
                     VStack(spacing: 12) {
                         AsyncImage(url: image.url) { phase in
                             if let loaded = phase.image { loaded.resizable().scaledToFit() }
-                            else if phase.error != nil { Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary) }
+                            else if phase.error != nil { Image(systemName: "photo").appFont(.largeTitle).foregroundStyle(.secondary) }
                             else { ProgressView().tint(.white) }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         if !image.title.isEmpty || !image.caption.isEmpty {
                             VStack(spacing: 2) {
-                                if !image.title.isEmpty { Text(image.title).font(.subheadline.weight(.semibold)) }
-                                if !image.caption.isEmpty { Text(image.caption).font(.footnote).foregroundStyle(.white.opacity(0.7)) }
+                                if !image.title.isEmpty { Text(image.title).appFont(.subheadline, .semibold) }
+                                if !image.caption.isEmpty { Text(image.caption).appFont(.footnote).foregroundStyle(.white.opacity(0.7)) }
                             }
                             .multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 40)
                         }
@@ -197,7 +197,7 @@ private struct MediaViewer: View {
             }
             .tabViewStyle(.page(indexDisplayMode: images.count > 1 ? .automatic : .never))
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.headline).foregroundStyle(.white).padding(12)
+                Image(systemName: "xmark").appFont(.headline).foregroundStyle(.white).padding(12)
                     .background(.ultraThinMaterial, in: Circle())
             }
             .padding(16)

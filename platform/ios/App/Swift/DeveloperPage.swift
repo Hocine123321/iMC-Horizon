@@ -56,7 +56,7 @@ struct DeveloperPage: View {
                 prefs.devMode = false
                 dismiss()
             } label: {
-                Text("Turn off developer mode").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                Text("Turn off developer mode").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 44)
             }
             .secondaryAction().tint(brand)
             .padding(.top, 6)
@@ -67,9 +67,9 @@ struct DeveloperPage: View {
     /// (the same file, so the Files route still works), never in a build, never logged.
     private var appIDEditor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Use a different app ID").font(.body.weight(.semibold))
+            Text("Use a different app ID").appFont(.body, .semibold)
             Text("Sign-in uses the built-in app ID, so you do not need to set anything. If it stops working, paste another launcher's legacy app ID here. It stays on this phone and applies to the next sign-in.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Image(systemName: "key.fill").foregroundStyle(.secondary)
                 TextField("Paste the app ID", text: $idText)
@@ -85,26 +85,26 @@ struct DeveloperPage: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10).glassCapsule()
             if let idProblem {
-                Text(idProblem).font(.footnote).foregroundStyle(Palette.red).fixedSize(horizontal: false, vertical: true)
+                Text(idProblem).appFont(.footnote).foregroundStyle(Palette.red).fixedSize(horizontal: false, vertical: true)
             } else if let storedID {
                 Text("Saved: \(masked(storedID)). \(idSaved ? "Applies to the next sign-in." : "")")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .appFont(.footnote).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Button {
                     Haptics.tap()
                     if let s = UIPasteboard.general.string { idText = s.trimmingCharacters(in: .whitespacesAndNewlines); idProblem = nil }
-                } label: { Label("Paste", systemImage: "doc.on.clipboard").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
+                } label: { Label("Paste", systemImage: "doc.on.clipboard").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36) }
                     .secondaryAction().tint(brand)
                 Button { saveID() } label: {
-                    Label("Save", systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                    Label("Save", systemImage: "checkmark").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .primaryAction().tint(brand)
                 .disabled(idText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if storedID != nil {
                 Button(role: .destructive) { clearID() } label: {
-                    Text("Go back to the built-in app ID").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                    Text("Go back to the built-in app ID").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .secondaryAction().tint(Palette.red)
             }
@@ -144,9 +144,9 @@ struct DeveloperPage: View {
         HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: .warn)
             VStack(alignment: .leading, spacing: 4) {
-                Text("For developers and testers").font(.headline)
+                Text("For developers and testers").appFont(.headline)
                 Text("These features are unfinished or untested. They can crash the app or leave it on a blank screen.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -161,7 +161,7 @@ struct DeveloperPage: View {
     private func stateRow(_ symbol: String, _ tone: IconTile.Tone, _ title: String, _ value: String, _ kind: StatusPill.Kind) -> some View {
         HStack(spacing: 14) {
             IconTile(symbol: symbol, tone: tone)
-            Text(title).font(.body.weight(.semibold))
+            Text(title).appFont(.body, .semibold)
             Spacer(minLength: 8)
             StatusPill(kind: kind, text: value)
         }

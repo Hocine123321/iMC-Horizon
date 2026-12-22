@@ -14,8 +14,8 @@ struct ChoiceRow: View {
         HStack(spacing: 14) {
             IconTile(symbol: symbol, tone: tone)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
-                if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                Text(title).appFont(.body, .semibold)
+                if let detail { Text(detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             Picker(title, selection: $selection) {
@@ -98,11 +98,11 @@ struct ControlsTab: View {
                                 HStack(spacing: 14) {
                                     IconTile(symbol: "gamecontroller.fill", tone: controllerName == nil ? .neutral : .ok)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(controllerName ?? "No controller connected").font(.body.weight(.semibold))
+                                        Text(controllerName ?? "No controller connected").appFont(.body, .semibold)
                                         Text(controllerName == nil
                                              ? "Pair an Xbox, PlayStation or Switch controller in Settings > Bluetooth, then open the game."
                                              : "Ready. The on-screen buttons step aside while it plays, and come back when you touch the screen.")
-                                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                            .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 0)
                                 }
@@ -121,7 +121,7 @@ struct ControlsTab: View {
                                 ChoiceRow(symbol: "square.grid.2x2.fill", title: "Button pictures", detail: "Whose buttons the prompts show.", names: ["Automatic", "Xbox", "PlayStation", "Nintendo"], selection: pad.choice("glyphs", PadStore.glyphs, default: 0))
                             }
                             Text("More controller settings (button layout, deadzones, the radial menu) are in the game: Options > Controls > Controller Settings.")
-                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
+                                .appFont(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
                         }
                         FoldSection(folds, "performance", "Performance") {
                             GlassGroup {
@@ -153,11 +153,11 @@ struct ControlsTab: View {
                             }
                         }
                         Button(role: .destructive) { confirmReset = true } label: {
-                            Text("Reset game settings").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                            Text("Reset game settings").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .secondaryAction().tint(brand2).disabled(store.isDefault)
                         Text("These are the same settings as the game's iMC Settings page. Changes apply the next time the game starts.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
+                            .appFont(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 20)
                     }
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 40)
                 }
@@ -212,19 +212,19 @@ struct ControlsTab: View {
                 .allowsHitTesting(false)
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Button layout").font(.headline)
+                    Text("Button layout").appFont(.headline)
                     Text(preview.customised == 0 ? "The standard layout." : "\(preview.customised) button\(preview.customised == 1 ? "" : "s") moved or changed.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .appFont(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
             HStack(spacing: 12) {
                 Button { Haptics.tap(); editing = true } label: {
-                    Label("Edit buttons", systemImage: "hand.draw.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                    Label("Edit buttons", systemImage: "hand.draw.fill").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .primaryAction().tint(brand)
                 Button(role: .destructive) { confirmLayoutReset = true } label: {
-                    Image(systemName: "arrow.counterclockwise").font(.headline).frame(width: 46, height: 46)
+                    Image(systemName: "arrow.counterclockwise").appFont(.headline).frame(width: 46, height: 46)
                 }
                 .secondaryAction().tint(brand2).disabled(preview.customised == 0)
                 .accessibilityLabel("Reset the button layout")

@@ -101,11 +101,11 @@ struct PrepareGuidePage: View {
             } else {
                 VStack(spacing: 10) {
                     IconTile(symbol: "wifi.exclamationmark", tone: .warn, size: 56)
-                    Text("The guide could not be loaded").font(.system(.title3, design: .rounded).weight(.bold))
+                    Text("The guide could not be loaded").appFont(.title3, .bold, design: .rounded)
                     Text((guide.problem ?? "No connection.") + " It is read from GitHub when this page opens, so it needs a connection the first time.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     Button { Haptics.tap(); guide.refresh() } label: {
-                        Label("Try again", systemImage: "arrow.clockwise").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                        Label("Try again", systemImage: "arrow.clockwise").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                     }
                     .primaryAction().tint(brand)
                 }
@@ -113,7 +113,7 @@ struct PrepareGuidePage: View {
                 .glassCard(cornerRadius: 28)
             }
             Link(destination: PrepareGuide.page) {
-                Label("Open on GitHub", systemImage: "arrow.up.right.square").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                Label("Open on GitHub", systemImage: "arrow.up.right.square").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
             }
             .buttonStyle(.bordered).tint(brand)
         }
@@ -125,13 +125,13 @@ struct PrepareGuidePage: View {
     @ViewBuilder private var statusLine: some View {
         if guide.loading {
             Label("Checking for a newer version of the guide...", systemImage: "arrow.triangle.2.circlepath")
-                .font(.footnote).foregroundStyle(.secondary)
+                .appFont(.footnote).foregroundStyle(.secondary)
         } else if guide.problem != nil, let when = guide.fetched {
             Label("Offline. Showing the copy from \(when.formatted(date: .abbreviated, time: .shortened)).", systemImage: "wifi.slash")
-                .font(.footnote).foregroundStyle(.secondary)
+                .appFont(.footnote).foregroundStyle(.secondary)
         } else if let when = guide.fetched {
             Label("From GitHub, \(when.formatted(date: .abbreviated, time: .shortened)).", systemImage: "checkmark.circle")
-                .font(.footnote).foregroundStyle(.secondary)
+                .appFont(.footnote).foregroundStyle(.secondary)
         }
     }
 }

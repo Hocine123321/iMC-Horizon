@@ -148,6 +148,12 @@ If the flag is set but the files fail the check, the launcher opens instead of t
 - **Not there yet.** Exporting a folder as a zip (the Share swipe says so for folders), importing a
   folder, a backup copy offered before deleting a world, and Quick links to saves and packs.
 
+## Storage and Font (2026-12-22, not yet tried on a phone)
+
+- **Settings > Storage**: the app's total use, a bar split by part and the parts listed biggest first (app, game files, Minecraft download, worlds, packs, mods, screenshots, logs, cache, the rest). A part with a folder opens it in the file manager. It only reads.
+- **Settings > Look > Font**: System, Minecraft Java or Pixelify Sans, for the launcher only. Minecraft Java is not shipped: `MinecraftFont.swift` reads `font/include/default.json` and its bitmap pictures from the prepared game files and builds a font in the Caches folder, so it can be picked only once the game is on the phone.
+- **File manager fix**: folders and text files would not open, because the Settings stack's path was `[Route]` and ignored their routes.
+
 ## Not built yet
 
 Checked against the tree on 2026-12-06. The paragraphs under this list that describe upgrading winit, or refusing to start the launcher inside winit's run, are the 2026-11-09 options. The second of those was built later, behind Developer options (`IN_PROCESS_PLAY_DESIGN.md`, `HORIZON_CHANGES.md` section P).

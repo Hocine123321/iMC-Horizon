@@ -75,6 +75,9 @@ final class Prefs: ObservableObject {
     /// The optional Block style (flat stone, the picked accent colour, bevelled buttons). Off: the Liquid Glass look.
     @Published var blockStyle: Bool { didSet { LauncherFile.set("blockStyle", String(blockStyle)) } }
 
+    /// The launcher's typeface (AppFont.swift).
+    @Published var fontChoice: FontChoice { didSet { LauncherFile.set("font", fontChoice.rawValue) } }
+
     // Game
     @Published var opensGameDirectly: Bool { didSet { HZLauncherModel.shared()!.opensGameDirectly = opensGameDirectly } }
     /// Play without closing the app. On by default (since v3.0); turn it off if the game does not start. Read by main.m at
@@ -138,6 +141,7 @@ final class Prefs: ObservableObject {
         lightweight = LauncherFile.flag("lightweight", default: false)
         lightweightAuto = LauncherFile.flag("lightweightAuto", default: true)
         blockStyle = LauncherFile.flag("blockStyle", default: false)
+        fontChoice = FontChoice(rawValue: LauncherFile.get("font") ?? "") ?? .system
         opensGameDirectly = HZLauncherModel.shared()!.opensGameDirectly
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
         checkUpdates = LauncherFile.flag("checkUpdates", default: true)
@@ -168,6 +172,7 @@ final class Prefs: ObservableObject {
         lightweight = false
         lightweightAuto = true
         blockStyle = false
+        fontChoice = .system
         highRefresh = true
         confirmPlay = true
         keepAwake = true
@@ -197,6 +202,7 @@ final class AccentLook: ObservableObject {
     @Published private(set) var colour2: UInt32
     @Published private(set) var lightweight: Bool
     @Published private(set) var blockStyle: Bool
+    @Published private(set) var fontChoice: FontChoice
     private var watch: AnyCancellable?
     private var powerWatch: AnyCancellable?
     private init() {
@@ -204,6 +210,7 @@ final class AccentLook: ObservableObject {
         colour2 = Prefs.shared.colour2
         lightweight = Self.resolve()
         blockStyle = Prefs.shared.blockStyle
+        fontChoice = Prefs.shared.fontChoice
         watch = Prefs.shared.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sync() }
@@ -221,6 +228,7 @@ final class AccentLook: ObservableObject {
         let l = Self.resolve()
         if l != lightweight { lightweight = l }
         if p.blockStyle != blockStyle { blockStyle = p.blockStyle }
+        if p.fontChoice != fontChoice { fontChoice = p.fontChoice }
     }
     // The Block style uses the picked colour pair like the glass look does (it used to be pinned to redstone red).
     var brand: Color { Palette.dynamic(hex: colour1) }

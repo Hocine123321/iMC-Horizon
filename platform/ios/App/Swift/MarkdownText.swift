@@ -169,23 +169,23 @@ struct MarkdownView: View {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .heading(let level, let t):
-                    inline(t).font(level <= 1 ? .title3.weight(.bold) : level == 2 ? .headline : .subheadline.weight(.semibold)).padding(.top, 4)
+                    inline(t).appFont(level <= 1 ? .title3 : level == 2 ? .headline : .subheadline, level <= 1 ? .bold : level == 2 ? nil : .semibold).padding(.top, 4)
                 case .paragraph(let t):
-                    inline(t).font(.subheadline).foregroundStyle(.secondary)
+                    inline(t).appFont(.subheadline).foregroundStyle(.secondary)
                 case .bullet(let level, let t):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\u{2022}").foregroundStyle(.secondary)
-                        inline(t).font(.subheadline).foregroundStyle(.secondary)
+                        inline(t).appFont(.subheadline).foregroundStyle(.secondary)
                     }.padding(.leading, CGFloat(level) * 14)
                 case .numbered(let n, let t):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(n).").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                        inline(t).font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(n).").appFont(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        inline(t).appFont(.subheadline).foregroundStyle(.secondary)
                     }
                 case .quote(let t):
                     HStack(spacing: 10) {
                         Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 3)
-                        inline(t).font(.subheadline.italic()).foregroundStyle(.secondary)
+                        inline(t).appFont(.subheadline).italic().foregroundStyle(.secondary)
                     }
                 case .code(let t):
                     Text(t).font(.system(size: 12, design: .monospaced)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -218,9 +218,9 @@ struct DescriptionCard: View {
         let blocks = MarkdownLite.parse(source)
         let (shown, cut) = MarkdownLite.preview(blocks, limit: limit)
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
+            Text(title).appFont(.headline)
             if blocks.isEmpty {
-                if loading { HStack(spacing: 8) { ProgressView(); Text("Loading...").font(.subheadline).foregroundStyle(.secondary) } }
+                if loading { HStack(spacing: 8) { ProgressView(); Text("Loading...").appFont(.subheadline).foregroundStyle(.secondary) } }
             } else {
                 MarkdownView(blocks: expanded ? blocks : shown)
                     .mask {
@@ -233,7 +233,7 @@ struct DescriptionCard: View {
                 if cut {
                     Button { Haptics.select(); withAnimation(Motion.quick) { expanded.toggle() } } label: {
                         Label(expanded ? "Show less" : "Expand", systemImage: expanded ? "chevron.up" : "chevron.down")
-                            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 38)
+                            .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 38)
                     }
                     .secondaryAction()
                 }

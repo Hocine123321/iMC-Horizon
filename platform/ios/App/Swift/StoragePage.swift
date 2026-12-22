@@ -155,22 +155,22 @@ struct StoragePage: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("iMC Horizon").font(.title3.weight(.semibold))
+                Text("iMC Horizon").appFont(.title3, .semibold)
                 Spacer(minLength: 8)
-                Text(sizes == nil ? "Measuring..." : "\(ByteText.string(total)) used").font(.headline).foregroundStyle(.secondary)
+                Text(sizes == nil ? "Measuring..." : "\(ByteText.string(total)) used").appFont(.headline).foregroundStyle(.secondary)
             }
             bar
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading, spacing: 6) {
                 ForEach(rows, id: \.kind) { row in
                     HStack(spacing: 6) {
                         Circle().fill(row.kind.colour).frame(width: 9, height: 9)
-                        Text(row.kind.title).font(.caption).lineLimit(1)
+                        Text(row.kind.title).appFont(.caption).lineLimit(1)
                     }
                 }
             }
             if capacity > 0 {
                 Text("\(ByteText.string(free)) free of \(ByteText.string(capacity)) on this phone.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .appFont(.footnote).foregroundStyle(.secondary)
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
@@ -199,12 +199,12 @@ struct StoragePage: View {
         let content = HStack(spacing: 12) {
             Circle().fill(kind.colour).frame(width: 12, height: 12)
             VStack(alignment: .leading, spacing: 2) {
-                Text(kind.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(kind.detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(kind.title).appFont(.body, .semibold).foregroundStyle(.primary)
+                Text(kind.detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Text(ByteText.string(bytes)).font(.subheadline).foregroundStyle(.secondary)
-            if folder != nil { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+            Text(ByteText.string(bytes)).appFont(.subheadline).foregroundStyle(.secondary)
+            if folder != nil { Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .contentShape(Rectangle())

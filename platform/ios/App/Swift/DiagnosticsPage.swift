@@ -64,7 +64,7 @@ struct DiagnosticsPage: View {
                         Button { Haptics.tap(); withAnimation(Motion.smooth) { showAllChecks.toggle() } } label: {
                             Label(showAllChecks ? "Hide the checks that passed" : "Show all \(runner.results.count) checks",
                                   systemImage: showAllChecks ? "chevron.up" : "chevron.down")
-                                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                                .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
                         }
                         .secondaryAction()
                     }
@@ -114,11 +114,11 @@ struct DiagnosticsPage: View {
                 Circle().fill(LinearGradient(colors: [brand, brand.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 72, height: 72)
                 Image(systemName: summarySymbol).font(.system(size: 32, weight: .semibold)).foregroundStyle(.white)
             }
-            Text(summaryTitle).font(.system(.title2, design: .rounded).weight(.bold)).multilineTextAlignment(.center)
-            Text(summaryDetail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(summaryTitle).appFont(.title2, .bold, design: .rounded).multilineTextAlignment(.center)
+            Text(summaryDetail).appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if runner.running {
                 MixBar(fraction: runner.total == 0 ? 0 : Double(runner.done) / Double(runner.total), height: 10)
-                Text("\(runner.done) of \(runner.total) checks").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                Text("\(runner.done) of \(runner.total) checks").appFont(.footnote).foregroundStyle(.secondary).monospacedDigit()
             } else if runner.finished != nil {
                 HStack(spacing: 8) {
                     StatusPill(kind: .ok, text: "\(runner.passes) fine")
@@ -127,7 +127,7 @@ struct DiagnosticsPage: View {
                 }
             }
             Button { Haptics.tap(); runner.run() } label: {
-                Label(runner.finished == nil ? "Run the check-up" : "Run again", systemImage: "stethoscope").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+                Label(runner.finished == nil ? "Run the check-up" : "Run again", systemImage: "stethoscope").appFont(.headline).frame(maxWidth: .infinity, minHeight: 50)
             }
             .primaryAction().tint(brand).controlSize(.large).disabled(runner.running)
         }
@@ -159,11 +159,11 @@ struct DiagnosticsPage: View {
 
     private var adviceCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("What to do", systemImage: "lightbulb.fill").font(.headline)
+            Label("What to do", systemImage: "lightbulb.fill").appFont(.headline)
             ForEach(advice) { r in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(r.title).font(.subheadline.weight(.semibold))
-                    Text(r.advice ?? "").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(r.title).appFont(.subheadline, .semibold)
+                    Text(r.advice ?? "").appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -175,12 +175,12 @@ struct DiagnosticsPage: View {
         HStack(alignment: .top, spacing: 12) {
             statusIcon(r.status).frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 3) {
-                Text(r.title).font(.body.weight(.semibold))
-                if r.status == .pending { Text("Waiting").font(.footnote).foregroundStyle(.tertiary) }
-                else if r.status == .running { Text("Checking...").font(.footnote).foregroundStyle(.secondary) }
-                else { Text(r.detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                Text(r.title).appFont(.body, .semibold)
+                if r.status == .pending { Text("Waiting").appFont(.footnote).foregroundStyle(.tertiary) }
+                else if r.status == .running { Text("Checking...").appFont(.footnote).foregroundStyle(.secondary) }
+                else { Text(r.detail).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
                 if let a = r.advice, r.status == .warn || r.status == .fail {
-                    Text(a).font(.footnote.weight(.medium)).foregroundStyle(r.status == .fail ? brand2 : Palette.warn).fixedSize(horizontal: false, vertical: true)
+                    Text(a).appFont(.footnote, .medium).foregroundStyle(r.status == .fail ? brand2 : Palette.warn).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
@@ -191,12 +191,12 @@ struct DiagnosticsPage: View {
 
     @ViewBuilder private func statusIcon(_ s: CheckStatus) -> some View {
         switch s {
-        case .pass: Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Palette.ok)
-        case .warn: Image(systemName: "exclamationmark.triangle.fill").font(.title3).foregroundStyle(Palette.warn)
-        case .fail: Image(systemName: "xmark.octagon.fill").font(.title3).foregroundStyle(brand2)
-        case .info: Image(systemName: "info.circle.fill").font(.title3).foregroundStyle(brand)
+        case .pass: Image(systemName: "checkmark.circle.fill").appFont(.title3).foregroundStyle(Palette.ok)
+        case .warn: Image(systemName: "exclamationmark.triangle.fill").appFont(.title3).foregroundStyle(Palette.warn)
+        case .fail: Image(systemName: "xmark.octagon.fill").appFont(.title3).foregroundStyle(brand2)
+        case .info: Image(systemName: "info.circle.fill").appFont(.title3).foregroundStyle(brand)
         case .running: ProgressView()
-        case .pending: Image(systemName: "circle").font(.title3).foregroundStyle(.tertiary)
+        case .pending: Image(systemName: "circle").appFont(.title3).foregroundStyle(.tertiary)
         }
     }
 
@@ -214,7 +214,7 @@ struct DiagnosticsPage: View {
                 }.buttonStyle(.press)
             }
             if showAdvanced { advancedTools }
-            if let note { Text(note).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            if let note { Text(note).appFont(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
         }
     }
 

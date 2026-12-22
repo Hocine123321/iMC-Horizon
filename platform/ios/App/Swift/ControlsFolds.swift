@@ -54,9 +54,9 @@ struct FoldSection<Content: View>: View {
         VStack(spacing: 10) {
             Button { Haptics.select(); withAnimation(Motion.quick) { folds.toggle(id) } } label: {
                 HStack {
-                    Text(title.uppercased()).font(.footnote.weight(.semibold)).tracking(1.1).foregroundStyle(.secondary)
+                    Text(title.uppercased()).appFont(.footnote, .semibold).tracking(1.1).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down").appFont(.footnote, .bold).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(closed ? -90 : 0))
                 }
                 .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)

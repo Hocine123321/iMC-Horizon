@@ -87,27 +87,27 @@ struct GameFilesPage: View {
             if c.busy { importCard }
             NavigationLink(destination: PrepareGuidePage()) {
                 Label("How to prepare the files", systemImage: "questionmark.circle")
-                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                    .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
             }
             .secondaryAction()
             VStack(spacing: 12) {
                 Button { Haptics.tap(); picking = true } label: {
-                    Label("Import a folder", systemImage: "square.and.arrow.down").font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    Label("Import a folder", systemImage: "square.and.arrow.down").appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .primaryAction().tint(brand).controlSize(.large).disabled(c.busy)
                 HStack(spacing: 12) {
                     // The real check: every game file the preparation recorded, not only that the manifest reads.
                     Button { Haptics.tap(); if case .ready = c.state { verify.start(resources: c.resourcesPath) } else { c.check() } } label: {
-                        Label("Verify", systemImage: "checkmark.seal").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                        Label("Verify", systemImage: "checkmark.seal").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                     }
                     .secondaryAction().disabled(c.busy || verify.isRunning)
                     Button(role: .destructive) { confirmDelete = true } label: {
-                        Label("Delete", systemImage: "trash").font(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                        Label("Delete", systemImage: "trash").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
                     }
                     .secondaryAction().tint(brand2).disabled(c.busy || c.items == 0)
                 }
                 Button { showInFiles() } label: {
-                    Label("Show in the Files app", systemImage: "folder").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+                    Label("Show in the Files app", systemImage: "folder").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
                 }
                 .secondaryAction()
             }
@@ -130,8 +130,8 @@ struct GameFilesPage: View {
         let (title, detail, tone, symbol) = words
         return VStack(spacing: 12) {
             IconTile(symbol: symbol, tone: tone, size: 56)
-            Text(title).font(.system(.title3, design: .rounded).weight(.bold))
-            Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(title).appFont(.title3, .bold, design: .rounded)
+            Text(detail).appFont(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if case .ready = c.state {
                 HStack(spacing: 10) {
                     StatusPill(kind: .info, text: ByteText.string(c.size))
@@ -145,17 +145,17 @@ struct GameFilesPage: View {
             if let report = verify.failed {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(report.serious.prefix(6).enumerated()), id: \.offset) { _, p in
-                        Text("• " + p.line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text("• " + p.line).appFont(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    if report.serious.count > 6 { Text("and \(report.serious.count - 6) more").font(.caption).foregroundStyle(.tertiary) }
+                    if report.serious.count > 6 { Text("and \(report.serious.count - 6) more").appFont(.caption).foregroundStyle(.tertiary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let report = verify.report, !report.notes.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Optional parts that are not there").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Optional parts that are not there").appFont(.caption, .semibold).foregroundStyle(.secondary)
                     ForEach(Array(report.notes.enumerated()), id: \.offset) { _, p in
-                        Text("• " + p.name).font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                        Text("• " + p.name).appFont(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,7 +180,7 @@ struct GameFilesPage: View {
 
     private var importCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Importing").font(.headline)
+            Text("Importing").appFont(.headline)
             MixBar(fraction: c.fraction, height: 12)
             Text(c.current).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
         }
@@ -190,9 +190,9 @@ struct GameFilesPage: View {
 
     private var helpCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Where they live").font(.headline)
+            Text("Where they live").appFont(.headline)
             Text("Files > On My iPhone > iMC Horizon > Horizon > resources. Pick the folder that has horizon-resources.json in it, or the folder above it; the import copies it into place, and Verify checks every file against the list the preparation made.")
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .appFont(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 24)
