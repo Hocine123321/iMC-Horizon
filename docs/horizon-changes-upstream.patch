@@ -5357,10 +5357,10 @@ index 00000000..0e9b2328
 +}
 diff --git a/crates/horizon-client-input/src/touch_editor_tools.rs b/crates/horizon-client-input/src/touch_editor_tools.rs
 new file mode 100644
-index 00000000..73f07e87
+index 00000000..83e896be
 --- /dev/null
 +++ b/crates/horizon-client-input/src/touch_editor_tools.rs
-@@ -0,0 +1,894 @@
+@@ -0,0 +1,912 @@
 +//! The touch controls editor's tools, as pure data: snapping a dragged button, finding buttons
 +//! that overlap or leave the safe area, and the named layouts (presets). No winit, no game state,
 +//! so every rule is tested here.
@@ -5497,9 +5497,17 @@ index 00000000..73f07e87
 +    out
 +}
 +
-+/// The built-in layouts, by name. A layout is a nudge from the default (`touch_layout`), so
-+/// each is a few moves.
-+pub const BUILT_IN: [&str; 5] = ["Default", "Left-handed", "Compact", "Bedrock", "Big thumbs"];
++/// The built-in layouts, by name. "Default" is what a player starts with
++/// (`ControlLayout::factory`) and "Horizon" the untouched one. The rest are a few moves each
++/// from the untouched one.
++pub const BUILT_IN: [&str; 6] = [
++    "Default",
++    "Horizon",
++    "Left-handed",
++    "Compact",
++    "Bedrock",
++    "Big thumbs",
++];
 +
 +/// Whether built-in layout `name` is made for Bedrock style world controls (a tap places, so
 +/// there is no Use button). Applying it also switches that setting on.
@@ -5511,7 +5519,8 @@ index 00000000..73f07e87
 +pub fn built_in(name: &str) -> Option<ControlLayout> {
 +    let mut l = ControlLayout::default();
 +    match name {
-+        "Default" => {}
++        "Default" => l = ControlLayout::factory(),
++        "Horizon" => {}
 +        // The movement and look sides swap: the action buttons go left, the pause row stays.
 +        "Left-handed" => {
 +            for (i, dx) in [
@@ -5809,7 +5818,8 @@ index 00000000..73f07e87
 +        for name in BUILT_IN {
 +            assert!(built_in(name).is_some(), "{name}");
 +        }
-+        assert!(built_in("Default").unwrap().is_default());
++        assert_eq!(built_in("Default"), Some(ControlLayout::factory()));
++        assert!(built_in("Horizon").unwrap().is_default());
 +        assert!(built_in("nope").is_none());
 +        assert_eq!(SLOTS, COUNT);
 +    }
@@ -5944,7 +5954,15 @@ index 00000000..73f07e87
 +        p.save("mine", &ControlLayout::default());
 +        assert_eq!(
 +            p.names(),
-+            vec!["Default", "Left-handed", "Compact", "Bedrock", "Big thumbs", "mine"]
++            vec![
++                "Default",
++                "Horizon",
++                "Left-handed",
++                "Compact",
++                "Bedrock",
++                "Big thumbs",
++                "mine"
++            ]
 +        );
 +    }
 +
@@ -6257,10 +6275,10 @@ index 00000000..73f07e87
 +}
 diff --git a/crates/horizon-client-input/src/touch_extras.rs b/crates/horizon-client-input/src/touch_extras.rs
 new file mode 100644
-index 00000000..420641cf
+index 00000000..13af60b7
 --- /dev/null
 +++ b/crates/horizon-client-input/src/touch_extras.rs
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,396 @@
 +//! The extra on-screen buttons: Chat, F3, F2, View and two keys the player picks.
 +//!
 +//! Each one presses a key of the game, by the name of the binding, so the player's own choice
@@ -6270,9 +6288,14 @@ index 00000000..420641cf
 +//!
 +//! Pure: the file's text, the names and the checks. The game presses the key
 +//! (`horizon-client`). Kept in `horizon-imc-buttons.txt`, written only once something is changed.
++//!
++//! iMC (iOS): without that file the player gets [`Extras::factory`]: Chat, F3, F2 and View on.
 +
 +/// The file, beside `options.txt`.
 +pub const FILE: &str = "horizon-imc-buttons.txt";
++
++/// iMC (iOS): the buttons a player starts with, in the file's own words.
++pub const FACTORY: &str = "chat:on\ndebug:on\nshot:on\nview:on\nkey1.key:key.keyboard.v\n";
 +
 +/// One of the extra buttons.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6344,6 +6367,11 @@ index 00000000..420641cf
 +}
 +
 +impl Extras {
++    /// The buttons a player starts with ([`FACTORY`]).
++    pub fn factory() -> Self {
++        Self::parse(FACTORY)
++    }
++
 +    pub fn is_on(&self, e: Extra) -> bool {
 +        self.on[e.index()]
 +    }
@@ -6516,6 +6544,14 @@ index 00000000..420641cf
 +    use super::*;
 +
 +    #[test]
++    fn chat_is_on_from_the_start_and_the_factory_buttons_read_back() {
++        let factory = Extras::factory();
++        assert!(factory.is_on(Extra::Chat));
++        assert!(!factory.is_on(Extra::Key1));
++        assert_eq!(factory.serialize(), FACTORY);
++    }
++
++    #[test]
 +    fn nothing_is_on_until_the_player_switches_it_on() {
 +        let extras = Extras::default();
 +        assert!(extras.is_default());
@@ -6641,10 +6677,10 @@ index 00000000..420641cf
 +}
 diff --git a/crates/horizon-client-input/src/touch_layout.rs b/crates/horizon-client-input/src/touch_layout.rs
 new file mode 100644
-index 00000000..7086586b
+index 00000000..b8d0106c
 --- /dev/null
 +++ b/crates/horizon-client-input/src/touch_layout.rs
-@@ -0,0 +1,737 @@
+@@ -0,0 +1,783 @@
 +//! The player's own arrangement of the on-screen buttons, as pure data: no winit, no game state.
 +//!
 +//! Each button keeps only what the player changed, as a nudge from where the layout puts it
@@ -6656,7 +6692,11 @@ index 00000000..7086586b
 +//! - a saved layout still fits another phone or a turned screen (fractions, not pixels).
 +//!
 +//! The file is `horizon-touch-layout.txt` beside `horizon-imc.txt`: one line per button,
-+//! `name:dx,dy,scale,opacity,shown`, written only when something differs from the default.
++//! `name:dx,dy,scale,opacity,shown`, naming only the buttons that are moved or changed.
++//!
++//! iMC (iOS): a player who has no file gets [`ControlLayout::factory`], and Reset goes back to
++//! it. `ControlLayout::default()` is still the untouched layout the file's lines are relative to,
++//! so a file saved before the factory layout existed reads as it always did.
 +
 +/// How many buttons can be arranged (the nine pads, Back, the six extras, and the menu buttons
 +/// Cursor and Shift).
@@ -6779,6 +6819,32 @@ index 00000000..7086586b
 +    }
 +}
 +
++/// iMC (iOS): the layout a player starts with, in the file's own words. The launcher carries the
++/// same lines (`ControlsModel.swift`, `TouchLayoutFile.factoryText`), and
++/// `platform/ios/tests/touch_factory_check.py` holds the two together.
++///
++/// It was arranged with Screen margin at None. The nudges here are measured from the default
++/// margin (Normal) instead, so that with the default settings every button lands where it was put.
++pub const FACTORY: &str = "\
++jump:-0.0044,0.0292,1.058,1.000,true
++sneak:0.0018,0.1007,0.800,1.000,true
++run:0.0558,-0.3417,1.000,1.000,false
++use:-0.0044,-0.0167,1.000,1.000,true
++pause:-0.0207,-0.0276,1.092,1.000,true
++prev:-0.0248,0.7180,0.800,0.500,true
++next:0.0198,0.7180,0.800,0.500,true
++drop:0.1149,-0.0324,1.000,1.000,true
++inv:-0.1755,0.8400,0.750,1.000,true
++back:0.0361,0.1084,1.000,1.000,true
++chat:-0.0250,0.0017,1.000,1.000,true
++debug:0.1319,-0.2974,1.000,1.000,true
++shot:0.0557,-0.4124,1.000,1.000,true
++view:0.2080,-0.5274,1.000,1.000,true
++key1:0.5980,-0.5274,1.000,1.000,true
++cursor:-0.0200,0.7000,1.000,1.000,true
++shift:0.0361,-0.1283,1.000,1.000,true
++";
++
 +/// The arrangement of every button.
 +#[derive(Clone, Debug, PartialEq)]
 +pub struct ControlLayout {
@@ -6803,15 +6869,21 @@ index 00000000..7086586b
 +        self.slots.iter().all(Slot::is_default)
 +    }
 +
-+    /// Back to the default arrangement.
-+    pub fn reset(&mut self) {
-+        *self = ControlLayout::default();
++    /// The layout a player starts with ([`FACTORY`]).
++    pub fn factory() -> Self {
++        Self::parse(FACTORY)
 +    }
 +
-+    /// One button back to its default.
++    /// Back to the layout a player starts with.
++    pub fn reset(&mut self) {
++        *self = ControlLayout::factory();
++    }
++
++    /// One button back to where it starts.
 +    pub fn reset_slot(&mut self, index: usize) {
-+        if let Some(s) = self.slots.get_mut(index) {
-+            *s = Slot::default();
++        let factory = ControlLayout::factory();
++        if let (Some(s), Some(start)) = (self.slots.get_mut(index), factory.slots.get(index)) {
++            *s = *start;
 +        }
 +    }
 +
@@ -7362,16 +7434,26 @@ index 00000000..7086586b
 +
 +    #[test]
 +    fn reset_puts_back_one_button_or_all() {
++        let factory = ControlLayout::factory();
 +        let mut layout = ControlLayout::default();
 +        layout.slots[0].scale = 2.0;
 +        layout.slots[3].dx = 0.2;
 +        layout.reset_slot(0);
-+        assert!(layout.slots[0].is_default() && !layout.slots[3].is_default());
++        assert_eq!(layout.slots[0], factory.slots[0]);
++        assert_eq!(layout.slots[3].dx, 0.2);
 +        layout.reset();
-+        assert!(layout.is_default());
++        assert_eq!(layout, factory);
 +        // An index past the end is not an error.
 +        layout.reset_slot(99);
 +        assert_eq!(layout.slot(99), Slot::default());
++    }
++
++    #[test]
++    fn every_line_of_the_factory_layout_is_read_and_written_back() {
++        let factory = ControlLayout::factory();
++        assert_eq!(factory.serialize(), FACTORY);
++        assert!(!factory.slots[2].shown, "Run starts hidden");
++        assert!(factory.slots[EXTRA_FIRST].shown, "Chat starts shown");
 +    }
 +
 +    #[test]
@@ -9082,7 +9164,7 @@ index 49c330a1..3f6634f8 100644
          Page::SplitProfiles => "horizon.pages.split_profiles.tooltip",
          Page::ShaderPacks => "horizon.pages.shader_packs.tooltip",
 diff --git a/crates/horizon-client-render/src/settings.rs b/crates/horizon-client-render/src/settings.rs
-index 8528dc51..a1ebd377 100644
+index 8528dc51..ceade1f8 100644
 --- a/crates/horizon-client-render/src/settings.rs
 +++ b/crates/horizon-client-render/src/settings.rs
 @@ -249,6 +249,16 @@ pub struct Settings {
@@ -9107,9 +9189,9 @@ index 8528dc51..a1ebd377 100644
              controller: Default::default(),
              extras: Default::default(),
 +            imc: Default::default(),
-+            touch_layout: Default::default(),
++            touch_layout: horizon_client_input::touch_layout::ControlLayout::factory(),
 +            touch_calibration: Default::default(),
-+            touch_extras: Default::default(),
++            touch_extras: horizon_client_input::touch_extras::Extras::factory(),
 +            touch_presets: Default::default(),
              mods: Default::default(),
              shader_packs: Vec::new(),
@@ -9135,7 +9217,7 @@ index 8528dc51..a1ebd377 100644
 +        self.touch_layout = fs::read_to_string(dir.join(horizon_client_input::touch_layout::FILE))
 +            .ok()
 +            .map(|text| horizon_client_input::touch_layout::ControlLayout::parse(&text))
-+            .unwrap_or_default();
++            .unwrap_or_else(horizon_client_input::touch_layout::ControlLayout::factory);
 +        self.touch_calibration =
 +            fs::read_to_string(dir.join(horizon_client_input::touch_calibration::FILE))
 +                .ok()
@@ -9144,7 +9226,7 @@ index 8528dc51..a1ebd377 100644
 +        self.touch_extras = fs::read_to_string(dir.join(horizon_client_input::touch_extras::FILE))
 +            .ok()
 +            .map(|text| horizon_client_input::touch_extras::Extras::parse(&text))
-+            .unwrap_or_default();
++            .unwrap_or_else(horizon_client_input::touch_extras::Extras::factory);
 +        self.touch_presets =
 +            fs::read_to_string(dir.join(horizon_client_input::touch_editor_tools::FILE))
 +                .ok()
@@ -9171,7 +9253,7 @@ index 8528dc51..a1ebd377 100644
 +                fs::read_to_string(dir.join(horizon_client_input::touch_layout::FILE)).ok()
 +            })
 +            .map(|text| horizon_client_input::touch_layout::ControlLayout::parse(&text))
-+            .unwrap_or_default();
++            .unwrap_or_else(horizon_client_input::touch_layout::ControlLayout::factory);
 +        let touch_calibration = path
 +            .parent()
 +            .and_then(|dir| {
@@ -9185,7 +9267,7 @@ index 8528dc51..a1ebd377 100644
 +                fs::read_to_string(dir.join(horizon_client_input::touch_extras::FILE)).ok()
 +            })
 +            .map(|text| horizon_client_input::touch_extras::Extras::parse(&text))
-+            .unwrap_or_default();
++            .unwrap_or_else(horizon_client_input::touch_extras::Extras::factory);
 +        let touch_presets = path
 +            .parent()
 +            .and_then(|dir| {
@@ -9225,9 +9307,9 @@ index 8528dc51..a1ebd377 100644
              controller: Default::default(),
              extras: Default::default(),
 +            imc: Default::default(),
-+            touch_layout: Default::default(),
++            touch_layout: horizon_client_input::touch_layout::ControlLayout::factory(),
 +            touch_calibration: Default::default(),
-+            touch_extras: Default::default(),
++            touch_extras: horizon_client_input::touch_extras::Extras::factory(),
 +            touch_presets: Default::default(),
              mods: Default::default(),
              shader_packs: Vec::new(),
@@ -9244,7 +9326,7 @@ index 8528dc51..a1ebd377 100644
              mods: self.mods.clone(),
              video_modes: self.video_modes.clone(),
              ..parsed
-@@ -824,6 +927,27 @@ impl Settings {
+@@ -824,6 +927,31 @@ impl Settings {
              extras.emote_key = self.keys.get("key.emote").to_owned();
              extras.fullbright_key = self.keys.get("key.fullbright").to_owned();
              extras.save(dir);
@@ -9254,7 +9336,9 @@ index 8528dc51..a1ebd377 100644
 +                let _ = fs::write(imc_path, self.imc.serialize());
 +            }
 +            let layout_path = dir.join(horizon_client_input::touch_layout::FILE);
-+            if !self.touch_layout.is_default() || layout_path.exists() {
++            if self.touch_layout != horizon_client_input::touch_layout::ControlLayout::factory()
++                || layout_path.exists()
++            {
 +                let _ = fs::write(layout_path, self.touch_layout.serialize());
 +            }
 +            let calibration_path = dir.join(horizon_client_input::touch_calibration::FILE);
@@ -9262,7 +9346,9 @@ index 8528dc51..a1ebd377 100644
 +                let _ = fs::write(calibration_path, self.touch_calibration.to_text());
 +            }
 +            let extras_path = dir.join(horizon_client_input::touch_extras::FILE);
-+            if !self.touch_extras.is_default() || extras_path.exists() {
++            if self.touch_extras != horizon_client_input::touch_extras::Extras::factory()
++                || extras_path.exists()
++            {
 +                let _ = fs::write(extras_path, self.touch_extras.serialize());
 +            }
 +            let presets_path = dir.join(horizon_client_input::touch_editor_tools::FILE);
