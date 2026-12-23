@@ -7,9 +7,14 @@
 //!
 //! Pure: the file's text, the names and the checks. The game presses the key
 //! (`horizon-client`). Kept in `horizon-imc-buttons.txt`, written only once something is changed.
+//!
+//! iMC (iOS): without that file the player gets [`Extras::factory`]: Chat, F3, F2 and View on.
 
 /// The file, beside `options.txt`.
 pub const FILE: &str = "horizon-imc-buttons.txt";
+
+/// iMC (iOS): the buttons a player starts with, in the file's own words.
+pub const FACTORY: &str = "chat:on\ndebug:on\nshot:on\nview:on\nkey1.key:key.keyboard.v\n";
 
 /// One of the extra buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +86,11 @@ pub struct Extras {
 }
 
 impl Extras {
+    /// The buttons a player starts with ([`FACTORY`]).
+    pub fn factory() -> Self {
+        Self::parse(FACTORY)
+    }
+
     pub fn is_on(&self, e: Extra) -> bool {
         self.on[e.index()]
     }
@@ -251,6 +261,14 @@ pub fn valid_key_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_is_on_from_the_start_and_the_factory_buttons_read_back() {
+        let factory = Extras::factory();
+        assert!(factory.is_on(Extra::Chat));
+        assert!(!factory.is_on(Extra::Key1));
+        assert_eq!(factory.serialize(), FACTORY);
+    }
 
     #[test]
     fn nothing_is_on_until_the_player_switches_it_on() {

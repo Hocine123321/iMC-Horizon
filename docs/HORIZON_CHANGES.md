@@ -798,6 +798,19 @@ Why: the shader packs of section W are written for the shader API of upstream `6
 
 **Risk:** high for a change of this size, and not seen on a phone: it compiles in CI or it does not, and the stack budget (760 KB, `tools/check_stack_budget.py`) is measured by CI. **Re-apply** next time with the same method (section G): merge the new pristine commit, resolve the flagged files from this table.
 
+## Y. The layout a player starts with (2026-12-23)
+
+The owner's own arrangement is now the default, with Chat, F3, F2 and View on (Chat was off, and players could not find it). The owner arranged it with Screen margin at None; `FACTORY` holds it measured from the default margin, so a new player with default settings sees the same places.
+
+| File | Change |
+|---|---|
+| `crates/horizon-client-input/src/touch_layout.rs` | `FACTORY` (the lines of the file) and `ControlLayout::factory()`; `reset` and `reset_slot` go back to it. `Default` is unchanged: it is what a file's lines are relative to, so saved layouts do not move. 2 tests. |
+| `crates/horizon-client-input/src/touch_extras.rs` | `FACTORY` and `Extras::factory()`: chat, debug, shot and view on; Key 1's key is V, the button off. 1 test. |
+| `crates/horizon-client-input/src/touch_editor_tools.rs` | Built-in "Default" is the factory layout; new built-in "Horizon" is the untouched one. |
+| `crates/horizon-client-render/src/settings.rs` | No file means the factory values (both loaders and both constructors); a file is written once the value differs from the factory one. |
+
+**Re-apply:** the two `FACTORY` constants and their `factory()` functions, then use them wherever `settings.rs` used the type's default. The launcher carries the same lines (`ControlsModel.swift`); `platform/ios/tests/touch_factory_check.py` fails when they differ.
+
 ## G. Rebase checklist
 
 ### What a rebase costs (tested 2026-11-10, not guessed)

@@ -353,9 +353,9 @@ impl Default for Settings {
             controller: Default::default(),
             extras: Default::default(),
             imc: Default::default(),
-            touch_layout: Default::default(),
+            touch_layout: horizon_client_input::touch_layout::ControlLayout::factory(),
             touch_calibration: Default::default(),
-            touch_extras: Default::default(),
+            touch_extras: horizon_client_input::touch_extras::Extras::factory(),
             touch_presets: Default::default(),
             mods: Default::default(),
             shader_packs: Vec::new(),
@@ -431,7 +431,7 @@ impl Settings {
         self.touch_layout = fs::read_to_string(dir.join(horizon_client_input::touch_layout::FILE))
             .ok()
             .map(|text| horizon_client_input::touch_layout::ControlLayout::parse(&text))
-            .unwrap_or_default();
+            .unwrap_or_else(horizon_client_input::touch_layout::ControlLayout::factory);
         self.touch_calibration =
             fs::read_to_string(dir.join(horizon_client_input::touch_calibration::FILE))
                 .ok()
@@ -440,7 +440,7 @@ impl Settings {
         self.touch_extras = fs::read_to_string(dir.join(horizon_client_input::touch_extras::FILE))
             .ok()
             .map(|text| horizon_client_input::touch_extras::Extras::parse(&text))
-            .unwrap_or_default();
+            .unwrap_or_else(horizon_client_input::touch_extras::Extras::factory);
         self.touch_presets =
             fs::read_to_string(dir.join(horizon_client_input::touch_editor_tools::FILE))
                 .ok()
@@ -481,7 +481,7 @@ impl Settings {
                 fs::read_to_string(dir.join(horizon_client_input::touch_layout::FILE)).ok()
             })
             .map(|text| horizon_client_input::touch_layout::ControlLayout::parse(&text))
-            .unwrap_or_default();
+            .unwrap_or_else(horizon_client_input::touch_layout::ControlLayout::factory);
         let touch_calibration = path
             .parent()
             .and_then(|dir| {
@@ -495,7 +495,7 @@ impl Settings {
                 fs::read_to_string(dir.join(horizon_client_input::touch_extras::FILE)).ok()
             })
             .map(|text| horizon_client_input::touch_extras::Extras::parse(&text))
-            .unwrap_or_default();
+            .unwrap_or_else(horizon_client_input::touch_extras::Extras::factory);
         let touch_presets = path
             .parent()
             .and_then(|dir| {
@@ -689,9 +689,9 @@ impl Settings {
             controller: Default::default(),
             extras: Default::default(),
             imc: Default::default(),
-            touch_layout: Default::default(),
+            touch_layout: horizon_client_input::touch_layout::ControlLayout::factory(),
             touch_calibration: Default::default(),
-            touch_extras: Default::default(),
+            touch_extras: horizon_client_input::touch_extras::Extras::factory(),
             touch_presets: Default::default(),
             mods: Default::default(),
             shader_packs: Vec::new(),
@@ -933,7 +933,9 @@ impl Settings {
                 let _ = fs::write(imc_path, self.imc.serialize());
             }
             let layout_path = dir.join(horizon_client_input::touch_layout::FILE);
-            if !self.touch_layout.is_default() || layout_path.exists() {
+            if self.touch_layout != horizon_client_input::touch_layout::ControlLayout::factory()
+                || layout_path.exists()
+            {
                 let _ = fs::write(layout_path, self.touch_layout.serialize());
             }
             let calibration_path = dir.join(horizon_client_input::touch_calibration::FILE);
@@ -941,7 +943,9 @@ impl Settings {
                 let _ = fs::write(calibration_path, self.touch_calibration.to_text());
             }
             let extras_path = dir.join(horizon_client_input::touch_extras::FILE);
-            if !self.touch_extras.is_default() || extras_path.exists() {
+            if self.touch_extras != horizon_client_input::touch_extras::Extras::factory()
+                || extras_path.exists()
+            {
                 let _ = fs::write(extras_path, self.touch_extras.serialize());
             }
             let presets_path = dir.join(horizon_client_input::touch_editor_tools::FILE);

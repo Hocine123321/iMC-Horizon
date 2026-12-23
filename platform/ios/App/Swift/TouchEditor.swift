@@ -113,7 +113,7 @@ enum EditorMath {
     }
 }
 
-/// The layout being edited: ten buttons, each a nudge from where the game puts it. Saved at once, in the file the game reads.
+/// The layout being edited: the game's buttons, each a nudge from where the game puts it. Saved at once, in the file the game reads.
 @MainActor
 final class TouchEditorModel: ObservableObject {
     @Published var slots: [TouchSlot]
@@ -125,23 +125,37 @@ final class TouchEditorModel: ObservableObject {
     @Published var guideX: CGFloat? = nil
     @Published var guideY: CGFloat? = nil
 
-    private var existing: String
-    private let original: String
+    /// The buttons on the canvas: the ten that are always there, then the extras that are on.
+    @Published var pads: [TouchPad] = []
+    private let original: String?
     private var dragStart: (rect: CGRect, base: CGRect)? = nil
 
     static let margins: [CGFloat] = [0, 0.5, 1, 1.5]
 
     init() {
-        let text = DiagFiles.text(TouchLayoutFile.path) ?? ""
-        existing = text
-        original = text
-        slots = TouchLayoutFile.parse(text)
+        original = DiagFiles.text(TouchLayoutFile.path)
+        slots = TouchLayoutFile.load()
         let store = ImcStore()
         marginIndex = store.int("safeMargin")
+        pads = Self.currentPads()
+    }
+
+    private static func currentPads() -> [TouchPad] {
+        TouchPad.all + TouchPad.extras(from: DiagFiles.text(DiagFiles.path("home", TouchPad.extrasFileName)))
+    }
+
+    /// Reads the files again (the game may have changed them since).
+    func reload() {
+        slots = TouchLayoutFile.load()
+        pads = Self.currentPads()
     }
 
     var margin: CGFloat { Self.margins[min(max(marginIndex, 0), Self.margins.count - 1)] }
-    var customised: Int { slots.prefix(10).filter { !$0.isDefault }.count }
+    var customised: Int {
+        let factory = TouchLayoutFile.factory
+        return pads.filter { slots[$0.id] != factory[$0.id] }.count
+    }
+    func isMoved(_ id: Int) -> Bool { slots[id] != TouchLayoutFile.factory[id] }
 
     func base(_ pad: TouchPad, in size: CGSize) -> CGRect { pad.base(in: size, margin: margin) }
     func rect(_ pad: TouchPad, in size: CGSize) -> CGRect { slots[pad.id].place(base(pad, in: size), in: size) }
@@ -150,9 +164,9 @@ final class TouchEditorModel: ObservableObject {
     /// button, never on screen with them) against the safe area alone.
     func flagged(in size: CGSize) -> Set<Int> {
         let safe = EditorMath.safeArea(size, margin: margin)
-        let play = TouchPad.all.filter { $0.id != 9 && slots[$0.id].shown }.map { (id: $0.id, rect: rect($0, in: size)) }
+        let play = pads.filter { $0.id != 9 && slots[$0.id].shown }.map { (id: $0.id, rect: rect($0, in: size)) }
         var out = EditorMath.flagged(play, safe: safe)
-        if let back = TouchPad.all.first(where: { $0.id == 9 }), slots[9].shown {
+        if let back = pads.first(where: { $0.id == 9 }), slots[9].shown {
             out.formUnion(EditorMath.flagged([(id: 9, rect: rect(back, in: size))], safe: safe))
         }
         return out
@@ -167,7 +181,7 @@ final class TouchEditorModel: ObservableObject {
         var target = start.rect.offsetBy(dx: translation.width, dy: translation.height)
         target.origin.x = max(0, min(target.origin.x, size.width - target.width))
         target.origin.y = max(0, min(target.origin.y, size.height - target.height))
-        let others = TouchPad.all.filter { $0.id != pad.id && slots[$0.id].shown }.map { rect($0, in: size) }
+        let others = pads.filter { $0.id != pad.id && slots[$0.id].shown }.map { rect($0, in: size) }
         let snapped = EditorMath.snap(target, others: others, size: size, grid: snapGrid)
         guideX = snapped.guideX
         guideY = snapped.guideY
@@ -189,23 +203,21 @@ final class TouchEditorModel: ObservableObject {
         slots[id] = s.clamped()
     }
 
-    func reset(_ id: Int) { slots[id] = TouchSlot(); save() }
-    func resetAll() { slots = Array(repeating: TouchSlot(), count: slots.count); selected = 0; save() }
+    func reset(_ id: Int) { slots[id] = TouchLayoutFile.factory[id]; save() }
+    func resetAll() { slots = TouchLayoutFile.factory; selected = 0; save() }
 
-    /// Throws away this session's changes: the layout the file held when the editor opened.
+    /// Throws away this session's changes: the file as it was when the editor opened.
     func cancel() {
-        slots = TouchLayoutFile.parse(original)
-        existing = original
-        save()
+        if let original {
+            slots = TouchLayoutFile.parse(original)
+            try? original.write(toFile: TouchLayoutFile.path, atomically: true, encoding: .utf8)
+        } else {
+            slots = TouchLayoutFile.factory
+            try? FileManager.default.removeItem(atPath: TouchLayoutFile.path)
+        }
     }
 
-    func save() {
-        let text = TouchLayoutFile.serialize(slots, keeping: existing)
-        try? FileManager.default.createDirectory(atPath: DiagFiles.home, withIntermediateDirectories: true)
-        if text.isEmpty { try? FileManager.default.removeItem(atPath: TouchLayoutFile.path) }
-        else { try? text.write(toFile: TouchLayoutFile.path, atomically: true, encoding: .utf8) }
-        existing = text
-    }
+    func save() { TouchLayoutFile.write(slots) }
 }
 
 /// A mock of the game screen at the phone's own proportions, drawn the way the game's own editor draws it: flat, translucent
@@ -234,7 +246,7 @@ struct TouchCanvas: View {
                         .position(x: safe.midX, y: safe.midY)
                         .allowsHitTesting(false)
                 }
-                ForEach(TouchPad.all) { pad in padView(pad, size, u, flagged.contains(pad.id)) }
+                ForEach(model.pads) { pad in padView(pad, size, u, flagged.contains(pad.id)) }
                 if interactive {
                     if let x = model.guideX {
                         Rectangle().fill(Color(red: 0.33, green: 1, blue: 1).opacity(0.75))
@@ -372,7 +384,7 @@ struct EditorPanel: View {
         let open = model.panelOpen
         let id = model.selected
         let slot = model.slots[id]
-        let name = TouchPad.all.first(where: { $0.id == id })?.title ?? ""
+        let name = model.pads.first(where: { $0.id == id })?.title ?? ""
         let inner = Self.openW - Self.tabW - 2 * Self.gap
         let half = (inner - Self.gap) / 2
         HStack(alignment: .top, spacing: 0) {
@@ -399,7 +411,7 @@ struct EditorPanel: View {
                         button("Grid " + (model.snapGrid ? "on" : "off"), w: half) { model.snapGrid.toggle() }
                     }
                     HStack(spacing: Self.gap * u) {
-                        button("Reset", w: half, enabled: !slot.isDefault) { model.reset(id) }
+                        button("Reset", w: half, enabled: model.isMoved(id)) { model.reset(id) }
                         button("Reset all", w: half, enabled: model.customised > 0) { askReset() }
                     }
                     Spacer(minLength: 0)

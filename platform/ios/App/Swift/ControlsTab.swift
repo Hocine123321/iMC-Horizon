@@ -200,8 +200,7 @@ struct ControlsTab: View {
     }
 
     private func reloadPreview() {
-        let text = DiagFiles.text(TouchLayoutFile.path) ?? ""
-        preview.slots = TouchLayoutFile.parse(text)
+        preview.reload()
         preview.marginIndex = store.int("safeMargin")
     }
 

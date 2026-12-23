@@ -184,6 +184,35 @@ struct TouchPad: Identifiable {
         }
     }
 
+    /// The extra buttons' saved names and labels, in touch_extras::Extra::ALL's order.
+    private static let extraKinds: [(name: String, label: String, title: String)] = [
+        ("chat", "Chat", "Chat"), ("debug", "F3", "Debug screen"), ("shot", "F2", "Screenshot"),
+        ("view", "View", "Change view"), ("key1", "Key 1", "Key 1"), ("key2", "Key 2", "Key 2"),
+    ]
+
+    /// The extra buttons that are on, read from the game's file (the factory set without one). They stand in a column under
+    /// Pause in the order of the ones that are on (touch.rs: PadKind::base).
+    static func extras(from text: String?) -> [TouchPad] {
+        var on = Set<String>(), keyed = Set<String>()
+        for line in (text ?? factoryExtrasText).components(separatedBy: "\n") {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[..<colon].trimmingCharacters(in: .whitespaces)
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if name.hasSuffix(".key") { if !value.isEmpty { keyed.insert(String(name.dropLast(4))) } }
+            else if value == "on" { on.insert(name) } else { on.remove(name) }
+        }
+        var pads: [TouchPad] = []
+        for (i, kind) in extraKinds.enumerated() where on.contains(kind.name) && (!kind.name.hasPrefix("key") || keyed.contains(kind.name)) {
+            pads.append(TouchPad(id: 10 + i, name: kind.name, label: kind.label, title: kind.title,
+                                 anchor: .topLeft(0.0, 0.15 + 0.115 * CGFloat(pads.count), 0.07, 0.10)))
+        }
+        return pads
+    }
+
+    static let extrasFileName = "horizon-imc-buttons.txt"
+    /// touch_extras.rs: FACTORY. Chat is on from the start.
+    static let factoryExtrasText = "chat:on\ndebug:on\nshot:on\nview:on\nkey1.key:key.keyboard.v\n"
+
     static let all: [TouchPad] = [
         TouchPad(id: 0, name: "jump", label: "Jump", title: "Jump", anchor: .bottomRight(0.0, 0.02, 0.09, 0.20)),
         TouchPad(id: 1, name: "sneak", label: "Sneak", title: "Sneak", anchor: .bottomRight(0.10, 0.02, 0.08, 0.17)),
@@ -201,9 +230,43 @@ struct TouchPad: Identifiable {
 enum TouchLayoutFile {
     static let fileName = "horizon-touch-layout.txt"
     static var path: String { DiagFiles.path("home", fileName) }
-    /// The buttons by their saved name (touch_layout::NAMES). The ones after "back" are the game's extra buttons, which
-    /// the launcher does not edit but keeps when it saves.
+    /// The buttons by their saved name (touch_layout::NAMES). The ones after "back" are the game's extra and menu buttons.
     static let names = ["jump", "sneak", "run", "use", "pause", "prev", "next", "drop", "inv", "back", "chat", "debug", "shot", "view", "key1", "key2", "cursor", "shift"]
+
+    /// The layout a player starts with, the same lines as touch_layout.rs: FACTORY (touch_factory_check.py).
+    static let factoryText = """
+    jump:-0.0044,0.0292,1.058,1.000,true
+    sneak:0.0018,0.1007,0.800,1.000,true
+    run:0.0558,-0.3417,1.000,1.000,false
+    use:-0.0044,-0.0167,1.000,1.000,true
+    pause:-0.0207,-0.0276,1.092,1.000,true
+    prev:-0.0248,0.7180,0.800,0.500,true
+    next:0.0198,0.7180,0.800,0.500,true
+    drop:0.1149,-0.0324,1.000,1.000,true
+    inv:-0.1755,0.8400,0.750,1.000,true
+    back:0.0361,0.1084,1.000,1.000,true
+    chat:-0.0250,0.0017,1.000,1.000,true
+    debug:0.1319,-0.2974,1.000,1.000,true
+    shot:0.0557,-0.4124,1.000,1.000,true
+    view:0.2080,-0.5274,1.000,1.000,true
+    key1:0.5980,-0.5274,1.000,1.000,true
+    cursor:-0.0200,0.7000,1.000,1.000,true
+    shift:0.0361,-0.1283,1.000,1.000,true
+    """
+    static var factory: [TouchSlot] { parse(factoryText) }
+
+    /// The layout in force: the file's, or the factory one when there is no file. An empty file is the untouched layout.
+    static func load() -> [TouchSlot] { parse(DiagFiles.text(path) ?? factoryText) }
+
+    /// Writes `slots`; the factory layout is kept as no file, so it follows the app's.
+    static func write(_ slots: [TouchSlot]) {
+        if slots == factory {
+            try? FileManager.default.removeItem(atPath: path)
+            return
+        }
+        try? FileManager.default.createDirectory(atPath: DiagFiles.home, withIntermediateDirectories: true)
+        try? serialize(slots).write(toFile: path, atomically: true, encoding: .utf8)
+    }
 
     private static func parseLine(_ line: String) -> (Int, TouchSlot)? {
         guard let colon = line.firstIndex(of: ":") else { return nil }
@@ -233,16 +296,11 @@ enum TouchLayoutFile {
         return slots
     }
 
-    /// Only the buttons that differ from the default; the extra buttons' lines are kept as they were.
-    static func serialize(_ slots: [TouchSlot], keeping existing: String) -> String {
+    /// Only the buttons that differ from the untouched layout, as the game writes them.
+    static func serialize(_ slots: [TouchSlot]) -> String {
         var out = ""
         for (i, name) in names.enumerated() where i < slots.count {
             let s = slots[i].clamped()
-            if i >= 10 {
-                // Extras: keep the game's own line as it is.
-                if let line = existing.components(separatedBy: "\n").first(where: { $0.hasPrefix(name + ":") }) { out += line + "\n" }
-                continue
-            }
             if s.isDefault { continue }
             out += "\(name):" + String(format: "%.4f,%.4f,%.3f,%.3f,", s.dx, s.dy, s.scale, s.opacity) + "\(s.shown)\n"
         }

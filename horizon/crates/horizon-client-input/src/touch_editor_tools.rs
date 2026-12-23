@@ -134,9 +134,17 @@ pub fn problems(rects: &[Option<[f32; 4]>], safe: [f32; 4]) -> Vec<(usize, Probl
     out
 }
 
-/// The built-in layouts, by name. A layout is a nudge from the default (`touch_layout`), so
-/// each is a few moves.
-pub const BUILT_IN: [&str; 5] = ["Default", "Left-handed", "Compact", "Bedrock", "Big thumbs"];
+/// The built-in layouts, by name. "Default" is what a player starts with
+/// (`ControlLayout::factory`) and "Horizon" the untouched one. The rest are a few moves each
+/// from the untouched one.
+pub const BUILT_IN: [&str; 6] = [
+    "Default",
+    "Horizon",
+    "Left-handed",
+    "Compact",
+    "Bedrock",
+    "Big thumbs",
+];
 
 /// Whether built-in layout `name` is made for Bedrock style world controls (a tap places, so
 /// there is no Use button). Applying it also switches that setting on.
@@ -148,7 +156,8 @@ pub fn wants_bedrock_controls(name: &str) -> bool {
 pub fn built_in(name: &str) -> Option<ControlLayout> {
     let mut l = ControlLayout::default();
     match name {
-        "Default" => {}
+        "Default" => l = ControlLayout::factory(),
+        "Horizon" => {}
         // The movement and look sides swap: the action buttons go left, the pause row stays.
         "Left-handed" => {
             for (i, dx) in [
@@ -446,7 +455,8 @@ mod tests {
         for name in BUILT_IN {
             assert!(built_in(name).is_some(), "{name}");
         }
-        assert!(built_in("Default").unwrap().is_default());
+        assert_eq!(built_in("Default"), Some(ControlLayout::factory()));
+        assert!(built_in("Horizon").unwrap().is_default());
         assert!(built_in("nope").is_none());
         assert_eq!(SLOTS, COUNT);
     }
@@ -581,7 +591,15 @@ mod tests {
         p.save("mine", &ControlLayout::default());
         assert_eq!(
             p.names(),
-            vec!["Default", "Left-handed", "Compact", "Bedrock", "Big thumbs", "mine"]
+            vec![
+                "Default",
+                "Horizon",
+                "Left-handed",
+                "Compact",
+                "Bedrock",
+                "Big thumbs",
+                "mine"
+            ]
         );
     }
 

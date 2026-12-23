@@ -9,7 +9,11 @@
 //! - a saved layout still fits another phone or a turned screen (fractions, not pixels).
 //!
 //! The file is `horizon-touch-layout.txt` beside `horizon-imc.txt`: one line per button,
-//! `name:dx,dy,scale,opacity,shown`, written only when something differs from the default.
+//! `name:dx,dy,scale,opacity,shown`, naming only the buttons that are moved or changed.
+//!
+//! iMC (iOS): a player who has no file gets [`ControlLayout::factory`], and Reset goes back to
+//! it. `ControlLayout::default()` is still the untouched layout the file's lines are relative to,
+//! so a file saved before the factory layout existed reads as it always did.
 
 /// How many buttons can be arranged (the nine pads, Back, the six extras, and the menu buttons
 /// Cursor and Shift).
@@ -132,6 +136,32 @@ impl Slot {
     }
 }
 
+/// iMC (iOS): the layout a player starts with, in the file's own words. The launcher carries the
+/// same lines (`ControlsModel.swift`, `TouchLayoutFile.factoryText`), and
+/// `platform/ios/tests/touch_factory_check.py` holds the two together.
+///
+/// It was arranged with Screen margin at None. The nudges here are measured from the default
+/// margin (Normal) instead, so that with the default settings every button lands where it was put.
+pub const FACTORY: &str = "\
+jump:-0.0044,0.0292,1.058,1.000,true
+sneak:0.0018,0.1007,0.800,1.000,true
+run:0.0558,-0.3417,1.000,1.000,false
+use:-0.0044,-0.0167,1.000,1.000,true
+pause:-0.0207,-0.0276,1.092,1.000,true
+prev:-0.0248,0.7180,0.800,0.500,true
+next:0.0198,0.7180,0.800,0.500,true
+drop:0.1149,-0.0324,1.000,1.000,true
+inv:-0.1755,0.8400,0.750,1.000,true
+back:0.0361,0.1084,1.000,1.000,true
+chat:-0.0250,0.0017,1.000,1.000,true
+debug:0.1319,-0.2974,1.000,1.000,true
+shot:0.0557,-0.4124,1.000,1.000,true
+view:0.2080,-0.5274,1.000,1.000,true
+key1:0.5980,-0.5274,1.000,1.000,true
+cursor:-0.0200,0.7000,1.000,1.000,true
+shift:0.0361,-0.1283,1.000,1.000,true
+";
+
 /// The arrangement of every button.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlLayout {
@@ -156,15 +186,21 @@ impl ControlLayout {
         self.slots.iter().all(Slot::is_default)
     }
 
-    /// Back to the default arrangement.
-    pub fn reset(&mut self) {
-        *self = ControlLayout::default();
+    /// The layout a player starts with ([`FACTORY`]).
+    pub fn factory() -> Self {
+        Self::parse(FACTORY)
     }
 
-    /// One button back to its default.
+    /// Back to the layout a player starts with.
+    pub fn reset(&mut self) {
+        *self = ControlLayout::factory();
+    }
+
+    /// One button back to where it starts.
     pub fn reset_slot(&mut self, index: usize) {
-        if let Some(s) = self.slots.get_mut(index) {
-            *s = Slot::default();
+        let factory = ControlLayout::factory();
+        if let (Some(s), Some(start)) = (self.slots.get_mut(index), factory.slots.get(index)) {
+            *s = *start;
         }
     }
 
@@ -715,16 +751,26 @@ mod tests {
 
     #[test]
     fn reset_puts_back_one_button_or_all() {
+        let factory = ControlLayout::factory();
         let mut layout = ControlLayout::default();
         layout.slots[0].scale = 2.0;
         layout.slots[3].dx = 0.2;
         layout.reset_slot(0);
-        assert!(layout.slots[0].is_default() && !layout.slots[3].is_default());
+        assert_eq!(layout.slots[0], factory.slots[0]);
+        assert_eq!(layout.slots[3].dx, 0.2);
         layout.reset();
-        assert!(layout.is_default());
+        assert_eq!(layout, factory);
         // An index past the end is not an error.
         layout.reset_slot(99);
         assert_eq!(layout.slot(99), Slot::default());
+    }
+
+    #[test]
+    fn every_line_of_the_factory_layout_is_read_and_written_back() {
+        let factory = ControlLayout::factory();
+        assert_eq!(factory.serialize(), FACTORY);
+        assert!(!factory.slots[2].shown, "Run starts hidden");
+        assert!(factory.slots[EXTRA_FIRST].shown, "Chat starts shown");
     }
 
     #[test]
