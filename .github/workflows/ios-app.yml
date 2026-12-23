@@ -76,7 +76,7 @@ jobs:
           echo "rust sources hash: $H"
       - name: Restore the finished Rust library
         id: lib
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: platform/ios/build/rust/${{ matrix.dir }}
           key: horizon-lib-macos26-${{ matrix.rust }}-${{ steps.rustkey.outputs.hash }}
@@ -95,6 +95,13 @@ jobs:
           cp target/${{ matrix.rust }}/release/libhorizon_ios_bridge.a ../platform/ios/build/rust/${{ matrix.dir }}/
       - name: Check the library is present
         run: ls -la platform/ios/build/rust/${{ matrix.dir }}/libhorizon_ios_bridge.a
+      # Saved here, not at the end of the job: a failed app build would otherwise throw the engine away.
+      - name: Save the finished Rust library
+        if: steps.lib.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: platform/ios/build/rust/${{ matrix.dir }}
+          key: ${{ steps.lib.outputs.cache-primary-key }}
       - name: Generate the Xcode project
         working-directory: platform/ios
         run: xcodegen generate

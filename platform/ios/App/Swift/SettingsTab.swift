@@ -135,7 +135,7 @@ struct SettingsTab: View {
     }
 
     private var accountCard: some View {
-        Button { Haptics.tap(); path.append(.account) } label: {
+        Button { Haptics.tap(); path.append(Route.account) } label: {
             HStack(spacing: 14) {
                 Image(systemName: accountName == nil ? "person.crop.circle" : "person.crop.circle.fill")
                     .font(.system(size: 38)).foregroundStyle(brand)
