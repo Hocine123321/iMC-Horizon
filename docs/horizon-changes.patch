@@ -5357,10 +5357,10 @@ index 00000000..0e9b2328
 +}
 diff --git a/horizon/crates/horizon-client-input/src/touch_editor_tools.rs b/horizon/crates/horizon-client-input/src/touch_editor_tools.rs
 new file mode 100644
-index 00000000..83e896be
+index 00000000..a09aa471
 --- /dev/null
 +++ b/horizon/crates/horizon-client-input/src/touch_editor_tools.rs
-@@ -0,0 +1,912 @@
+@@ -0,0 +1,865 @@
 +//! The touch controls editor's tools, as pure data: snapping a dragged button, finding buttons
 +//! that overlap or leave the safe area, and the named layouts (presets). No winit, no game state,
 +//! so every rule is tested here.
@@ -6013,14 +6013,17 @@ index 00000000..83e896be
 +    }
 +}
 +
-+/// The editor's panel, version two: collapsible, with sliders. Pure geometry and slider maths.
++/// The editor's panel: a small card that floats over the stage and can be dragged anywhere, so no button is ever
++/// out of reach behind it. Pure geometry and slider maths.
 +pub mod panel2 {
 +    use crate::touch_layout::{MAX_SCALE, MIN_OPACITY, MIN_SCALE};
 +
 +    /// What the panel's controls do.
 +    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +    pub enum Control {
-+        /// The tab that folds the panel away or brings it back.
++        /// The header: drag it to move the panel.
++        Move,
++        /// Folds the panel to a small bar or brings it back.
 +        Fold,
 +        /// The size slider's track.
 +        SizeSlider,
@@ -6029,6 +6032,8 @@ index 00000000..83e896be
 +        ToggleShown,
 +        /// Snapping to the grid on or off (edges and other buttons always pull).
 +        ToggleSnap,
++        /// Takes the last change back.
++        Undo,
 +        /// Step to the next layout in the list.
 +        NextPreset,
 +        /// Keep the arrangement under the name shown.
@@ -6041,60 +6046,56 @@ index 00000000..83e896be
 +        Done,
 +    }
 +
-+    pub const OPEN_W: f32 = 150.0;
-+    /// The tab a folded panel leaves, wide enough for a thumb.
-+    pub const TAB_W: f32 = 26.0;
++    pub const OPEN_W: f32 = 168.0;
++    pub const FOLDED_W: f32 = 104.0;
 +    pub const ROW_H: f32 = 20.0;
 +    pub const GAP: f32 = 3.0;
 +
-+    /// The width the panel takes: the tab alone when folded.
-+    pub fn width(open: bool) -> f32 {
-+        if open { OPEN_W } else { TAB_W }
++    /// The panel's `[x, y, w, h]`: its top left at `at`, or the middle of the screen (where no button stands)
++    /// until it is dragged. Always fully on the screen.
++    pub fn panel(size: (f32, f32), open: bool, at: Option<(f32, f32)>) -> [f32; 4] {
++        let (w, rows) = if open { (OPEN_W, 7.0) } else { (FOLDED_W, 1.0) };
++        let h = GAP + rows * (ROW_H + GAP);
++        let (x, y) = at.unwrap_or(((size.0 - w) / 2.0, (size.1 - h) / 2.0));
++        [x.min(size.0 - w).max(0.0), y.min(size.1 - h).max(0.0), w, h]
 +    }
 +
-+    /// The stage: the width left of the panel.
-+    pub fn stage_width(size: (f32, f32), open: bool) -> f32 {
-+        size.0 - width(open)
-+    }
-+
-+    /// The controls with their places `(control, [x, y, w, h])`. Folded, only the tab; open, the
-+    /// tab is a strip down the panel's left edge and the rest sit to its right.
-+    pub fn layout(size: (f32, f32), open: bool) -> Vec<(Control, [f32; 4])> {
-+        let left = size.0 - width(open);
-+        let mut out = vec![(Control::Fold, [left, 0.0, TAB_W, size.1])];
++    /// The controls with their places `(control, [x, y, w, h])`.
++    pub fn layout(size: (f32, f32), open: bool, at: Option<(f32, f32)>) -> Vec<(Control, [f32; 4])> {
++        let [px, py, pw, _] = panel(size, open, at);
++        let inner = pw - 2.0 * GAP;
++        let mut y = py + GAP;
++        let mut out = Vec::new();
++        // One row of controls, each with its share of the width.
++        let mut row = |y: &mut f32, cells: &[(Control, f32)]| {
++            let total: f32 = cells.iter().map(|c| c.1).sum();
++            let free = inner - GAP * (cells.len() - 1) as f32;
++            let mut x = px + GAP;
++            for &(c, share) in cells {
++                let w = free * share / total;
++                out.push((c, [x, *y, w, ROW_H]));
++                x += w + GAP;
++            }
++            *y += ROW_H + GAP;
++        };
++        use Control::*;
 +        if !open {
++            row(&mut y, &[(Move, 1.0), (Fold, 2.0), (Done, 2.0)]);
 +            return out;
 +        }
-+        let x = left + TAB_W + GAP;
-+        let inner = OPEN_W - TAB_W - 2.0 * GAP;
-+        let half = (inner - GAP) / 2.0;
-+        // Below the heading and the picked button's name.
-+        let mut y = GAP + 18.0;
-+        // Rows: the two sliders, then pairs, so ten controls fit a small phone's height.
-+        for c in [Control::SizeSlider, Control::FadeSlider, Control::NextPreset] {
-+            out.push((c, [x, y, inner, ROW_H]));
-+            y += ROW_H + GAP;
-+        }
-+        let pairs = [
-+            (Control::ToggleShown, Control::ToggleSnap),
-+            (Control::SavePreset, Control::DeletePreset),
-+            (Control::ResetButton, Control::ResetAll),
-+        ];
-+        for (a, b) in pairs {
-+            out.push((a, [x, y, half, ROW_H]));
-+            out.push((b, [x + half + GAP, y, half, ROW_H]));
-+            y += ROW_H + GAP;
-+        }
-+        // Done and Cancel at the bottom, where a thumb rests.
-+        let bottom = size.1 - GAP - ROW_H;
-+        out.push((Control::Done, [x + half + GAP, bottom, half, ROW_H]));
-+        out.push((Control::Cancel, [x, bottom, half, ROW_H]));
++        row(&mut y, &[(Move, 6.0), (Fold, 1.0)]);
++        row(&mut y, &[(SizeSlider, 1.0)]);
++        row(&mut y, &[(FadeSlider, 1.0)]);
++        row(&mut y, &[(ToggleShown, 1.0), (ToggleSnap, 1.0), (Undo, 1.0)]);
++        row(&mut y, &[(NextPreset, 2.0), (SavePreset, 1.0), (DeletePreset, 1.0)]);
++        row(&mut y, &[(ResetButton, 1.0), (ResetAll, 1.0)]);
++        row(&mut y, &[(Cancel, 1.0), (Done, 1.0)]);
 +        out
 +    }
 +
 +    /// The control under `at`.
-+    pub fn control_at(size: (f32, f32), open: bool, at: (f32, f32)) -> Option<Control> {
-+        layout(size, open).into_iter().find_map(|(c, r)| {
++    pub fn control_at(size: (f32, f32), open: bool, panel_at: Option<(f32, f32)>, at: (f32, f32)) -> Option<Control> {
++        layout(size, open, panel_at).into_iter().find_map(|(c, r)| {
 +            (at.0 >= r[0] && at.0 < r[0] + r[2] && at.1 >= r[1] && at.1 < r[1] + r[3]).then_some(c)
 +        })
 +    }
@@ -6133,33 +6134,23 @@ index 00000000..83e896be
 +        use super::*;
 +
 +        const PHONE: (f32, f32) = (633.0, 292.5);
-+        const SMALL: (f32, f32) = (427.0, 240.0);
-+
-+        fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
-+            crate::touch_editor_tools::overlap(a, b)
-+        }
++        /// An iPhone 12 in landscape at GUI scale 2.
++        const IPHONE12: (f32, f32) = (422.0, 195.0);
 +
 +        #[test]
-+        fn folded_leaves_only_the_tab_and_the_stage_gets_the_screen() {
-+            let l = layout(PHONE, false);
-+            assert_eq!(l.len(), 1);
-+            assert_eq!(l[0].0, Control::Fold);
-+            assert_eq!(stage_width(PHONE, false), PHONE.0 - TAB_W);
-+            assert!(stage_width(PHONE, false) > stage_width(PHONE, true));
-+        }
-+
-+        #[test]
-+        fn open_every_control_fits_the_screen_and_none_overlap() {
-+            for size in [PHONE, SMALL, (320.0, 240.0)] {
-+                let l = layout(size, true);
-+                for (c, r) in &l {
-+                    assert!(r[0] >= 0.0 && r[1] >= 0.0, "{c:?} {size:?}");
-+                    assert!(r[0] + r[2] <= size.0 + 0.01, "{c:?} {size:?}");
-+                    assert!(r[1] + r[3] <= size.1 + 0.01, "{c:?} {size:?}");
-+                }
-+                for (i, (ca, a)) in l.iter().enumerate() {
-+                    for (cb, b) in &l[i + 1..] {
-+                        assert!(!overlaps(*a, *b), "{ca:?} and {cb:?} overlap on {size:?}");
++        fn every_control_fits_the_screen_and_none_overlap() {
++            for size in [PHONE, IPHONE12, (320.0, 180.0)] {
++                for open in [true, false] {
++                    for at in [None, Some((-50.0, -50.0)), Some((9999.0, 9999.0))] {
++                        let l = layout(size, open, at);
++                        for (i, (c, r)) in l.iter().enumerate() {
++                            assert!(r[0] >= 0.0 && r[1] >= 0.0, "{c:?} {size:?}");
++                            assert!(r[0] + r[2] <= size.0 + 0.01 && r[1] + r[3] <= size.1 + 0.01, "{c:?} {size:?}");
++                            assert!(r[2] >= 18.0 && r[3] >= 20.0, "{c:?} is too small for a thumb");
++                            for (other, b) in &l[i + 1..] {
++                                assert!(!crate::touch_editor_tools::overlap(*r, *b), "{c:?} and {other:?}");
++                            }
++                        }
 +                    }
 +                }
 +            }
@@ -6167,42 +6158,26 @@ index 00000000..83e896be
 +
 +        #[test]
 +        fn every_control_is_there_once_when_open() {
-+            let l = layout(PHONE, true);
++            let l = layout(PHONE, true, None);
++            use Control::*;
 +            for c in [
-+                Control::Fold,
-+                Control::SizeSlider,
-+                Control::FadeSlider,
-+                Control::ToggleShown,
-+                Control::ToggleSnap,
-+                Control::NextPreset,
-+                Control::SavePreset,
-+                Control::DeletePreset,
-+                Control::ResetButton,
-+                Control::ResetAll,
-+                Control::Cancel,
-+                Control::Done,
++                Move, Fold, SizeSlider, FadeSlider, ToggleShown, ToggleSnap, Undo, NextPreset, SavePreset,
++                DeletePreset, ResetButton, ResetAll, Cancel, Done,
 +            ] {
 +                assert_eq!(l.iter().filter(|(x, _)| *x == c).count(), 1, "{c:?}");
 +            }
++            assert_eq!(l.len(), 14);
++            assert_eq!(layout(PHONE, false, None).len(), 3);
 +        }
 +
 +        #[test]
-+        fn controls_are_thumb_sized() {
-+            for (c, r) in layout(PHONE, true) {
-+                let min = if c == Control::Fold { r[2] } else { r[3] };
-+                assert!(min >= 20.0, "{c:?} is {min} units");
-+            }
-+        }
-+
-+        #[test]
-+        fn a_touch_finds_its_control_and_the_stage_finds_none() {
-+            let (c, r) = layout(PHONE, true)[1];
-+            assert_eq!(control_at(PHONE, true, (r[0] + 1.0, r[1] + 1.0)), Some(c));
-+            assert_eq!(control_at(PHONE, true, (10.0, 10.0)), None);
-+            assert_eq!(
-+                control_at(PHONE, false, (PHONE.0 - 5.0, 100.0)),
-+                Some(Control::Fold)
-+            );
++        fn the_panel_starts_in_the_middle_and_goes_where_it_is_dragged() {
++            let [x, _, w, _] = panel(PHONE, true, None);
++            assert!((x + w / 2.0 - PHONE.0 / 2.0).abs() < 0.01);
++            assert_eq!(panel(PHONE, true, Some((10.0, 20.0)))[..2], [10.0, 20.0]);
++            let (c, r) = layout(PHONE, true, Some((10.0, 20.0)))[1];
++            assert_eq!(control_at(PHONE, true, Some((10.0, 20.0)), (r[0] + 1.0, r[1] + 1.0)), Some(c));
++            assert_eq!(control_at(PHONE, true, Some((10.0, 20.0)), (PHONE.0 - 5.0, 5.0)), None);
 +        }
 +
 +        #[test]
@@ -6248,28 +6223,6 @@ index 00000000..83e896be
 +        fn the_default_size_and_fade_are_reachable_exactly() {
 +            assert_eq!(scale_at(scale_fraction(1.0)), 1.0);
 +            assert_eq!(opacity_at(opacity_fraction(1.0)), 1.0);
-+        }
-+    }
-+}
-+
-+#[cfg(test)]
-+mod iphone12 {
-+    use super::panel2::*;
-+
-+    /// An iPhone 12 in landscape at GUI scale 2 is about 422 x 195 units: shorter than the
-+    /// sizes tested above, and the one the owner plays on.
-+    #[test]
-+    fn the_open_panel_fits_an_iphone_12_in_landscape() {
-+        let size = (422.0, 195.0);
-+        let l = layout(size, true);
-+        for (c, r) in &l {
-+            assert!(r[0] >= 0.0 && r[1] >= 0.0, "{c:?}");
-+            assert!(r[0] + r[2] <= size.0 + 0.01 && r[1] + r[3] <= size.1 + 0.01, "{c:?} {r:?}");
-+        }
-+        for (i, (ca, a)) in l.iter().enumerate() {
-+            for (cb, b) in &l[i + 1..] {
-+                assert!(!crate::touch_editor_tools::overlap(*a, *b), "{ca:?} and {cb:?}");
-+            }
 +        }
 +    }
 +}
@@ -9510,7 +9463,7 @@ index d5d87910..22add398 100644
  pub use horizon_client_input::keybinds;
  pub use horizon_client_input::keymapping;
 diff --git a/horizon/crates/horizon-client/src/game.rs b/horizon/crates/horizon-client/src/game.rs
-index 46b35f54..da022930 100644
+index 46b35f54..1e852861 100644
 --- a/horizon/crates/horizon-client/src/game.rs
 +++ b/horizon/crates/horizon-client/src/game.rs
 @@ -94,7 +94,7 @@ use loading_window::{
@@ -9575,6 +9528,15 @@ index 46b35f54..da022930 100644
      applied_modifiers: Vec<(String, String)>,
      experience: Experience,
      orbs: horizon_client::join_seq::JoinList<ExperienceOrb>,
+@@ -5151,7 +5167,7 @@ impl Game<'_> {
+     /// The title remains the no-level sentinel while debug options covers it.
+     /// Only UI dispatch ignores it; world loading and simulation still see it.
+     fn title_input_active(&self) -> bool {
+-        self.title.is_some() && self.screen != Screen::DebugOptions
++        self.title.is_some() && !matches!(self.screen, Screen::DebugOptions | Screen::TouchEditor)
+     }
+     fn gui_metrics(size: [u32; 2], inputs: horizon_client_render::hud::GuiScale) -> GuiMetrics {
+         let gui =
 @@ -5205,6 +5221,7 @@ impl Game<'_> {
          self.frame_graph
              .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
@@ -9583,7 +9545,19 @@ index 46b35f54..da022930 100644
      }
      #[cfg(test)]
      fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
-@@ -5727,6 +5744,7 @@ impl Game<'_> {
+@@ -5289,6 +5306,11 @@ impl Game<'_> {
+             self.draw_music_toast(batch, false);
+             return;
+         }
++        // iMC: the touch layout editor over the title: the panorama alone behind the buttons.
++        if self.title.is_some() && self.screen == Screen::TouchEditor {
++            self.draw_touch_editor(batch);
++            return;
++        }
+         if self.title.is_some() {
+             // TitleScreen.extractRenderState, then ToastManager over it: vanilla
+             // draws the toast manager on every screen, so a pack download or a
+@@ -5727,6 +5749,7 @@ impl Game<'_> {
              Screen::BlockEditor => self.draw_block_editor(batch),
              Screen::DebugOptions => self.draw_debug_options(batch),
              Screen::HudEditor => self.draw_hud_editor(batch),
@@ -9591,7 +9565,7 @@ index 46b35f54..da022930 100644
              Screen::Studio => {
                  self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
                  self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
-@@ -7921,7 +7939,7 @@ impl Game<'_> {
+@@ -7921,7 +7944,7 @@ impl Game<'_> {
      }
      /// Rebuild GPU-owned state after the backend reports device loss.
      fn recover_device(&mut self) -> Result<()> {
@@ -9600,7 +9574,7 @@ index 46b35f54..da022930 100644
              return Ok(());
          }
          self.abort_export(Some("the graphics device was lost".into()));
-@@ -8701,7 +8719,7 @@ impl Game<'_> {
+@@ -8701,7 +8724,7 @@ impl Game<'_> {
          let rendered = match self.render() {
              // The callback can fire during this frame; rebuild on
              // the next redraw rather than exiting on its error.
@@ -9609,7 +9583,7 @@ index 46b35f54..da022930 100644
              result => result?,
          };
          self.finish_render_frame(elapsed);
-@@ -9856,6 +9874,11 @@ impl Game<'_> {
+@@ -9856,6 +9879,11 @@ impl Game<'_> {
      /// it a handler both can call and a `gamepad::Route` (screenshot and fullscreen do this). A
      /// screen's own raw keys, text and mods' key hooks stay raw on purpose.
      fn handle_window_event_inner(&mut self, event_loop: &dyn EventLoopCtl, mut event: WindowEvent) {
@@ -9621,7 +9595,7 @@ index 46b35f54..da022930 100644
          let pressed = match &event {
              WindowEvent::KeyboardInput { event, .. } => {
                  event.state == ElementState::Pressed && !event.repeat
-@@ -10408,6 +10431,9 @@ impl Game<'_> {
+@@ -10408,6 +10436,9 @@ impl Game<'_> {
                          if self.screen == Screen::HudEditor {
                              self.hud_editor_drag();
                          }
@@ -9631,7 +9605,7 @@ index 46b35f54..da022930 100644
                          if self.screen == Screen::WorldOptions {
                              self.world_options_drag();
                          }
-@@ -10845,6 +10871,12 @@ impl Game<'_> {
+@@ -10845,6 +10876,12 @@ impl Game<'_> {
                          Screen::HudEditor if button == MouseButton::Left => {
                              self.hud_editor_release()
                          }
@@ -9644,7 +9618,7 @@ index 46b35f54..da022930 100644
                          Screen::ConfirmLink if pressed && button == MouseButton::Left => {
                              self.confirm_link_click()
                          }
-@@ -10958,6 +10990,16 @@ impl Game<'_> {
+@@ -10958,6 +10995,16 @@ impl Game<'_> {
                          } else {
                              self.keys.remove(&key);
                          }
@@ -9661,7 +9635,7 @@ index 46b35f54..da022930 100644
                      }
                  }
                  WindowEvent::KeyboardInput { event, .. }
-@@ -11382,11 +11424,16 @@ impl Game<'_> {
+@@ -11382,11 +11429,16 @@ impl Game<'_> {
                      }
                      if let Some(server) = &self.integrated {
                          server.set_paused(self.pause);
@@ -9683,7 +9657,7 @@ index 46b35f54..da022930 100644
                          server.set_legacy_rules(self.settings.extras.pvp.combat.rules);
                      }
                      self.clock.end_frame(self.pause);
-@@ -11446,6 +11493,8 @@ impl Game<'_> {
+@@ -11446,6 +11498,8 @@ impl Game<'_> {
                              self.record_frame_allocs();
                          }
                          self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
@@ -9692,7 +9666,7 @@ index 46b35f54..da022930 100644
                          if self.frames == 0 {
                              // The launcher times Play to this line (launcher/src/perf.rs).
                              log::info!(
-@@ -11558,6 +11607,24 @@ impl<'a> Game<'a> {
+@@ -11558,6 +11612,24 @@ impl<'a> Game<'a> {
          audio: Audio,
          prepared: Option<GameCpuResources>,
      ) -> Result<Self> {
@@ -9717,7 +9691,7 @@ index 46b35f54..da022930 100644
          let phase = match Self::mod_phase_for_construction() {
              mod_api::__private::ModPhase::Packages if cfg!(test) => {
                  mod_api::__private::ModPhase::World
-@@ -11614,7 +11681,7 @@ impl<'a> Game<'a> {
+@@ -11614,7 +11686,7 @@ impl<'a> Game<'a> {
              &gui.atlas.translucent,
          );
          let resource_source = pack.source.clone();
@@ -9726,7 +9700,7 @@ index 46b35f54..da022930 100644
              structure_spawns: horizon_client::mobs::spawn_selection::StructureSpawns::load(
                  &options.resources,
              ),
-@@ -11728,6 +11795,8 @@ impl<'a> Game<'a> {
+@@ -11728,6 +11800,8 @@ impl<'a> Game<'a> {
              unclaimed_modifiers: None,
              focus_after_run: None,
              ime_allowed: false,
@@ -9735,7 +9709,7 @@ index 46b35f54..da022930 100644
              ime_area: None,
              focus_lost: None,
              modifiers: winit::keyboard::ModifiersState::empty(),
-@@ -11893,6 +11962,10 @@ impl<'a> Game<'a> {
+@@ -11893,6 +11967,10 @@ impl<'a> Game<'a> {
              autosaving: false,
              // `computeNextAutosaveInterval` at the clock's 20 ticks a second.
              ticks_until_autosave: 6000,
@@ -9746,7 +9720,7 @@ index 46b35f54..da022930 100644
              applied_modifiers: Vec::new(),
              experience: Experience::default(),
              orbs: Default::default(),
-@@ -12272,7 +12345,7 @@ impl<'a> Game<'a> {
+@@ -12272,7 +12350,7 @@ impl<'a> Game<'a> {
              requested_camera_type: Default::default(),
              fangs: Default::default(),
              player_model: None,
@@ -9755,7 +9729,7 @@ index 46b35f54..da022930 100644
          game.reset_entity_residency();
          Ok(game)
      }
-@@ -12379,7 +12452,12 @@ pub(crate) fn run_with(
+@@ -12379,7 +12457,12 @@ pub(crate) fn run_with(
      horizon_world::datafix::set_resources(
          &std::path::absolute(&vanilla_root).unwrap_or_else(|_| vanilla_root.clone()),
      );
@@ -9769,7 +9743,7 @@ index 46b35f54..da022930 100644
          // The game build started by hand (the release's zip), not by the
          // launcher: a window says where to get it. Scripts and servers get
          // the error.
-@@ -12520,6 +12598,21 @@ pub(crate) fn run_with(
+@@ -12520,6 +12603,21 @@ pub(crate) fn run_with(
      if !synchronous_startup(&options) {
          return run_loading(options, early_settings, vanilla_root, None, started);
      }
@@ -9791,7 +9765,7 @@ index 46b35f54..da022930 100644
      let mut pack_error = None;
      let selected_root = packs::startup_root(
          &vanilla_root,
-@@ -12576,7 +12669,7 @@ pub(crate) fn run_with(
+@@ -12576,7 +12674,7 @@ pub(crate) fn run_with(
              );
              game.settings.save(&Game::options_path());
          }
@@ -11775,10 +11749,10 @@ index 00000000..c14a2565
 +}
 diff --git a/horizon/crates/horizon-client/src/game/interface/touch_cursor.rs b/horizon/crates/horizon-client/src/game/interface/touch_cursor.rs
 new file mode 100644
-index 00000000..cc676ea6
+index 00000000..fe54d58d
 --- /dev/null
 +++ b/horizon/crates/horizon-client/src/game/interface/touch_cursor.rs
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,329 @@
 +//! Cursor mode on the phone: the glue between `horizon_client_input::touch_cursor` (the pure
 +//! trackpad logic, unit tested) and the game.
 +//!
@@ -11834,7 +11808,8 @@ index 00000000..cc676ea6
 +
 +    /// How the cursor stands now. It only matters on a screen with a pointer.
 +    pub(super) fn cursor_source(&self) -> Source {
-+        if !self.pad_in_menu() || self.touch.calibrating.is_some() {
++        // The layout editor drags with the finger itself, whatever the pointer choice.
++        if !self.pad_in_menu() || self.touch.calibrating.is_some() || self.screen == Screen::TouchEditor {
 +            return Source::Off;
 +        }
 +        touch_cursor::source_for(
@@ -12109,13 +12084,13 @@ index 00000000..cc676ea6
 +}
 diff --git a/horizon/crates/horizon-client/src/game/interface/touch_editor.rs b/horizon/crates/horizon-client/src/game/interface/touch_editor.rs
 new file mode 100644
-index 00000000..ad70365a
+index 00000000..428d60b0
 --- /dev/null
 +++ b/horizon/crates/horizon-client/src/game/interface/touch_editor.rs
-@@ -0,0 +1,522 @@
-+//! The touch controls editor (iMC Settings > Edit touch controls): the on-screen buttons drawn
-+//! exactly as they are in play, over the world, on a wide stage the player drags them around.
-+//! A panel on the right sets the size and opacity of the one picked, hides it or puts it back.
+@@ -0,0 +1,641 @@
++//! The touch controls editor (iMC Settings > Edit touch controls, or the Guide): the on-screen buttons drawn
++//! exactly as they are in play, over the world or the title screen, and dragged around the whole screen.
++//! A small movable panel sets the size and opacity of the one picked, hides it, undoes or resets.
 +//! The arrangement is `settings.touch_layout`; the pure parts (the panel's places, the steps, the
 +//! file) are `horizon_client_input::touch_layout`. Nothing here reaches a server.
 +//!
@@ -12143,8 +12118,19 @@ index 00000000..ad70365a
 +    grab: Option<(f32, f32)>,
 +    /// Opened from iMC Settings: Done and Cancel go back there.
 +    from_options: bool,
-+    /// The panel is open; folded, it leaves a tab and the stage gets the screen.
++    /// The panel is open; folded, it is a small bar.
 +    panel_open: bool,
++    /// Where the panel was dragged to (its top left); `None` until it is.
++    panel_at: Option<(f32, f32)>,
++    /// While a finger drags the panel: where in it the finger took hold.
++    panel_grab: Option<(f32, f32)>,
++    /// Where the finger went down, and whether it has moved far enough to be a drag: a tap only picks.
++    pressed_at: (f32, f32),
++    moving: bool,
++    /// Earlier arrangements, for Undo.
++    history: Vec<ControlLayout>,
++    /// The destructive control pressed once, waiting for the second press.
++    armed: Option<Control>,
 +    /// Snapping to the grid (edges and other buttons always pull).
 +    snap_grid: bool,
 +    /// The slider a finger is dragging, if any.
@@ -12166,6 +12152,12 @@ index 00000000..ad70365a
 +/// A button that overlaps another or leaves the safe area.
 +const FRAME_PROBLEM: u32 = 0xFFFF_4040;
 +const STAGE_TINT: u32 = 0x4000_0000;
++/// How far a finger moves, in GUI units, before a press on a button is a drag.
++const DRAG_START: f32 = 3.0;
++/// How far outside a button a finger still takes hold of it, in GUI units.
++const SLOP: f32 = 6.0;
++/// The arrangements Undo remembers.
++const HISTORY: usize = 40;
 +
 +/// A value as the percentage the panel shows.
 +fn percent(v: f32) -> String {
@@ -12173,12 +12165,8 @@ index 00000000..ad70365a
 +}
 +
 +impl Game<'_> {
-+    /// Opens the editor over the game. It needs a world: the buttons are drawn over the real
-+    /// view, which is the preview.
++    /// Opens the editor, over the game or over the title screen (where the panorama stands in for the view).
 +    pub(super) fn open_touch_editor(&mut self, from_options: bool) {
-+        if self.player.is_none() || self.title.is_some() {
-+            return;
-+        }
 +        self.keys.clear();
 +        // The buttons are drawn from the first touch; the editor shows them whatever came first.
 +        self.touch.seen = true;
@@ -12188,6 +12176,12 @@ index 00000000..ad70365a
 +            grab: None,
 +            from_options,
 +            panel_open: true,
++            panel_at: None,
++            panel_grab: None,
++            pressed_at: (0.0, 0.0),
++            moving: false,
++            history: Vec::new(),
++            armed: None,
 +            snap_grid: true,
 +            slider: None,
 +            preset: 0,
@@ -12211,23 +12205,49 @@ index 00000000..ad70365a
 +        }
 +        self.settings.save(&Self::options_path());
 +        if editor.from_options {
-+            self.open_options_at(false, horizon_client::options_ui::Page::ControlsTouch);
++            self.open_options_at(self.title.is_some(), horizon_client::options_ui::Page::ControlsTouch);
 +        } else {
 +            self.screen = Screen::Playing;
-+            self.capture(true);
++            self.capture(self.title.is_none());
 +        }
 +    }
 +
-+    /// The button under the cursor, the topmost first, hidden ones included: a hidden button is
-+    /// shown faintly on the stage so it can be picked and shown again.
++    /// The button under the finger: the picked one first, then the topmost, then the nearest within [`SLOP`].
++    /// Hidden ones count: a hidden button is shown faintly on the stage so it can be picked and shown again.
 +    fn editor_pad_at(&self) -> Option<usize> {
 +        let size = self.gui_size();
 +        let kinds = self.editor_kinds();
-+        (0..kinds.len()).rev().find(|&i| {
++        let (cx, cy) = self.cursor;
++        // How far the finger is outside a button: zero inside it.
++        let gap = |i: usize| {
 +            let r = self.editor_pad_rect(kinds[i], size);
-+            let (cx, cy) = self.cursor;
-+            cx >= r[0] && cx < r[0] + r[2] && cy >= r[1] && cy < r[1] + r[3]
-+        })
++            let dx = (r[0] - cx).max(cx - r[0] - r[2]).max(0.0);
++            let dy = (r[1] - cy).max(cy - r[1] - r[3]).max(0.0);
++            dx.hypot(dy)
++        };
++        let picked = self.touch_editor.as_ref().map(|e| e.picked);
++        if let Some(i) = picked.filter(|&i| i < kinds.len() && gap(i) == 0.0) {
++            return Some(i);
++        }
++        (0..kinds.len())
++            .rev()
++            .map(|i| (i, gap(i)))
++            .filter(|(_, d)| *d <= SLOP)
++            .min_by(|a, b| a.1.total_cmp(&b.1))
++            .map(|(i, _)| i)
++    }
++
++    /// Keeps the arrangement as it is now for Undo.
++    fn editor_remember(&mut self) {
++        let layout = self.settings.touch_layout.clone();
++        if let Some(e) = &mut self.touch_editor
++            && e.history.last() != Some(&layout)
++        {
++            e.history.push(layout);
++            if e.history.len() > HISTORY {
++                e.history.remove(0);
++            }
++        }
 +    }
 +
 +    /// A pad's rectangle in GUI units, shown or not.
@@ -12272,13 +12292,12 @@ index 00000000..ad70365a
 +            let [a, r, g, b] = c.to_be_bytes();
 +            rgba(r, g, b, a)
 +        };
-+        let Some((picked, open, snap_grid, preset, guides)) = self.touch_editor.as_ref().map(|e| {
-+            (e.picked, e.panel_open, e.snap_grid, e.preset, e.guides.clone())
-+        }) else {
++        let Some(editor) = self.touch_editor.as_ref() else {
 +            return;
 +        };
-+        let stage = panel2::stage_width(size, open);
-+        batch.fill(atlas, 0.0, 0.0, stage, size.1, colour(STAGE_TINT));
++        let (picked, open, snap_grid, preset) = (editor.picked, editor.panel_open, editor.snap_grid, editor.preset);
++        let guides = editor.guides.clone();
++        batch.fill(atlas, 0.0, 0.0, size.0, size.1, colour(STAGE_TINT));
 +        // The safe area, so a button's place against the notch and the home bar is visible.
 +        let safe = self.editor_safe(size);
 +        let edge = colour(0x40FF_FFFF);
@@ -12339,36 +12358,40 @@ index 00000000..ad70365a
 +        for g in &guides {
 +            match *g {
 +                Guide::Vertical(x) => batch.fill(atlas, x, 0.0, 1.0, size.1, guide),
-+                Guide::Horizontal(y) => batch.fill(atlas, 0.0, y, stage, 1.0, guide),
++                Guide::Horizontal(y) => batch.fill(atlas, 0.0, y, size.0, 1.0, guide),
 +            }
 +        }
 +
-+        // The panel: a strip down the edge with the fold tab, and when open the controls.
++        // The panel gets out of the way while a button is being dragged.
++        if editor.grab.is_some() && editor.moving {
++            return;
++        }
 +        let picked_kind = self.editor_kind(picked);
 +        let slot = self.settings.touch_layout.slot(picked_kind.slot());
 +        let names = self.settings.touch_presets.names();
 +        let preset_name = names.get(preset).cloned().unwrap_or_default();
-+        let left = size.0 - panel2::width(open);
-+        batch.fill(atlas, left, 0.0, size.0 - left, size.1, colour(0xC000_0000));
-+        for (control, [x, y, w, h]) in panel2::layout(size, open) {
++        let [px, py, pw, ph] = panel2::panel(size, open, editor.panel_at);
++        batch.fill(atlas, px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, colour(0xFF55_5560));
++        batch.fill(atlas, px, py, pw, ph, colour(0xE818_1820));
++        for (control, [x, y, w, h]) in panel2::layout(size, open, editor.panel_at) {
 +            let hover = ui::hovered(self.cursor, x, y, w, h);
-+            let text = |t: &str| Text::literal(t);
++            let armed = editor.armed == Some(control);
 +            match control {
-+                Control::Fold => {
-+                    let label = text(if open { ">" } else { "<" });
-+                    ui::button(batch, atlas, x, y, w, h.min(40.0), &label, true, hover);
++                Control::Move => {
++                    // The header: the picked button's name, with a grip so it reads as draggable.
++                    for i in 0..3 {
++                        batch.fill(atlas, x + 2.0, y + 6.0 + 3.0 * i as f32, 8.0, 1.0, colour(0x90FF_FFFF));
++                    }
++                    if open {
++                        let name = format!("{}{}", picked_kind.label(), if slot.shown { "" } else { "  (hidden)" });
++                        batch.text(atlas, &name, x + 14.0, y + (h - 8.0) / 2.0, 0xFFFF_FF55, true);
++                    }
 +                }
 +                Control::SizeSlider | Control::FadeSlider => {
 +                    let (frac, label) = if control == Control::SizeSlider {
-+                        (
-+                            panel2::scale_fraction(slot.scale),
-+                            format!("Size {}", percent(slot.scale)),
-+                        )
++                        (panel2::scale_fraction(slot.scale), format!("Size {}", percent(slot.scale)))
 +                    } else {
-+                        (
-+                            panel2::opacity_fraction(slot.opacity),
-+                            format!("Fade {}", percent(slot.opacity)),
-+                        )
++                        (panel2::opacity_fraction(slot.opacity), format!("Opacity {}", percent(slot.opacity)))
 +                    };
 +                    batch.fill(atlas, x, y, w, h, colour(0xFF30_3030));
 +                    batch.fill(atlas, x, y, w * frac, h, colour(0xFF4A_7A4A));
@@ -12379,59 +12402,74 @@ index 00000000..ad70365a
 +                }
 +                _ => {
 +                    let label = match control {
++                        Control::Fold => if open { "-" } else { "Edit" }.to_owned(),
 +                        Control::ToggleShown => if slot.shown { "Hide" } else { "Show" }.to_owned(),
 +                        Control::ToggleSnap => format!("Grid {}", if snap_grid { "on" } else { "off" }),
++                        Control::Undo => "Undo".to_owned(),
 +                        Control::NextPreset => preset_name.clone(),
 +                        Control::SavePreset => "Save".to_owned(),
-+                        Control::DeletePreset => "Delete".to_owned(),
++                        Control::DeletePreset => if armed { "Sure?" } else { "Del" }.to_owned(),
 +                        Control::ResetButton => "Reset".to_owned(),
-+                        Control::ResetAll => "Reset all".to_owned(),
++                        Control::ResetAll => if armed { "Sure?" } else { "Reset all" }.to_owned(),
 +                        Control::Cancel => "Cancel".to_owned(),
 +                        _ => "Done".to_owned(),
 +                    };
-+                    // Delete is only live on a saved layout, never on a built in one.
-+                    let live = control != Control::DeletePreset
-+                        || !tools::BUILT_IN.contains(&preset_name.as_str());
-+                    ui::button(batch, atlas, x, y, w, h, &text(&label), live, hover && live);
++                    // Delete is only live on a saved layout, Undo only with something to take back.
++                    let live = match control {
++                        Control::DeletePreset => !tools::BUILT_IN.contains(&preset_name.as_str()),
++                        Control::Undo => !editor.history.is_empty(),
++                        _ => true,
++                    };
++                    ui::button(batch, atlas, x, y, w, h, &Text::literal(&label), live, hover && live);
 +                }
 +            }
 +        }
-+        if open {
-+            let hx = left + panel2::TAB_W + 4.0;
-+            batch.text_styled(atlas, &Text::literal("Touch controls"), hx, 4.0, u32::MAX, true);
-+            let info = format!("{}{}", picked_kind.label(), if slot.shown { "" } else { "  hidden" });
-+            batch.text_styled(atlas, &Text::literal(&info), hx, 4.0 + 12.0, 0xFFFF_FF55, true);
-+            if let Some(n) = self.touch_editor.as_ref().and_then(|e| e.notice.clone()) {
-+                batch.text_styled(atlas, &Text::literal(&n), hx, 4.0 + 24.0, 0xFF55_FF55, true);
-+            }
++        if let Some(n) = &editor.notice {
++            // Under the panel, or over it where there is no room below.
++            let tw = HudBatch::text_width(atlas, n);
++            let y = if py + ph + 12.0 <= size.1 { py + ph + 3.0 } else { py - 11.0 };
++            batch.text(atlas, n, px + (pw - tw) / 2.0, y, 0xFF55_FF55, true);
 +        }
 +    }
 +
 +    /// A press: a panel control, else the button under the finger, which is picked and held.
 +    pub(super) fn touch_editor_press(&mut self) {
 +        let size = self.gui_size();
-+        let open = self.touch_editor.as_ref().is_some_and(|e| e.panel_open);
-+        if let Some(control) = panel2::control_at(size, open, self.cursor) {
-+            self.audio.play_button_click();
++        let cursor = self.cursor;
++        let Some(e) = &mut self.touch_editor else {
++            return;
++        };
++        let (open, at) = (e.panel_open, e.panel_at);
++        e.pressed_at = cursor;
++        e.moving = false;
++        if let Some(control) = panel2::control_at(size, open, at, cursor) {
++            if control != Control::Move {
++                self.audio.play_button_click();
++            }
 +            self.touch_editor_act(control, size);
 +            return;
 +        }
-+        if self.cursor.0 >= panel2::stage_width(size, open) {
++        // A press on the panel between its controls does nothing to what is behind it.
++        let [px, py, pw, ph] = panel2::panel(size, open, at);
++        if cursor.0 >= px && cursor.0 < px + pw && cursor.1 >= py && cursor.1 < py + ph {
 +            return;
 +        }
 +        if let Some(i) = self.editor_pad_at() {
 +            let r = self.editor_pad_rect(self.editor_kind(i), size);
-+            let grab = (self.cursor.0 - r[0], self.cursor.1 - r[1]);
++            let grab = (cursor.0 - r[0], cursor.1 - r[1]);
 +            if let Some(e) = &mut self.touch_editor {
 +                e.picked = i;
 +                e.grab = Some(grab);
++                e.armed = None;
++                e.notice = None;
 +            }
 +        }
 +    }
 +
 +    /// The track of a slider, for a finger that is dragging it.
 +    fn editor_track(&self, control: Control, size: (f32, f32)) -> Option<[f32; 4]> {
-+        panel2::layout(size, true)
++        let at = self.touch_editor.as_ref().and_then(|e| e.panel_at);
++        panel2::layout(size, true, at)
 +            .into_iter()
 +            .find_map(|(c, r)| (c == control).then_some(r))
 +    }
@@ -12461,7 +12499,46 @@ index 00000000..ad70365a
 +        };
 +        let index = self.editor_kind(picked).slot();
 +        let names = self.settings.touch_presets.names();
++        // Reset all and Delete ask to be pressed twice.
++        let confirmed = self.touch_editor.as_ref().is_some_and(|e| e.armed == Some(control));
++        if let Some(e) = &mut self.touch_editor {
++            e.armed = None;
++            e.notice = None;
++        }
++        let deletable = control == Control::DeletePreset
++            && names
++                .get(self.touch_editor.as_ref().map_or(0, |e| e.preset))
++                .is_some_and(|n| !tools::BUILT_IN.contains(&n.as_str()));
++        if !confirmed && (control == Control::ResetAll || deletable) {
++            if let Some(e) = &mut self.touch_editor {
++                e.armed = Some(control);
++            }
++            return;
++        }
++        if matches!(
++            control,
++            Control::SizeSlider
++                | Control::FadeSlider
++                | Control::ToggleShown
++                | Control::NextPreset
++                | Control::ResetButton
++                | Control::ResetAll
++        ) {
++            self.editor_remember();
++        }
 +        match control {
++            Control::Move => {
++                let cursor = self.cursor;
++                if let Some(e) = &mut self.touch_editor {
++                    let [x, y, ..] = panel2::panel(size, e.panel_open, e.panel_at);
++                    e.panel_grab = Some((cursor.0 - x, cursor.1 - y));
++                }
++            }
++            Control::Undo => {
++                if let Some(layout) = self.touch_editor.as_mut().and_then(|e| e.history.pop()) {
++                    self.settings.touch_layout = layout;
++                }
++            }
 +            Control::Fold => {
 +                if let Some(e) = &mut self.touch_editor {
 +                    e.panel_open = !e.panel_open;
@@ -12574,20 +12651,36 @@ index 00000000..ad70365a
 +        }
 +    }
 +
-+    /// The finger moved: a slider follows it, else the held button, snapped and kept on the stage.
++    /// The finger moved: the panel or a slider follows it, else the held button, snapped and kept on the screen.
 +    pub(super) fn touch_editor_drag(&mut self) {
 +        let size = self.gui_size();
++        let cursor = self.cursor;
++        if let Some(e) = &mut self.touch_editor
++            && let Some((gx, gy)) = e.panel_grab
++        {
++            e.panel_at = Some((cursor.0 - gx, cursor.1 - gy));
++            return;
++        }
 +        if let Some(control) = self.touch_editor.as_ref().and_then(|e| e.slider) {
 +            self.editor_slide(control, size);
 +            return;
 +        }
-+        let Some((picked, (gx, gy), open, grid)) = self
++        let Some((picked, (gx, gy), grid, moving, from)) = self
 +            .touch_editor
 +            .as_ref()
-+            .and_then(|e| e.grab.map(|g| (e.picked, g, e.panel_open, e.snap_grid)))
++            .and_then(|e| e.grab.map(|g| (e.picked, g, e.snap_grid, e.moving, e.pressed_at)))
 +        else {
 +            return;
 +        };
++        if !moving {
++            if (cursor.0 - from.0).hypot(cursor.1 - from.1) < DRAG_START {
++                return;
++            }
++            self.editor_remember();
++            if let Some(e) = &mut self.touch_editor {
++                e.moving = true;
++            }
++        }
 +        let kind = self.editor_kind(picked);
 +        let index = kind.slot();
 +        let slot = self.settings.touch_layout.slot(index);
@@ -12599,10 +12692,9 @@ index 00000000..ad70365a
 +            ..slot
 +        }
 +        .place(base, size);
-+        let stage = panel2::stage_width(size, open);
 +        let target = [
-+            (self.cursor.0 - gx).clamp(0.0, stage - centred[2]),
-+            (self.cursor.1 - gy).clamp(0.0, size.1 - centred[3]),
++            (cursor.0 - gx).clamp(0.0, size.0 - centred[2]),
++            (cursor.1 - gy).clamp(0.0, size.1 - centred[3]),
 +            centred[2],
 +            centred[3],
 +        ];
@@ -12614,7 +12706,7 @@ index 00000000..ad70365a
 +            .filter(|(i, _)| *i != picked)
 +            .filter_map(|(_, r)| r)
 +            .collect();
-+        let snapped = tools::snap(target, &others, (stage, size.1), grid);
++        let snapped = tools::snap(target, &others, size, grid);
 +        let moved = slot.moved_to(centred, snapped.rect, size);
 +        self.settings.touch_layout.slots[index] = Slot {
 +            shown: slot.shown,
@@ -12628,8 +12720,10 @@ index 00000000..ad70365a
 +    pub(super) fn touch_editor_release(&mut self) {
 +        if let Some(e) = &mut self.touch_editor {
 +            e.guides.clear();
++            e.panel_grab = None;
 +            let slid = e.slider.take().is_some();
-+            if e.grab.take().is_some() || slid {
++            let moved = e.grab.take().is_some() && std::mem::take(&mut e.moving);
++            if moved || slid {
 +                self.settings.save(&Self::options_path());
 +            }
 +        }
@@ -12637,10 +12731,10 @@ index 00000000..ad70365a
 +}
 diff --git a/horizon/crates/horizon-client/src/game/interface/touch_guide.rs b/horizon/crates/horizon-client/src/game/interface/touch_guide.rs
 new file mode 100644
-index 00000000..06c26c94
+index 00000000..3f1ffa85
 --- /dev/null
 +++ b/horizon/crates/horizon-client/src/game/interface/touch_guide.rs
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,389 @@
 +//! iMC (iOS): the first-launch tutorial and the Guide button on the title screen.
 +//!
 +//! A new player has no way to know that touch needs calibrating, or where the phone's settings live. On the first
@@ -12716,6 +12810,8 @@ index 00000000..06c26c94
 +enum Act {
 +    /// Starts calibration.
 +    Calibrate,
++    /// Opens the layout editor; in the tutorial this also finishes the step.
++    Edit,
 +    /// Opens a settings page; in the tutorial this also finishes the step.
 +    Open(Page),
 +    /// On to the next step without doing this one.
@@ -12744,12 +12840,8 @@ index 00000000..06c26c94
 +        ),
 +        Step::Controls => (
 +            "2/3: Set up your controls",
-+            &[
-+                "Pick a style, size and preset here.",
-+                "To drag buttons around, open a world:",
-+                "Options > Controls > Touch Controls.",
-+            ],
-+            vec![("Controls", Act::Open(Page::ControlsTouch)), ("Skip", Act::Skip)],
++            &["Drag the buttons to where your thumbs", "want them, then press Done."],
++            vec![("Edit layout", Act::Edit), ("Skip", Act::Skip)],
 +        ),
 +        Step::Graphics => (
 +            "3/3: Set up graphics",
@@ -12766,7 +12858,8 @@ index 00000000..06c26c94
 +            &["The Cursor button in menus switches", "between tapping and a pointer."],
 +            vec![
 +                ("Calibrate touch", Act::Calibrate),
-+                ("Touch controls", Act::Open(Page::ControlsTouch)),
++                ("Edit layout", Act::Edit),
++                ("Touch settings", Act::Open(Page::ControlsTouch)),
 +                ("Phone graphics", Act::Open(Page::GraphicsImc)),
 +                ("All options", Act::Open(Page::Main)),
 +                ("Tutorial", Act::Restart),
@@ -12832,7 +12925,7 @@ index 00000000..06c26c94
 +        (cfg!(target_os = "ios") || self.touch.seen)
 +            && self.touch.calibrating.is_none()
 +            && !self.prompt_open()
-+            && self.screen != Screen::Options
++            && !matches!(self.screen, Screen::Options | Screen::TouchEditor)
 +            && self
 +                .title
 +                .as_ref()
@@ -12883,6 +12976,12 @@ index 00000000..06c26c94
 +                    self.set_guide_step(step.next());
 +                }
 +                self.open_options_at(true, page);
++            }
++            Act::Edit => {
++                if step != Step::Done {
++                    self.set_guide_step(step.next());
++                }
++                self.open_touch_editor(false);
 +            }
 +            Act::Skip => self.set_guide_step(step.next()),
 +            Act::Restart => {
