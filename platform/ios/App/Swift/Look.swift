@@ -25,8 +25,9 @@ struct Backdrop: View {
 
     var body: some View {
         if blockStyle {
-            // Block style: one flat stone grey, no bitmap to draw.
-            Palette.stoneGround.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            // Block style: a small speckled tile, repeated.
+            Image(uiImage: BlockArt.ground(dark: scheme == .dark)).resizable(resizingMode: .tile)
+                .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         } else {
             glassGround
         }
@@ -192,21 +193,17 @@ private struct SurfaceModifier: ViewModifier {
         }
     }
 
-    /// Block style: a solid stone surface, a 3 pt dark underside, a 2 pt border. A card that was tinted (a notice, a
-    /// warning) takes the accent border instead of a wash, so the accent marks what needs a look.
-    @ViewBuilder private var block: some View {
+    /// Block style: a raised stone slab. A card that was tinted (a notice, a warning) takes the accent outline instead of
+    /// a wash, so the accent marks what needs a look.
+    private var block: some View {
         let r: CGFloat = {
             switch kind {
-            case .rect(let r): return min(r, 8)
-            case .capsule: return 5
-            case .circle: return 6
+            case .rect(let r): return min(r, 4)
+            case .capsule: return 3
+            case .circle: return 4
             }
         }()
-        let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
-        shape.fill(Palette.stoneSurface)
-            .overlay(alignment: .bottom) { Palette.bevelShade.frame(height: 3) }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(tint == nil ? Palette.stoneLine : brand, lineWidth: 2))
+        return BlockPanel(fill: Palette.stoneSurface, outline: tint == nil ? Palette.stoneLine : brand, radius: r)
     }
 
     /// A flat fill: a faint neutral, a wash of the tint (or the accent), and a hairline. Nothing samples what is behind it.
@@ -227,8 +224,8 @@ private struct SurfaceModifier: ViewModifier {
     }
 }
 
-/// Block style buttons: a flat block with a light top edge and a dark underside that sinks a little when pressed.
-/// Prominent ones take the accent colour; the others are raised stone.
+/// Block style buttons: a raised block that drops into its shadow when pressed. Prominent ones take the accent colour; the
+/// others are raised stone.
 private struct BlockButtonStyle: ButtonStyle {
     let prominent: Bool
     @Environment(\.brand) private var brand
@@ -237,18 +234,15 @@ private struct BlockButtonStyle: ButtonStyle {
     @Environment(\.blockButtonPadded) private var padded
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        return configuration.label
+        configuration.label
             .foregroundStyle(prominent ? Palette.readable(on: brand, scheme: scheme) : Color.primary)
-            .padding(.horizontal, padded ? 12 : 0)
-            .padding(.vertical, padded ? 8 : 0)
-            .background(prominent ? brand : Palette.stoneRaised)
-            .overlay(alignment: .top) { Palette.bevelLight.frame(height: 2) }
-            .overlay(alignment: .bottom) { Palette.bevelShade.frame(height: 4) }
-            .clipShape(shape)
-            .offset(y: configuration.isPressed ? 2 : 0)
+            .padding(.horizontal, padded ? 14 : 0)
+            .padding(.vertical, padded ? 10 : 0)
+            .background(BlockPanel(fill: prominent ? brand : Palette.stoneRaised, radius: 3,
+                                   depth: configuration.isPressed ? 1 : 4, edge: 4))
+            .offset(y: configuration.isPressed ? 3 : 0)
             .opacity(enabled ? 1 : 0.45)
-            .contentShape(shape)
+            .contentShape(Rectangle())
             .onChange(of: configuration.isPressed) { pressed in
                 if pressed { Haptics.blockDown() }
             }
@@ -319,25 +313,6 @@ extension View {
     }
 }
 
-/// The checkered stone of the Block style hero card: 24 pt squares alternating between two greys. Drawn once, as one
-/// Canvas, and only while the Block style is on.
-struct StoneChecker: View {
-    var body: some View {
-        Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Palette.stoneSurface))
-            let cell: CGFloat = 24
-            let cols = Int(size.width / cell) + 1, rows = Int(size.height / cell) + 1
-            for r in 0..<rows {
-                for c in 0..<cols where (r + c) % 2 == 0 {
-                    ctx.fill(Path(CGRect(x: CGFloat(c) * cell, y: CGFloat(r) * cell, width: cell, height: cell)),
-                             with: .color(Palette.stoneRaised))
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// Groups nearby glass so the system can blend and morph it as one piece (iOS 26); a plain container before that.
 struct GlassStack<Content: View>: View {
     var spacing: CGFloat
@@ -359,10 +334,15 @@ struct GlassStack<Content: View>: View {
 struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
+    @Environment(\.blockStyle) private var blockStyle
+    @Environment(\.brand) private var brand
     var body: some View {
-        Text(text.uppercased())
-            .appFont(.footnote, .semibold).tracking(1.1)
-            .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            if blockStyle { BlockPanel(fill: brand, radius: 1, depth: 2, edge: 2).frame(width: 11, height: 11) }
+            Text(text.uppercased())
+                .appFont(.footnote, .semibold).tracking(1.1)
+                .foregroundStyle(.secondary)
+        }
             .padding(.horizontal, 10).padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -383,8 +363,9 @@ struct GlassGroup<Content: View>: View {
 /// The thin line between two rows, starting under the text (after the icon tile).
 struct Sep: View {
     var inset: CGFloat = 62
+    @Environment(\.blockStyle) private var blockStyle
     var body: some View {
-        Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 0.5).padding(.leading, inset)
+        Rectangle().fill(Color.primary.opacity(0.10)).frame(height: blockStyle ? 2 : 0.5).padding(.leading, inset)
     }
 }
 
@@ -401,6 +382,7 @@ struct IconTile: View {
     @Environment(\.brandDeep) private var brandDeep
     @Environment(\.brand2Deep) private var brand2Deep
     @Environment(\.blockStyle) private var blockStyle
+    @Environment(\.colorScheme) private var scheme
 
     private var colours: [Color] {
         switch tone {
@@ -415,15 +397,12 @@ struct IconTile: View {
 
     @ViewBuilder var body: some View {
         if blockStyle {
-            // A flat square: the tone's colour for the symbol, a soft fill of it, a 2 pt border of it.
-            let tone = colours[0]
-            let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+            // A small raised block of the tone's colour.
             Image(systemName: symbol)
-                .font(.system(size: size * 0.5, weight: .semibold))
-                .foregroundStyle(tone)
+                .font(.system(size: size * 0.5, weight: .bold))
+                .foregroundStyle(Palette.readable(on: colours[0], scheme: scheme))
                 .frame(width: size, height: size)
-                .background(tone.opacity(0.16), in: shape)
-                .overlay(shape.strokeBorder(tone, lineWidth: 2))
+                .background(BlockPanel(fill: colours[0], radius: 3, depth: 2))
                 .accessibilityHidden(true)
         } else {
             Image(systemName: symbol)
@@ -495,6 +474,7 @@ struct StatusPill: View {
     let kind: Kind
     let text: String
     @Environment(\.brand) private var brand
+    @Environment(\.blockStyle) private var blockStyle
     private var colour: Color {
         switch kind {
         case .ok: return Palette.ok
@@ -505,7 +485,7 @@ struct StatusPill: View {
     }
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(colour).frame(width: 8, height: 8)
+            RoundedRectangle(cornerRadius: blockStyle ? 1 : 4).fill(colour).frame(width: 8, height: 8)
             Text(text).appFont(.caption, .semibold)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)

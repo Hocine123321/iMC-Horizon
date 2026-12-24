@@ -39,10 +39,11 @@ extension Palette {
         UIColor(fill).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
         return 0.299 * r + 0.587 * g + 0.114 * b > 0.6 ? Color.black : Color.white
     }
-    static let stoneGround = dyn(0x0A0A0A, 0xE6E6E6)
     static let stoneSurface = dyn(0x161616, 0xFFFFFF)
     static let stoneRaised = dyn(0x242424, 0xD4D4D4)
-    static let stoneLine = dyn(0x343434, 0x1F1F1F)
+    static let stoneLine = dyn(0x3A3D44, 0x2B2A27)
+    /// The hard shadow under a raised block.
+    static let blockShadow = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0, alpha: 0.22) : UIColor(white: 0, alpha: 0.65) })
     /// The dark underside and the light top edge of a bevel.
     static let bevelShade = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0, alpha: 0.28) : UIColor(white: 0, alpha: 0.45) })
     static let bevelLight = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1, alpha: 0.55) : UIColor(white: 1, alpha: 0.22) })

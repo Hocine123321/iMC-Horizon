@@ -107,11 +107,7 @@ struct PlayTab: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("MINECRAFT \(GameVersion.minecraft)  ·  JAVA")
                     .appFont(.caption, .semibold).tracking(1.4).foregroundStyle(.secondary)
-                if blockStyle {
-                    Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
-                } else {
-                    Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
-                }
+                Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
             }
             Spacer(minLength: 0)
             Button { Haptics.tap(); open(.account) } label: {
@@ -124,9 +120,25 @@ struct PlayTab: View {
     }
 
     private var heroCard: some View {
+        VStack(spacing: 0) {
+            if blockStyle {
+                BlockScene()
+                    .frame(height: 108)
+                    .clipped()
+                    .overlay(Rectangle().strokeBorder(Palette.stoneLine, lineWidth: 2))
+                    .padding([.top, .horizontal], 8)
+            }
+            heroContent
+        }
+        .frame(maxWidth: .infinity)
+        .glassCard(cornerRadius: 32, tint: blockStyle ? nil : brand.opacity(0.22))
+        .animation(Motion.smooth, value: state.isReady)
+    }
+
+    private var heroContent: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
-                Circle().fill(dotColor).frame(width: 12, height: 12)
+                RoundedRectangle(cornerRadius: blockStyle ? 2 : 6).fill(dotColor).frame(width: 12, height: 12)
                 Text(title).appFont(.title3, .semibold)
             }
             Text(detail).appFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -155,9 +167,6 @@ struct PlayTab: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { if blockStyle { StoneChecker().clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
-        .glassCard(cornerRadius: 32, tint: blockStyle ? nil : brand.opacity(0.22))
-        .animation(Motion.smooth, value: state.isReady)
     }
 
     // MARK: game files verification

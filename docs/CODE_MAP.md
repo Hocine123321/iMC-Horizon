@@ -294,6 +294,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `MarketplaceTab.swift`, `MarketDetailPage.swift`, `MarkdownText.swift` | Marketplace list, project page, Markdown reader |
 | `ControlsTab.swift`, `ControlsModel.swift`, `TouchEditor.swift` | Controls tab (settings editor = `ImcStore`), the engine-file mirrors, the launcher's button editor (`TouchEditorModel`, `TouchPad.all`, `LauncherOrientation` allows landscape only while it is open; `EditorMath` ports the snap, safe-area and problem rules of `IN/touch_editor_tools.rs`, `EditorPanel` the side panel of `G/touch_editor.rs`; change both sides together) |
 | `touch_factory_check.py` (in `tests/`) | the launcher's factory layout and buttons equal the game's (`FACTORY` in `touch_layout.rs`, `touch_extras.rs`) |
+| `BlockArt.swift` | Block style pixel art: ground tile, `BlockPanel` slab, `BlockScene` landscape |
 | `SettingsTab.swift`, `Prefs.swift`, `UpdateChecker.swift`, `BugReport.swift` | Settings pages (Look, Game, Marketplace, Updates), `LauncherFile`, the release check, and Report a bug |
 | `AccountPage.swift`, `SkinHead.swift` | sign-in UI, player head from Mojang |
 | `DiagnosticsPage.swift`, `DiagnosticsEngine.swift`, `LogsView.swift`, `DeveloperPage.swift` | check-up (only what needs a look is listed; passes one tap away), logs (a run picker that opens on the last finished run, a verdict card, key lines by default, "Share this run"), hidden Developer options (tap the app mark in About 3 times) |
@@ -303,7 +304,7 @@ Sizes (Rust lines, counted 2026-12-06): `horizon-client` 797k (1362 `.rs` files)
 | `FileManagerPage.swift`, `AboutPage.swift` | file manager UI, version + licences |
 | `StoragePage.swift` | Settings > Storage: the app's disk use by part (`StorageKind.of` sorts a path; mirrored in `tests/storage_rules_check.py`); rows with a folder open the file manager |
 | `AppFont.swift`, `MinecraftFont.swift` | Settings > Look > Font: System, Minecraft Java (built on the phone from the player's game files), Pixelify Sans. Style text with `.appFont(.body)`, not `.font(.body)` |
-| `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`); the optional Block style (`blockStyle`, `BlockButtonStyle` with its press haptic `Haptics.blockDown`, `StoneChecker`; the accent is the picked colour pair, `Palette.readable(on:scheme:)` picks the text colour on it) |
+| `Palette.swift`, `Look.swift` | colours/themes; backdrop, glass components (`GlassStack`, `GlassGroup`, `SectionLabel`); the optional Block style (`blockStyle`, `BlockButtonStyle` with its press haptic `Haptics.blockDown`, the accent is the picked colour pair, `Palette.readable(on:scheme:)` picks the text colour on it) |
 | `EngineOverlay.swift`, `LauncherHost.swift` | in-process play overlay; the SwiftUI root host |
 
 ### 7.3 Where do I look to (shell)
