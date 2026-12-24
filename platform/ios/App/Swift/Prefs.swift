@@ -148,7 +148,7 @@ final class Prefs: ObservableObject {
         lightweight = LauncherFile.flag("lightweight", default: false)
         lightweightAuto = LauncherFile.flag("lightweightAuto", default: true)
         blockStyle = LauncherFile.flag("blockStyle", default: false)
-        fontChoice = FontChoice(rawValue: LauncherFile.get("font") ?? "") ?? (blockStyle ? .pixelify : .system)
+        fontChoice = FontChoice(rawValue: LauncherFile.get("font") ?? "") ?? (LauncherFile.flag("blockStyle", default: false) ? .pixelify : .system)
         opensGameDirectly = HZLauncherModel.shared()!.opensGameDirectly
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
         checkUpdates = LauncherFile.flag("checkUpdates", default: true)
