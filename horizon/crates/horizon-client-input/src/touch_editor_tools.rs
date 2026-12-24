@@ -650,14 +650,17 @@ mod tests {
     }
 }
 
-/// The editor's panel, version two: collapsible, with sliders. Pure geometry and slider maths.
+/// The editor's panel: a small card that floats over the stage and can be dragged anywhere, so no button is ever
+/// out of reach behind it. Pure geometry and slider maths.
 pub mod panel2 {
     use crate::touch_layout::{MAX_SCALE, MIN_OPACITY, MIN_SCALE};
 
     /// What the panel's controls do.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Control {
-        /// The tab that folds the panel away or brings it back.
+        /// The header: drag it to move the panel.
+        Move,
+        /// Folds the panel to a small bar or brings it back.
         Fold,
         /// The size slider's track.
         SizeSlider,
@@ -666,6 +669,8 @@ pub mod panel2 {
         ToggleShown,
         /// Snapping to the grid on or off (edges and other buttons always pull).
         ToggleSnap,
+        /// Takes the last change back.
+        Undo,
         /// Step to the next layout in the list.
         NextPreset,
         /// Keep the arrangement under the name shown.
@@ -678,60 +683,56 @@ pub mod panel2 {
         Done,
     }
 
-    pub const OPEN_W: f32 = 150.0;
-    /// The tab a folded panel leaves, wide enough for a thumb.
-    pub const TAB_W: f32 = 26.0;
+    pub const OPEN_W: f32 = 168.0;
+    pub const FOLDED_W: f32 = 104.0;
     pub const ROW_H: f32 = 20.0;
     pub const GAP: f32 = 3.0;
 
-    /// The width the panel takes: the tab alone when folded.
-    pub fn width(open: bool) -> f32 {
-        if open { OPEN_W } else { TAB_W }
+    /// The panel's `[x, y, w, h]`: its top left at `at`, or the middle of the screen (where no button stands)
+    /// until it is dragged. Always fully on the screen.
+    pub fn panel(size: (f32, f32), open: bool, at: Option<(f32, f32)>) -> [f32; 4] {
+        let (w, rows) = if open { (OPEN_W, 7.0) } else { (FOLDED_W, 1.0) };
+        let h = GAP + rows * (ROW_H + GAP);
+        let (x, y) = at.unwrap_or(((size.0 - w) / 2.0, (size.1 - h) / 2.0));
+        [x.min(size.0 - w).max(0.0), y.min(size.1 - h).max(0.0), w, h]
     }
 
-    /// The stage: the width left of the panel.
-    pub fn stage_width(size: (f32, f32), open: bool) -> f32 {
-        size.0 - width(open)
-    }
-
-    /// The controls with their places `(control, [x, y, w, h])`. Folded, only the tab; open, the
-    /// tab is a strip down the panel's left edge and the rest sit to its right.
-    pub fn layout(size: (f32, f32), open: bool) -> Vec<(Control, [f32; 4])> {
-        let left = size.0 - width(open);
-        let mut out = vec![(Control::Fold, [left, 0.0, TAB_W, size.1])];
+    /// The controls with their places `(control, [x, y, w, h])`.
+    pub fn layout(size: (f32, f32), open: bool, at: Option<(f32, f32)>) -> Vec<(Control, [f32; 4])> {
+        let [px, py, pw, _] = panel(size, open, at);
+        let inner = pw - 2.0 * GAP;
+        let mut y = py + GAP;
+        let mut out = Vec::new();
+        // One row of controls, each with its share of the width.
+        let mut row = |y: &mut f32, cells: &[(Control, f32)]| {
+            let total: f32 = cells.iter().map(|c| c.1).sum();
+            let free = inner - GAP * (cells.len() - 1) as f32;
+            let mut x = px + GAP;
+            for &(c, share) in cells {
+                let w = free * share / total;
+                out.push((c, [x, *y, w, ROW_H]));
+                x += w + GAP;
+            }
+            *y += ROW_H + GAP;
+        };
+        use Control::*;
         if !open {
+            row(&mut y, &[(Move, 1.0), (Fold, 2.0), (Done, 2.0)]);
             return out;
         }
-        let x = left + TAB_W + GAP;
-        let inner = OPEN_W - TAB_W - 2.0 * GAP;
-        let half = (inner - GAP) / 2.0;
-        // Below the heading and the picked button's name.
-        let mut y = GAP + 18.0;
-        // Rows: the two sliders, then pairs, so ten controls fit a small phone's height.
-        for c in [Control::SizeSlider, Control::FadeSlider, Control::NextPreset] {
-            out.push((c, [x, y, inner, ROW_H]));
-            y += ROW_H + GAP;
-        }
-        let pairs = [
-            (Control::ToggleShown, Control::ToggleSnap),
-            (Control::SavePreset, Control::DeletePreset),
-            (Control::ResetButton, Control::ResetAll),
-        ];
-        for (a, b) in pairs {
-            out.push((a, [x, y, half, ROW_H]));
-            out.push((b, [x + half + GAP, y, half, ROW_H]));
-            y += ROW_H + GAP;
-        }
-        // Done and Cancel at the bottom, where a thumb rests.
-        let bottom = size.1 - GAP - ROW_H;
-        out.push((Control::Done, [x + half + GAP, bottom, half, ROW_H]));
-        out.push((Control::Cancel, [x, bottom, half, ROW_H]));
+        row(&mut y, &[(Move, 6.0), (Fold, 1.0)]);
+        row(&mut y, &[(SizeSlider, 1.0)]);
+        row(&mut y, &[(FadeSlider, 1.0)]);
+        row(&mut y, &[(ToggleShown, 1.0), (ToggleSnap, 1.0), (Undo, 1.0)]);
+        row(&mut y, &[(NextPreset, 2.0), (SavePreset, 1.0), (DeletePreset, 1.0)]);
+        row(&mut y, &[(ResetButton, 1.0), (ResetAll, 1.0)]);
+        row(&mut y, &[(Cancel, 1.0), (Done, 1.0)]);
         out
     }
 
     /// The control under `at`.
-    pub fn control_at(size: (f32, f32), open: bool, at: (f32, f32)) -> Option<Control> {
-        layout(size, open).into_iter().find_map(|(c, r)| {
+    pub fn control_at(size: (f32, f32), open: bool, panel_at: Option<(f32, f32)>, at: (f32, f32)) -> Option<Control> {
+        layout(size, open, panel_at).into_iter().find_map(|(c, r)| {
             (at.0 >= r[0] && at.0 < r[0] + r[2] && at.1 >= r[1] && at.1 < r[1] + r[3]).then_some(c)
         })
     }
@@ -770,33 +771,23 @@ pub mod panel2 {
         use super::*;
 
         const PHONE: (f32, f32) = (633.0, 292.5);
-        const SMALL: (f32, f32) = (427.0, 240.0);
-
-        fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
-            crate::touch_editor_tools::overlap(a, b)
-        }
+        /// An iPhone 12 in landscape at GUI scale 2.
+        const IPHONE12: (f32, f32) = (422.0, 195.0);
 
         #[test]
-        fn folded_leaves_only_the_tab_and_the_stage_gets_the_screen() {
-            let l = layout(PHONE, false);
-            assert_eq!(l.len(), 1);
-            assert_eq!(l[0].0, Control::Fold);
-            assert_eq!(stage_width(PHONE, false), PHONE.0 - TAB_W);
-            assert!(stage_width(PHONE, false) > stage_width(PHONE, true));
-        }
-
-        #[test]
-        fn open_every_control_fits_the_screen_and_none_overlap() {
-            for size in [PHONE, SMALL, (320.0, 240.0)] {
-                let l = layout(size, true);
-                for (c, r) in &l {
-                    assert!(r[0] >= 0.0 && r[1] >= 0.0, "{c:?} {size:?}");
-                    assert!(r[0] + r[2] <= size.0 + 0.01, "{c:?} {size:?}");
-                    assert!(r[1] + r[3] <= size.1 + 0.01, "{c:?} {size:?}");
-                }
-                for (i, (ca, a)) in l.iter().enumerate() {
-                    for (cb, b) in &l[i + 1..] {
-                        assert!(!overlaps(*a, *b), "{ca:?} and {cb:?} overlap on {size:?}");
+        fn every_control_fits_the_screen_and_none_overlap() {
+            for size in [PHONE, IPHONE12, (320.0, 180.0)] {
+                for open in [true, false] {
+                    for at in [None, Some((-50.0, -50.0)), Some((9999.0, 9999.0))] {
+                        let l = layout(size, open, at);
+                        for (i, (c, r)) in l.iter().enumerate() {
+                            assert!(r[0] >= 0.0 && r[1] >= 0.0, "{c:?} {size:?}");
+                            assert!(r[0] + r[2] <= size.0 + 0.01 && r[1] + r[3] <= size.1 + 0.01, "{c:?} {size:?}");
+                            assert!(r[2] >= 18.0 && r[3] >= 20.0, "{c:?} is too small for a thumb");
+                            for (other, b) in &l[i + 1..] {
+                                assert!(!crate::touch_editor_tools::overlap(*r, *b), "{c:?} and {other:?}");
+                            }
+                        }
                     }
                 }
             }
@@ -804,42 +795,26 @@ pub mod panel2 {
 
         #[test]
         fn every_control_is_there_once_when_open() {
-            let l = layout(PHONE, true);
+            let l = layout(PHONE, true, None);
+            use Control::*;
             for c in [
-                Control::Fold,
-                Control::SizeSlider,
-                Control::FadeSlider,
-                Control::ToggleShown,
-                Control::ToggleSnap,
-                Control::NextPreset,
-                Control::SavePreset,
-                Control::DeletePreset,
-                Control::ResetButton,
-                Control::ResetAll,
-                Control::Cancel,
-                Control::Done,
+                Move, Fold, SizeSlider, FadeSlider, ToggleShown, ToggleSnap, Undo, NextPreset, SavePreset,
+                DeletePreset, ResetButton, ResetAll, Cancel, Done,
             ] {
                 assert_eq!(l.iter().filter(|(x, _)| *x == c).count(), 1, "{c:?}");
             }
+            assert_eq!(l.len(), 14);
+            assert_eq!(layout(PHONE, false, None).len(), 3);
         }
 
         #[test]
-        fn controls_are_thumb_sized() {
-            for (c, r) in layout(PHONE, true) {
-                let min = if c == Control::Fold { r[2] } else { r[3] };
-                assert!(min >= 20.0, "{c:?} is {min} units");
-            }
-        }
-
-        #[test]
-        fn a_touch_finds_its_control_and_the_stage_finds_none() {
-            let (c, r) = layout(PHONE, true)[1];
-            assert_eq!(control_at(PHONE, true, (r[0] + 1.0, r[1] + 1.0)), Some(c));
-            assert_eq!(control_at(PHONE, true, (10.0, 10.0)), None);
-            assert_eq!(
-                control_at(PHONE, false, (PHONE.0 - 5.0, 100.0)),
-                Some(Control::Fold)
-            );
+        fn the_panel_starts_in_the_middle_and_goes_where_it_is_dragged() {
+            let [x, _, w, _] = panel(PHONE, true, None);
+            assert!((x + w / 2.0 - PHONE.0 / 2.0).abs() < 0.01);
+            assert_eq!(panel(PHONE, true, Some((10.0, 20.0)))[..2], [10.0, 20.0]);
+            let (c, r) = layout(PHONE, true, Some((10.0, 20.0)))[1];
+            assert_eq!(control_at(PHONE, true, Some((10.0, 20.0)), (r[0] + 1.0, r[1] + 1.0)), Some(c));
+            assert_eq!(control_at(PHONE, true, Some((10.0, 20.0)), (PHONE.0 - 5.0, 5.0)), None);
         }
 
         #[test]
@@ -885,28 +860,6 @@ pub mod panel2 {
         fn the_default_size_and_fade_are_reachable_exactly() {
             assert_eq!(scale_at(scale_fraction(1.0)), 1.0);
             assert_eq!(opacity_at(opacity_fraction(1.0)), 1.0);
-        }
-    }
-}
-
-#[cfg(test)]
-mod iphone12 {
-    use super::panel2::*;
-
-    /// An iPhone 12 in landscape at GUI scale 2 is about 422 x 195 units: shorter than the
-    /// sizes tested above, and the one the owner plays on.
-    #[test]
-    fn the_open_panel_fits_an_iphone_12_in_landscape() {
-        let size = (422.0, 195.0);
-        let l = layout(size, true);
-        for (c, r) in &l {
-            assert!(r[0] >= 0.0 && r[1] >= 0.0, "{c:?}");
-            assert!(r[0] + r[2] <= size.0 + 0.01 && r[1] + r[3] <= size.1 + 0.01, "{c:?} {r:?}");
-        }
-        for (i, (ca, a)) in l.iter().enumerate() {
-            for (cb, b) in &l[i + 1..] {
-                assert!(!crate::touch_editor_tools::overlap(*a, *b), "{ca:?} and {cb:?}");
-            }
         }
     }
 }

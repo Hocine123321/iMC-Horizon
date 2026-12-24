@@ -5167,7 +5167,7 @@ impl Game<'_> {
     /// The title remains the no-level sentinel while debug options covers it.
     /// Only UI dispatch ignores it; world loading and simulation still see it.
     fn title_input_active(&self) -> bool {
-        self.title.is_some() && self.screen != Screen::DebugOptions
+        self.title.is_some() && !matches!(self.screen, Screen::DebugOptions | Screen::TouchEditor)
     }
     fn gui_metrics(size: [u32; 2], inputs: horizon_client_render::hud::GuiScale) -> GuiMetrics {
         let gui =
@@ -5304,6 +5304,11 @@ impl Game<'_> {
             self.draw_tutorial_toasts(batch, false);
             self.draw_pack_toasts(batch, false);
             self.draw_music_toast(batch, false);
+            return;
+        }
+        // iMC: the touch layout editor over the title: the panorama alone behind the buttons.
+        if self.title.is_some() && self.screen == Screen::TouchEditor {
+            self.draw_touch_editor(batch);
             return;
         }
         if self.title.is_some() {

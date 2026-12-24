@@ -53,7 +53,8 @@ impl Game<'_> {
 
     /// How the cursor stands now. It only matters on a screen with a pointer.
     pub(super) fn cursor_source(&self) -> Source {
-        if !self.pad_in_menu() || self.touch.calibrating.is_some() {
+        // The layout editor drags with the finger itself, whatever the pointer choice.
+        if !self.pad_in_menu() || self.touch.calibrating.is_some() || self.screen == Screen::TouchEditor {
             return Source::Off;
         }
         touch_cursor::source_for(

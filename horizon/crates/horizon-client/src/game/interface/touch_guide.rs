@@ -73,6 +73,8 @@ impl Step {
 enum Act {
     /// Starts calibration.
     Calibrate,
+    /// Opens the layout editor; in the tutorial this also finishes the step.
+    Edit,
     /// Opens a settings page; in the tutorial this also finishes the step.
     Open(Page),
     /// On to the next step without doing this one.
@@ -101,12 +103,8 @@ fn card(step: Step, tried: bool) -> Card {
         ),
         Step::Controls => (
             "2/3: Set up your controls",
-            &[
-                "Pick a style, size and preset here.",
-                "To drag buttons around, open a world:",
-                "Options > Controls > Touch Controls.",
-            ],
-            vec![("Controls", Act::Open(Page::ControlsTouch)), ("Skip", Act::Skip)],
+            &["Drag the buttons to where your thumbs", "want them, then press Done."],
+            vec![("Edit layout", Act::Edit), ("Skip", Act::Skip)],
         ),
         Step::Graphics => (
             "3/3: Set up graphics",
@@ -123,7 +121,8 @@ fn card(step: Step, tried: bool) -> Card {
             &["The Cursor button in menus switches", "between tapping and a pointer."],
             vec![
                 ("Calibrate touch", Act::Calibrate),
-                ("Touch controls", Act::Open(Page::ControlsTouch)),
+                ("Edit layout", Act::Edit),
+                ("Touch settings", Act::Open(Page::ControlsTouch)),
                 ("Phone graphics", Act::Open(Page::GraphicsImc)),
                 ("All options", Act::Open(Page::Main)),
                 ("Tutorial", Act::Restart),
@@ -189,7 +188,7 @@ impl Game<'_> {
         (cfg!(target_os = "ios") || self.touch.seen)
             && self.touch.calibrating.is_none()
             && !self.prompt_open()
-            && self.screen != Screen::Options
+            && !matches!(self.screen, Screen::Options | Screen::TouchEditor)
             && self
                 .title
                 .as_ref()
@@ -240,6 +239,12 @@ impl Game<'_> {
                     self.set_guide_step(step.next());
                 }
                 self.open_options_at(true, page);
+            }
+            Act::Edit => {
+                if step != Step::Done {
+                    self.set_guide_step(step.next());
+                }
+                self.open_touch_editor(false);
             }
             Act::Skip => self.set_guide_step(step.next()),
             Act::Restart => {

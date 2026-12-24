@@ -1,6 +1,6 @@
-//! The touch controls editor (iMC Settings > Edit touch controls): the on-screen buttons drawn
-//! exactly as they are in play, over the world, on a wide stage the player drags them around.
-//! A panel on the right sets the size and opacity of the one picked, hides it or puts it back.
+//! The touch controls editor (iMC Settings > Edit touch controls, or the Guide): the on-screen buttons drawn
+//! exactly as they are in play, over the world or the title screen, and dragged around the whole screen.
+//! A small movable panel sets the size and opacity of the one picked, hides it, undoes or resets.
 //! The arrangement is `settings.touch_layout`; the pure parts (the panel's places, the steps, the
 //! file) are `horizon_client_input::touch_layout`. Nothing here reaches a server.
 //!
@@ -28,8 +28,19 @@ pub(super) struct TouchEditor {
     grab: Option<(f32, f32)>,
     /// Opened from iMC Settings: Done and Cancel go back there.
     from_options: bool,
-    /// The panel is open; folded, it leaves a tab and the stage gets the screen.
+    /// The panel is open; folded, it is a small bar.
     panel_open: bool,
+    /// Where the panel was dragged to (its top left); `None` until it is.
+    panel_at: Option<(f32, f32)>,
+    /// While a finger drags the panel: where in it the finger took hold.
+    panel_grab: Option<(f32, f32)>,
+    /// Where the finger went down, and whether it has moved far enough to be a drag: a tap only picks.
+    pressed_at: (f32, f32),
+    moving: bool,
+    /// Earlier arrangements, for Undo.
+    history: Vec<ControlLayout>,
+    /// The destructive control pressed once, waiting for the second press.
+    armed: Option<Control>,
     /// Snapping to the grid (edges and other buttons always pull).
     snap_grid: bool,
     /// The slider a finger is dragging, if any.
@@ -51,6 +62,12 @@ const FRAME: u32 = 0x60FF_FFFF;
 /// A button that overlaps another or leaves the safe area.
 const FRAME_PROBLEM: u32 = 0xFFFF_4040;
 const STAGE_TINT: u32 = 0x4000_0000;
+/// How far a finger moves, in GUI units, before a press on a button is a drag.
+const DRAG_START: f32 = 3.0;
+/// How far outside a button a finger still takes hold of it, in GUI units.
+const SLOP: f32 = 6.0;
+/// The arrangements Undo remembers.
+const HISTORY: usize = 40;
 
 /// A value as the percentage the panel shows.
 fn percent(v: f32) -> String {
@@ -58,12 +75,8 @@ fn percent(v: f32) -> String {
 }
 
 impl Game<'_> {
-    /// Opens the editor over the game. It needs a world: the buttons are drawn over the real
-    /// view, which is the preview.
+    /// Opens the editor, over the game or over the title screen (where the panorama stands in for the view).
     pub(super) fn open_touch_editor(&mut self, from_options: bool) {
-        if self.player.is_none() || self.title.is_some() {
-            return;
-        }
         self.keys.clear();
         // The buttons are drawn from the first touch; the editor shows them whatever came first.
         self.touch.seen = true;
@@ -73,6 +86,12 @@ impl Game<'_> {
             grab: None,
             from_options,
             panel_open: true,
+            panel_at: None,
+            panel_grab: None,
+            pressed_at: (0.0, 0.0),
+            moving: false,
+            history: Vec::new(),
+            armed: None,
             snap_grid: true,
             slider: None,
             preset: 0,
@@ -96,23 +115,49 @@ impl Game<'_> {
         }
         self.settings.save(&Self::options_path());
         if editor.from_options {
-            self.open_options_at(false, horizon_client::options_ui::Page::ControlsTouch);
+            self.open_options_at(self.title.is_some(), horizon_client::options_ui::Page::ControlsTouch);
         } else {
             self.screen = Screen::Playing;
-            self.capture(true);
+            self.capture(self.title.is_none());
         }
     }
 
-    /// The button under the cursor, the topmost first, hidden ones included: a hidden button is
-    /// shown faintly on the stage so it can be picked and shown again.
+    /// The button under the finger: the picked one first, then the topmost, then the nearest within [`SLOP`].
+    /// Hidden ones count: a hidden button is shown faintly on the stage so it can be picked and shown again.
     fn editor_pad_at(&self) -> Option<usize> {
         let size = self.gui_size();
         let kinds = self.editor_kinds();
-        (0..kinds.len()).rev().find(|&i| {
+        let (cx, cy) = self.cursor;
+        // How far the finger is outside a button: zero inside it.
+        let gap = |i: usize| {
             let r = self.editor_pad_rect(kinds[i], size);
-            let (cx, cy) = self.cursor;
-            cx >= r[0] && cx < r[0] + r[2] && cy >= r[1] && cy < r[1] + r[3]
-        })
+            let dx = (r[0] - cx).max(cx - r[0] - r[2]).max(0.0);
+            let dy = (r[1] - cy).max(cy - r[1] - r[3]).max(0.0);
+            dx.hypot(dy)
+        };
+        let picked = self.touch_editor.as_ref().map(|e| e.picked);
+        if let Some(i) = picked.filter(|&i| i < kinds.len() && gap(i) == 0.0) {
+            return Some(i);
+        }
+        (0..kinds.len())
+            .rev()
+            .map(|i| (i, gap(i)))
+            .filter(|(_, d)| *d <= SLOP)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// Keeps the arrangement as it is now for Undo.
+    fn editor_remember(&mut self) {
+        let layout = self.settings.touch_layout.clone();
+        if let Some(e) = &mut self.touch_editor
+            && e.history.last() != Some(&layout)
+        {
+            e.history.push(layout);
+            if e.history.len() > HISTORY {
+                e.history.remove(0);
+            }
+        }
     }
 
     /// A pad's rectangle in GUI units, shown or not.
@@ -157,13 +202,12 @@ impl Game<'_> {
             let [a, r, g, b] = c.to_be_bytes();
             rgba(r, g, b, a)
         };
-        let Some((picked, open, snap_grid, preset, guides)) = self.touch_editor.as_ref().map(|e| {
-            (e.picked, e.panel_open, e.snap_grid, e.preset, e.guides.clone())
-        }) else {
+        let Some(editor) = self.touch_editor.as_ref() else {
             return;
         };
-        let stage = panel2::stage_width(size, open);
-        batch.fill(atlas, 0.0, 0.0, stage, size.1, colour(STAGE_TINT));
+        let (picked, open, snap_grid, preset) = (editor.picked, editor.panel_open, editor.snap_grid, editor.preset);
+        let guides = editor.guides.clone();
+        batch.fill(atlas, 0.0, 0.0, size.0, size.1, colour(STAGE_TINT));
         // The safe area, so a button's place against the notch and the home bar is visible.
         let safe = self.editor_safe(size);
         let edge = colour(0x40FF_FFFF);
@@ -224,36 +268,40 @@ impl Game<'_> {
         for g in &guides {
             match *g {
                 Guide::Vertical(x) => batch.fill(atlas, x, 0.0, 1.0, size.1, guide),
-                Guide::Horizontal(y) => batch.fill(atlas, 0.0, y, stage, 1.0, guide),
+                Guide::Horizontal(y) => batch.fill(atlas, 0.0, y, size.0, 1.0, guide),
             }
         }
 
-        // The panel: a strip down the edge with the fold tab, and when open the controls.
+        // The panel gets out of the way while a button is being dragged.
+        if editor.grab.is_some() && editor.moving {
+            return;
+        }
         let picked_kind = self.editor_kind(picked);
         let slot = self.settings.touch_layout.slot(picked_kind.slot());
         let names = self.settings.touch_presets.names();
         let preset_name = names.get(preset).cloned().unwrap_or_default();
-        let left = size.0 - panel2::width(open);
-        batch.fill(atlas, left, 0.0, size.0 - left, size.1, colour(0xC000_0000));
-        for (control, [x, y, w, h]) in panel2::layout(size, open) {
+        let [px, py, pw, ph] = panel2::panel(size, open, editor.panel_at);
+        batch.fill(atlas, px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, colour(0xFF55_5560));
+        batch.fill(atlas, px, py, pw, ph, colour(0xE818_1820));
+        for (control, [x, y, w, h]) in panel2::layout(size, open, editor.panel_at) {
             let hover = ui::hovered(self.cursor, x, y, w, h);
-            let text = |t: &str| Text::literal(t);
+            let armed = editor.armed == Some(control);
             match control {
-                Control::Fold => {
-                    let label = text(if open { ">" } else { "<" });
-                    ui::button(batch, atlas, x, y, w, h.min(40.0), &label, true, hover);
+                Control::Move => {
+                    // The header: the picked button's name, with a grip so it reads as draggable.
+                    for i in 0..3 {
+                        batch.fill(atlas, x + 2.0, y + 6.0 + 3.0 * i as f32, 8.0, 1.0, colour(0x90FF_FFFF));
+                    }
+                    if open {
+                        let name = format!("{}{}", picked_kind.label(), if slot.shown { "" } else { "  (hidden)" });
+                        batch.text(atlas, &name, x + 14.0, y + (h - 8.0) / 2.0, 0xFFFF_FF55, true);
+                    }
                 }
                 Control::SizeSlider | Control::FadeSlider => {
                     let (frac, label) = if control == Control::SizeSlider {
-                        (
-                            panel2::scale_fraction(slot.scale),
-                            format!("Size {}", percent(slot.scale)),
-                        )
+                        (panel2::scale_fraction(slot.scale), format!("Size {}", percent(slot.scale)))
                     } else {
-                        (
-                            panel2::opacity_fraction(slot.opacity),
-                            format!("Fade {}", percent(slot.opacity)),
-                        )
+                        (panel2::opacity_fraction(slot.opacity), format!("Opacity {}", percent(slot.opacity)))
                     };
                     batch.fill(atlas, x, y, w, h, colour(0xFF30_3030));
                     batch.fill(atlas, x, y, w * frac, h, colour(0xFF4A_7A4A));
@@ -264,59 +312,74 @@ impl Game<'_> {
                 }
                 _ => {
                     let label = match control {
+                        Control::Fold => if open { "-" } else { "Edit" }.to_owned(),
                         Control::ToggleShown => if slot.shown { "Hide" } else { "Show" }.to_owned(),
                         Control::ToggleSnap => format!("Grid {}", if snap_grid { "on" } else { "off" }),
+                        Control::Undo => "Undo".to_owned(),
                         Control::NextPreset => preset_name.clone(),
                         Control::SavePreset => "Save".to_owned(),
-                        Control::DeletePreset => "Delete".to_owned(),
+                        Control::DeletePreset => if armed { "Sure?" } else { "Del" }.to_owned(),
                         Control::ResetButton => "Reset".to_owned(),
-                        Control::ResetAll => "Reset all".to_owned(),
+                        Control::ResetAll => if armed { "Sure?" } else { "Reset all" }.to_owned(),
                         Control::Cancel => "Cancel".to_owned(),
                         _ => "Done".to_owned(),
                     };
-                    // Delete is only live on a saved layout, never on a built in one.
-                    let live = control != Control::DeletePreset
-                        || !tools::BUILT_IN.contains(&preset_name.as_str());
-                    ui::button(batch, atlas, x, y, w, h, &text(&label), live, hover && live);
+                    // Delete is only live on a saved layout, Undo only with something to take back.
+                    let live = match control {
+                        Control::DeletePreset => !tools::BUILT_IN.contains(&preset_name.as_str()),
+                        Control::Undo => !editor.history.is_empty(),
+                        _ => true,
+                    };
+                    ui::button(batch, atlas, x, y, w, h, &Text::literal(&label), live, hover && live);
                 }
             }
         }
-        if open {
-            let hx = left + panel2::TAB_W + 4.0;
-            batch.text_styled(atlas, &Text::literal("Touch controls"), hx, 4.0, u32::MAX, true);
-            let info = format!("{}{}", picked_kind.label(), if slot.shown { "" } else { "  hidden" });
-            batch.text_styled(atlas, &Text::literal(&info), hx, 4.0 + 12.0, 0xFFFF_FF55, true);
-            if let Some(n) = self.touch_editor.as_ref().and_then(|e| e.notice.clone()) {
-                batch.text_styled(atlas, &Text::literal(&n), hx, 4.0 + 24.0, 0xFF55_FF55, true);
-            }
+        if let Some(n) = &editor.notice {
+            // Under the panel, or over it where there is no room below.
+            let tw = HudBatch::text_width(atlas, n);
+            let y = if py + ph + 12.0 <= size.1 { py + ph + 3.0 } else { py - 11.0 };
+            batch.text(atlas, n, px + (pw - tw) / 2.0, y, 0xFF55_FF55, true);
         }
     }
 
     /// A press: a panel control, else the button under the finger, which is picked and held.
     pub(super) fn touch_editor_press(&mut self) {
         let size = self.gui_size();
-        let open = self.touch_editor.as_ref().is_some_and(|e| e.panel_open);
-        if let Some(control) = panel2::control_at(size, open, self.cursor) {
-            self.audio.play_button_click();
+        let cursor = self.cursor;
+        let Some(e) = &mut self.touch_editor else {
+            return;
+        };
+        let (open, at) = (e.panel_open, e.panel_at);
+        e.pressed_at = cursor;
+        e.moving = false;
+        if let Some(control) = panel2::control_at(size, open, at, cursor) {
+            if control != Control::Move {
+                self.audio.play_button_click();
+            }
             self.touch_editor_act(control, size);
             return;
         }
-        if self.cursor.0 >= panel2::stage_width(size, open) {
+        // A press on the panel between its controls does nothing to what is behind it.
+        let [px, py, pw, ph] = panel2::panel(size, open, at);
+        if cursor.0 >= px && cursor.0 < px + pw && cursor.1 >= py && cursor.1 < py + ph {
             return;
         }
         if let Some(i) = self.editor_pad_at() {
             let r = self.editor_pad_rect(self.editor_kind(i), size);
-            let grab = (self.cursor.0 - r[0], self.cursor.1 - r[1]);
+            let grab = (cursor.0 - r[0], cursor.1 - r[1]);
             if let Some(e) = &mut self.touch_editor {
                 e.picked = i;
                 e.grab = Some(grab);
+                e.armed = None;
+                e.notice = None;
             }
         }
     }
 
     /// The track of a slider, for a finger that is dragging it.
     fn editor_track(&self, control: Control, size: (f32, f32)) -> Option<[f32; 4]> {
-        panel2::layout(size, true)
+        let at = self.touch_editor.as_ref().and_then(|e| e.panel_at);
+        panel2::layout(size, true, at)
             .into_iter()
             .find_map(|(c, r)| (c == control).then_some(r))
     }
@@ -346,7 +409,46 @@ impl Game<'_> {
         };
         let index = self.editor_kind(picked).slot();
         let names = self.settings.touch_presets.names();
+        // Reset all and Delete ask to be pressed twice.
+        let confirmed = self.touch_editor.as_ref().is_some_and(|e| e.armed == Some(control));
+        if let Some(e) = &mut self.touch_editor {
+            e.armed = None;
+            e.notice = None;
+        }
+        let deletable = control == Control::DeletePreset
+            && names
+                .get(self.touch_editor.as_ref().map_or(0, |e| e.preset))
+                .is_some_and(|n| !tools::BUILT_IN.contains(&n.as_str()));
+        if !confirmed && (control == Control::ResetAll || deletable) {
+            if let Some(e) = &mut self.touch_editor {
+                e.armed = Some(control);
+            }
+            return;
+        }
+        if matches!(
+            control,
+            Control::SizeSlider
+                | Control::FadeSlider
+                | Control::ToggleShown
+                | Control::NextPreset
+                | Control::ResetButton
+                | Control::ResetAll
+        ) {
+            self.editor_remember();
+        }
         match control {
+            Control::Move => {
+                let cursor = self.cursor;
+                if let Some(e) = &mut self.touch_editor {
+                    let [x, y, ..] = panel2::panel(size, e.panel_open, e.panel_at);
+                    e.panel_grab = Some((cursor.0 - x, cursor.1 - y));
+                }
+            }
+            Control::Undo => {
+                if let Some(layout) = self.touch_editor.as_mut().and_then(|e| e.history.pop()) {
+                    self.settings.touch_layout = layout;
+                }
+            }
             Control::Fold => {
                 if let Some(e) = &mut self.touch_editor {
                     e.panel_open = !e.panel_open;
@@ -459,20 +561,36 @@ impl Game<'_> {
         }
     }
 
-    /// The finger moved: a slider follows it, else the held button, snapped and kept on the stage.
+    /// The finger moved: the panel or a slider follows it, else the held button, snapped and kept on the screen.
     pub(super) fn touch_editor_drag(&mut self) {
         let size = self.gui_size();
+        let cursor = self.cursor;
+        if let Some(e) = &mut self.touch_editor
+            && let Some((gx, gy)) = e.panel_grab
+        {
+            e.panel_at = Some((cursor.0 - gx, cursor.1 - gy));
+            return;
+        }
         if let Some(control) = self.touch_editor.as_ref().and_then(|e| e.slider) {
             self.editor_slide(control, size);
             return;
         }
-        let Some((picked, (gx, gy), open, grid)) = self
+        let Some((picked, (gx, gy), grid, moving, from)) = self
             .touch_editor
             .as_ref()
-            .and_then(|e| e.grab.map(|g| (e.picked, g, e.panel_open, e.snap_grid)))
+            .and_then(|e| e.grab.map(|g| (e.picked, g, e.snap_grid, e.moving, e.pressed_at)))
         else {
             return;
         };
+        if !moving {
+            if (cursor.0 - from.0).hypot(cursor.1 - from.1) < DRAG_START {
+                return;
+            }
+            self.editor_remember();
+            if let Some(e) = &mut self.touch_editor {
+                e.moving = true;
+            }
+        }
         let kind = self.editor_kind(picked);
         let index = kind.slot();
         let slot = self.settings.touch_layout.slot(index);
@@ -484,10 +602,9 @@ impl Game<'_> {
             ..slot
         }
         .place(base, size);
-        let stage = panel2::stage_width(size, open);
         let target = [
-            (self.cursor.0 - gx).clamp(0.0, stage - centred[2]),
-            (self.cursor.1 - gy).clamp(0.0, size.1 - centred[3]),
+            (cursor.0 - gx).clamp(0.0, size.0 - centred[2]),
+            (cursor.1 - gy).clamp(0.0, size.1 - centred[3]),
             centred[2],
             centred[3],
         ];
@@ -499,7 +616,7 @@ impl Game<'_> {
             .filter(|(i, _)| *i != picked)
             .filter_map(|(_, r)| r)
             .collect();
-        let snapped = tools::snap(target, &others, (stage, size.1), grid);
+        let snapped = tools::snap(target, &others, size, grid);
         let moved = slot.moved_to(centred, snapped.rect, size);
         self.settings.touch_layout.slots[index] = Slot {
             shown: slot.shown,
@@ -513,8 +630,10 @@ impl Game<'_> {
     pub(super) fn touch_editor_release(&mut self) {
         if let Some(e) = &mut self.touch_editor {
             e.guides.clear();
+            e.panel_grab = None;
             let slid = e.slider.take().is_some();
-            if e.grab.take().is_some() || slid {
+            let moved = e.grab.take().is_some() && std::mem::take(&mut e.moving);
+            if moved || slid {
                 self.settings.save(&Self::options_path());
             }
         }

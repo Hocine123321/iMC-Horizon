@@ -164,7 +164,7 @@ struct TouchSlot: Equatable {
 }
 
 struct TouchPad: Identifiable {
-    enum Anchor { case topLeft(CGFloat, CGFloat, CGFloat, CGFloat), topRight(CGFloat, CGFloat, CGFloat, CGFloat), bottomRight(CGFloat, CGFloat, CGFloat, CGFloat), back }
+    enum Anchor { case topLeft(CGFloat, CGFloat, CGFloat, CGFloat), topRight(CGFloat, CGFloat, CGFloat, CGFloat), bottomRight(CGFloat, CGFloat, CGFloat, CGFloat), back, menu(CGFloat) }
     let id: Int          // the button's place in the layout file (touch_layout::NAMES)
     let name: String
     let label: String
@@ -181,6 +181,8 @@ struct TouchPad: Identifiable {
         case .topRight(let dx, let dy, let bw, let bh): return CGRect(x: right - dx * w - bw * w, y: topY + dy * h, width: bw * w, height: bh * h)
         case .bottomRight(let dx, let dy, let bw, let bh): return CGRect(x: right - dx * w - bw * w, y: bottomY - dy * h - bh * h, width: bw * w, height: bh * h)
         case .back: return CGRect(x: w * 0.02, y: h * 0.04, width: w * 0.11, height: h * 0.13)
+        // The menu screens' buttons (touch_cursor.rs: switch::rect, shift::rect). The margin setting does not move them.
+        case .menu(let insetY): return CGRect(x: w * 0.02, y: h * insetY, width: w * 0.11, height: h * 0.11)
         }
     }
 
@@ -225,6 +227,13 @@ struct TouchPad: Identifiable {
         TouchPad(id: 8, name: "inv", label: "Inv", title: "Inventory", anchor: .topRight(0.0, 0.0, 0.09, 0.13)),
         TouchPad(id: 9, name: "back", label: "Back", title: "Back (in menus)", anchor: .back),
     ]
+
+    /// The Cursor and Shift buttons of menus and inventories, arranged by the editor like the others.
+    static let menu: [TouchPad] = [
+        TouchPad(id: 16, name: "cursor", label: "Cursor", title: "Cursor (in menus)", anchor: .menu(0.19)),
+        TouchPad(id: 17, name: "shift", label: "Shift", title: "Shift (in inventories)", anchor: .menu(0.31)),
+    ]
+    var isMenu: Bool { id == 16 || id == 17 }
 }
 
 enum TouchLayoutFile {
@@ -305,6 +314,64 @@ enum TouchLayoutFile {
             out += "\(name):" + String(format: "%.4f,%.4f,%.3f,%.3f,", s.dx, s.dy, s.scale, s.opacity) + "\(s.shown)\n"
         }
         return out
+    }
+}
+
+// MARK: - horizon-touch-presets.txt
+
+/// The named layouts, ported from `touch_editor_tools.rs` so the launcher and the game list and save the same ones.
+enum TouchPresets {
+    static var path: String { DiagFiles.path("home", "horizon-touch-presets.txt") }
+    static let builtIn = ["Default", "Horizon", "Left-handed", "Compact", "Bedrock", "Big thumbs"]
+    static let maxSaved = 6
+
+    /// The built-in layout `name` (touch_editor_tools.rs: built_in).
+    static func builtInLayout(_ name: String) -> [TouchSlot]? {
+        var l = Array(repeating: TouchSlot(), count: TouchLayoutFile.names.count)
+        switch name {
+        case "Default": return TouchLayoutFile.factory
+        case "Horizon": break
+        case "Left-handed":
+            for i in 0..<4 { l[i] = TouchSlot(dx: -0.80) }
+        case "Compact":
+            l = l.map { _ in TouchSlot(scale: 0.8, opacity: 0.7) }
+        case "Bedrock":
+            l[0] = TouchSlot(scale: 1.25)
+            l[1] = TouchSlot(dx: -0.03, dy: 0.02)
+            l[2] = TouchSlot(dx: -0.78, dy: -0.05, opacity: 0.85)
+            l[3] = TouchSlot(shown: false)
+        case "Big thumbs":
+            for (i, dx, dy) in [(0, 0.0, -0.01), (1, -0.035, 0.0), (2, -0.035, -0.04), (3, 0.0, -0.06)] {
+                l[i] = TouchSlot(dx: dx, dy: dy, scale: 1.3)
+            }
+            for i in 4..<9 { l[i] = TouchSlot(scale: 0.9, opacity: 0.85) }
+        default: return nil
+        }
+        return l
+    }
+
+    /// The player's saved layouts, in the file's order: a `[name]` line, then that layout's lines.
+    static func saved() -> [(name: String, slots: [TouchSlot])] {
+        var sections: [(name: String, body: String)] = []
+        for line in (DiagFiles.text(path) ?? "").components(separatedBy: "\n") {
+            if line.hasPrefix("["), line.hasSuffix("]") { sections.append((String(line.dropFirst().dropLast()), "")) }
+            else if !sections.isEmpty { sections[sections.count - 1].body += line + "\n" }
+        }
+        var out: [(name: String, slots: [TouchSlot])] = []
+        for s in sections where !builtIn.contains(s.name) && !out.contains(where: { $0.name == s.name }) && out.count < maxSaved {
+            out.append((s.name, TouchLayoutFile.parse(s.body)))
+        }
+        return out
+    }
+
+    static func write(_ layouts: [(name: String, slots: [TouchSlot])]) {
+        if layouts.isEmpty {
+            try? FileManager.default.removeItem(atPath: path)
+            return
+        }
+        let text = layouts.map { "[\($0.name)]\n" + TouchLayoutFile.serialize($0.slots) }.joined()
+        try? FileManager.default.createDirectory(atPath: DiagFiles.home, withIntermediateDirectories: true)
+        try? text.write(toFile: path, atomically: true, encoding: .utf8)
     }
 }
 

@@ -712,7 +712,15 @@ after a try), set up controls (opens the Touch Controls page; skippable), set gr
 skippable), done. Progress is saved in `horizon-imc-guide.txt` beside `options.txt`. Afterwards the Guide button
 opens a card of shortcuts (calibrate, touch controls, phone graphics, all options, restart the tutorial). Cards use
 the vanilla `ui::button`; a button fires on lift. `touch_calibration.rs` calls `guide_calibrated` when a fit is
-saved. The layout editor needs a world, so the tutorial links the settings page and says where the editor is.
+saved. The tutorial's controls step opens the layout editor itself.
+
+**2026-12-25: the layout editor works from the title screen, and its panel floats.** `open_touch_editor` no longer
+needs a world; over the title only the editor draws (the panorama behind it) and `title_input_active` lets it have the
+input. `panel2` is now a small card in the middle of the screen that is dragged by its header, folds to a bar, hides
+while a button is dragged, and has Undo; Reset all and Delete take two presses. A tap picks a button without moving it,
+a press just outside a button still takes hold of it, and the cursor mode is off in the editor. The launcher's editor
+matches it and gained the Cursor and Shift buttons and the Layout, Save and Delete controls
+(`touch_factory_check.py` compares the built-in names and the menu button places).
 
 ## U. Controller support on iOS (2026-12-07)
 

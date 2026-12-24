@@ -24,4 +24,17 @@ for what, game, launcher in (("layout", rust_layout, swift_layout), ("buttons", 
         failed = True
     else:
         print(f"ok: the factory {what} match")
+# The built-in layouts and the menu buttons' places are ported too.
+tools = (INPUT / "touch_editor_tools.rs").read_text()
+cursor = (INPUT / "touch_cursor.rs").read_text()
+rust_names = re.findall(r'"([^"]+)"', re.search(r"pub const BUILT_IN: \[&str; \d+\] = \[(.*?)\];", tools, re.S).group(1))
+swift_names = re.findall(r'"([^"]+)"', re.search(r"static let builtIn = \[(.*?)\]", SWIFT).group(1))
+rust_menu = [float(re.search(r"pub mod %s \{.*?INSET_Y: f32 = ([0-9.]+);" % m, cursor, re.S).group(1)) for m in ("switch", "shift")]
+swift_menu = [float(v) for v in re.findall(r"anchor: \.menu\(([0-9.]+)\)", SWIFT)]
+for what, game, launcher in (("built-in layouts", rust_names, swift_names), ("menu button places", rust_menu, swift_menu)):
+    if game != launcher:
+        print(f"FAIL: the {what} differ: game {game}, launcher {launcher}")
+        failed = True
+    else:
+        print(f"ok: the {what} match")
 sys.exit(1 if failed else 0)
