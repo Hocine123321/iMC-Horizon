@@ -99,6 +99,7 @@ impl Game<'_> {
                 self.settings.touch_calibration = fitted;
                 self.settings.save(&Self::options_path());
                 self.touch.calibrating = None;
+                self.guide_calibrated();
             }
             None => {
                 log::warn!("touch calibration: the taps did not fit; run refused");

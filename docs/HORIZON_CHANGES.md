@@ -706,6 +706,14 @@ the text in `touch_guide.rs` must follow. **2026-12-09:** the button is drawn as
 **Not done:** a version/about line (the card has no version or credits), a Guide in the pause menu.
 **Re-apply:** copy the new file, add the `mod` line, the field and its default, and the two calls.
 
+**2026-12-24: the Guide is now a first-launch tutorial.** This replaces the text card described above. With no saved
+progress and no calibration (iOS), a card opens over the title: calibrate touch ("Get started"; "Skip" appears only
+after a try), set up controls (opens the Touch Controls page; skippable), set graphics (opens the iMC graphics page;
+skippable), done. Progress is saved in `horizon-imc-guide.txt` beside `options.txt`. Afterwards the Guide button
+opens a card of shortcuts (calibrate, touch controls, phone graphics, all options, restart the tutorial). Cards use
+the vanilla `ui::button`; a button fires on lift. `touch_calibration.rs` calls `guide_calibrated` when a fit is
+saved. The layout editor needs a world, so the tutorial links the settings page and says where the editor is.
+
 ## U. Controller support on iOS (2026-12-07)
 
 The game could not see any controller on iOS: winit gives an iOS app no controller events and gilrs has no iOS backend (it builds as a

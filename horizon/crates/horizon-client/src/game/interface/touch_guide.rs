@@ -1,53 +1,181 @@
-//! iMC (iOS): the Guide button on the title screen, and the card it opens.
+//! iMC (iOS): the first-launch tutorial and the Guide button on the title screen.
 //!
-//! The phone settings live in three places a new player has no way to guess (the iMC page of Video Settings, the
-//! Touch Controls page, the Cursor button), so the title screen's bottom left carries a "Guide" button, drawn with
-//! the game's own button sprites (not the translucent touch-control style) so it reads as part of the menu. A tap opens
-//! one card that says where each thing is and where to start; a tap anywhere closes it. While the card is open it
-//! takes every finger, so nothing behind it hears of the taps. Plain text, no settings read or written.
+//! A new player has no way to know that touch needs calibrating, or where the phone's settings live. On the first
+//! launch (no saved progress and no calibration) a card opens over the title and walks through three steps:
+//! calibrate touch, set up the controls, set the graphics. Calibration can only be skipped after it has been tried,
+//! so nobody is stuck on it; the other two can be skipped. Progress is kept in `horizon-imc-guide.txt` beside the
+//! options, so it survives the screens a step opens and a restart of the app. Once it is over, the "Guide" button at
+//! the title's bottom left opens a card of shortcuts to the same places. While a card is up it takes every finger.
 use super::Game;
 use super::Screen;
 use std::cell::Cell;
 use horizon_client::hud::HudBatch;
+use horizon_client::options_ui::Page;
+use horizon_client::{text::Text, ui};
 use horizon_client_input::touch::FingerId;
 use winit::event::TouchPhase;
 
 /// The button's size in GUI units: a vanilla button is 20 tall; 60 wide holds "Guide".
 const BUTTON_SIZE: (f32, f32) = (60.0, 20.0);
+/// A card's widest, and its spacing, in GUI units.
+const CARD_WIDTH: f32 = 248.0;
+const PAD: f32 = 8.0;
+const LINE: f32 = 11.0;
+const ROW: f32 = 22.0;
+const FILE: &str = "horizon-imc-guide.txt";
 
 /// The button as `[x, y, w, h]` in GUI units on a screen of `gui`: bottom left, above the version line.
 fn button_rect(gui: (f32, f32)) -> [f32; 4] {
     [4.0, gui.1 - 10.0 - 4.0 - BUTTON_SIZE.1, BUTTON_SIZE.0, BUTTON_SIZE.1]
 }
-/// The card's heading and lines, short enough for a phone's narrowest GUI width.
-const HEADING: &str = "Getting started on iPhone";
-const LINES: [&str; 10] = [
-    "1. Options > Video Settings > iMC:",
-    "    Phone preset. Try Mobile first.",
-    "2. Options > Controls > Touch Controls:",
-    "    Edit touch controls, Calibrate touch,",
-    "    Cursor settings, Extra buttons.",
-    "3. The Cursor button in menus switches",
-    "    between tapping and a pointer.",
-    "4. iMC page > Safe Mode lowers",
-    "    detail when memory runs low.",
-    "The launcher's Controls tab edits the same.",
-];
-const FOOTER: &str = "Tap anywhere to close";
 
-/// The Guide button's state: the card is open, and the finger that went down on the button.
-#[derive(Default)]
-pub(super) struct Guide {
-    open: bool,
-    finger: Option<FingerId>,
-    /// Where the button was last drawn, as fractions of the screen: fingers arrive in pixels and the button is
-    /// drawn in GUI units, so the draw leaves the shared fractions here for the hit test. Zero until drawn.
-    rect: Cell<[f32; 4]>,
+/// Where the tutorial stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Calibrate,
+    Controls,
+    Graphics,
+    Finished,
+    Done,
 }
 
-/// `[x, y, w, h]` fractions on a screen of `size`, in pixels.
-fn scaled(f: [f32; 4], size: (f32, f32)) -> [f32; 4] {
-    [f[0] * size.0, f[1] * size.1, f[2] * size.0, f[3] * size.1]
+impl Step {
+    const ALL: [Step; 5] = [Step::Calibrate, Step::Controls, Step::Graphics, Step::Finished, Step::Done];
+
+    fn name(self) -> &'static str {
+        match self {
+            Step::Calibrate => "calibrate",
+            Step::Controls => "controls",
+            Step::Graphics => "graphics",
+            Step::Finished => "finished",
+            Step::Done => "done",
+        }
+    }
+
+    fn next(self) -> Step {
+        match self {
+            Step::Calibrate => Step::Controls,
+            Step::Controls => Step::Graphics,
+            Step::Graphics => Step::Finished,
+            Step::Finished | Step::Done => Step::Done,
+        }
+    }
+
+    /// Where a launch starts: the saved step, or else the tutorial's start for a phone never calibrated.
+    fn at_launch(saved: Option<&str>, phone: bool, calibrated: bool) -> Step {
+        let saved = saved.and_then(|s| Step::ALL.into_iter().find(|step| step.name() == s.trim()));
+        saved.unwrap_or(if phone && !calibrated { Step::Calibrate } else { Step::Done })
+    }
+}
+
+/// What a card's button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    /// Starts calibration.
+    Calibrate,
+    /// Opens a settings page; in the tutorial this also finishes the step.
+    Open(Page),
+    /// On to the next step without doing this one.
+    Skip,
+    Restart,
+    Close,
+}
+
+struct Card {
+    heading: &'static str,
+    lines: &'static [&'static str],
+    buttons: Vec<(&'static str, Act)>,
+}
+
+/// The card for `step`; `Done` is the shortcuts card the Guide button opens. `tried`: calibration was started once.
+fn card(step: Step, tried: bool) -> Card {
+    let (heading, lines, buttons): (_, &'static [&'static str], _) = match step {
+        Step::Calibrate => (
+            "Welcome! 1/3: Calibrate touch",
+            &["Tap each target so your taps land", "exactly where your finger is."],
+            if tried {
+                vec![("Try again", Act::Calibrate), ("Skip", Act::Skip)]
+            } else {
+                vec![("Get started", Act::Calibrate)]
+            },
+        ),
+        Step::Controls => (
+            "2/3: Set up your controls",
+            &[
+                "Pick a style, size and preset here.",
+                "To drag buttons around, open a world:",
+                "Options > Controls > Touch Controls.",
+            ],
+            vec![("Controls", Act::Open(Page::ControlsTouch)), ("Skip", Act::Skip)],
+        ),
+        Step::Graphics => (
+            "3/3: Set up graphics",
+            &["Pick a phone preset. Try Mobile first.", "Safe Mode helps if memory runs low."],
+            vec![("Graphics", Act::Open(Page::GraphicsImc)), ("Skip", Act::Skip)],
+        ),
+        Step::Finished => (
+            "You're ready to play",
+            &["The Guide button at the bottom left", "brings you back to any of this."],
+            vec![("Done", Act::Skip)],
+        ),
+        Step::Done => (
+            "iMC guide",
+            &["The Cursor button in menus switches", "between tapping and a pointer."],
+            vec![
+                ("Calibrate touch", Act::Calibrate),
+                ("Touch controls", Act::Open(Page::ControlsTouch)),
+                ("Phone graphics", Act::Open(Page::GraphicsImc)),
+                ("All options", Act::Open(Page::Main)),
+                ("Tutorial", Act::Restart),
+                ("Close", Act::Close),
+            ],
+        ),
+    };
+    Card { heading, lines, buttons }
+}
+
+/// The panel and its buttons as `[x, y, w, h]` in GUI units, centred: two buttons to a row, a lone one full width.
+fn layout(card: &Card, gui: (f32, f32)) -> ([f32; 4], Vec<[f32; 4]>) {
+    let n = card.buttons.len();
+    let rows = n.div_ceil(2);
+    let w = CARD_WIDTH.min(gui.0 - 4.0);
+    let text = PAD + 14.0 + LINE * card.lines.len() as f32 + 4.0;
+    let h = text + ROW * rows as f32 + PAD - 2.0;
+    let (x, y) = ((gui.0 - w) / 2.0, ((gui.1 - h) / 2.0).max(0.0));
+    let half = (w - PAD * 2.0 - 4.0) / 2.0;
+    let buttons = (0..n)
+        .map(|i| {
+            let by = y + text + ROW * (i / 2) as f32;
+            if n % 2 == 1 && i == n - 1 {
+                [x + PAD, by, w - PAD * 2.0, 20.0]
+            } else {
+                [x + PAD + (half + 4.0) * (i % 2) as f32, by, half, 20.0]
+            }
+        })
+        .collect();
+    ([x, y, w, h], buttons)
+}
+
+/// The finger down on a card's button (`Some(index)`) or on nothing on it, or on the Guide button.
+#[derive(Clone, Copy)]
+struct Press {
+    finger: FingerId,
+    button: Option<usize>,
+}
+
+/// The tutorial's progress and what is up on the title screen.
+#[derive(Default)]
+pub(super) struct Guide {
+    /// Read from its file the first time it is wanted.
+    step: Cell<Option<Step>>,
+    /// The shortcuts card is open.
+    open: bool,
+    tried: bool,
+    press: Option<Press>,
+}
+
+fn file() -> std::path::PathBuf {
+    horizon_client::logging::player_dir().join(FILE)
 }
 
 fn inside([x, y, w, h]: [f32; 4], at: (f32, f32)) -> bool {
@@ -55,7 +183,7 @@ fn inside([x, y, w, h]: [f32; 4], at: (f32, f32)) -> bool {
 }
 
 impl Game<'_> {
-    /// Where the button stands: on iOS from the first frame (a new player has not touched anything yet), elsewhere
+    /// Where the guide stands: on iOS from the first frame (a new player has not touched anything yet), elsewhere
     /// only once touch was used. On the title's first page only; not over its options or a prompt.
     fn guide_wanted(&self) -> bool {
         (cfg!(target_os = "ios") || self.touch.seen)
@@ -68,7 +196,61 @@ impl Game<'_> {
                 .is_some_and(|t| matches!(t.mode, horizon_client::title::Mode::Main))
     }
 
-    /// A finger event: the button's press, or any finger while the card is open. Returns whether it was taken.
+    fn guide_step(&self) -> Step {
+        self.touch.guide.step.get().unwrap_or_else(|| {
+            let saved = std::fs::read_to_string(file()).ok();
+            let calibrated = self.settings.touch_calibration
+                != horizon_client_input::touch_calibration::Calibration::IDENTITY;
+            let step = Step::at_launch(saved.as_deref(), cfg!(target_os = "ios"), calibrated);
+            self.touch.guide.step.set(Some(step));
+            step
+        })
+    }
+
+    fn set_guide_step(&self, step: Step) {
+        self.touch.guide.step.set(Some(step));
+        if let Err(e) = std::fs::write(file(), step.name()) {
+            log::warn!("guide: progress not saved: {e}");
+        }
+    }
+
+    /// Calibration fitted, from the tutorial or from the options: its step is done.
+    pub(super) fn guide_calibrated(&self) {
+        if self.guide_step() == Step::Calibrate {
+            self.set_guide_step(Step::Controls);
+        }
+    }
+
+    /// The card on screen, if one is: the tutorial's until it is over, then the shortcuts if asked for.
+    fn guide_card(&self) -> Option<Card> {
+        let step = self.guide_step();
+        (step != Step::Done || self.touch.guide.open).then(|| card(step, self.touch.guide.tried))
+    }
+
+    fn guide_act(&mut self, act: Act) {
+        let step = self.guide_step();
+        self.touch.guide.open = false;
+        match act {
+            Act::Calibrate => {
+                self.touch.guide.tried = true;
+                self.open_touch_calibration();
+            }
+            Act::Open(page) => {
+                if step != Step::Done {
+                    self.set_guide_step(step.next());
+                }
+                self.open_options_at(true, page);
+            }
+            Act::Skip => self.set_guide_step(step.next()),
+            Act::Restart => {
+                self.touch.guide.tried = false;
+                self.set_guide_step(Step::Calibrate);
+            }
+            Act::Close => {}
+        }
+    }
+
+    /// A finger event: the Guide button's press, or any finger while a card is up. Returns whether it was taken.
     pub(super) fn guide_event(
         &mut self,
         id: FingerId,
@@ -77,73 +259,74 @@ impl Game<'_> {
         size: (f32, f32),
     ) -> bool {
         if !self.guide_wanted() {
-            // The title went away (a world opened): never leave the card up, taking fingers.
-            self.touch.guide = Guide::default();
+            self.touch.guide.press = None;
             return false;
         }
-        if self.touch.guide.open {
-            if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                self.touch.guide.open = false;
-            }
-            return true;
-        }
-        let on = inside(scaled(self.touch.guide.rect.get(), size), at);
+        let gui = self.gui_size();
+        let at = (at.0 * gui.0 / size.0.max(1.0), at.1 * gui.1 / size.1.max(1.0));
+        let card = self.guide_card();
+        let under = match &card {
+            Some(card) => layout(card, gui).1.iter().position(|&r| inside(r, at)),
+            None => inside(button_rect(gui), at).then_some(0),
+        };
+        let held = self.touch.guide.press.filter(|p| p.finger == id);
         match phase {
-            TouchPhase::Started if on && self.touch.guide.finger.is_none() => {
-                self.touch.guide.finger = Some(id);
-                true
-            }
-            TouchPhase::Started => false,
-            TouchPhase::Moved => self.touch.guide.finger == Some(id),
-            TouchPhase::Ended | TouchPhase::Cancelled => {
-                if self.touch.guide.finger != Some(id) {
-                    return false;
+            TouchPhase::Started => {
+                let take = card.is_some() || under.is_some();
+                if take && self.touch.guide.press.is_none() {
+                    self.touch.guide.press = Some(Press { finger: id, button: under });
                 }
-                self.touch.guide.finger = None;
-                self.touch.guide.open = phase == TouchPhase::Ended && on;
+                take
+            }
+            TouchPhase::Moved => card.is_some() || held.is_some(),
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                let Some(press) = held else {
+                    return card.is_some();
+                };
+                self.touch.guide.press = None;
+                // Fires on lift over the button it went down on, like any button.
+                if phase == TouchPhase::Ended && press.button.is_some() && press.button == under {
+                    match (card, under) {
+                        (Some(card), Some(i)) => self.guide_act(card.buttons[i].1),
+                        _ => self.touch.guide.open = true,
+                    }
+                }
                 true
             }
         }
     }
 
-    /// The button, or the card over everything while it is open. Drawn last, after the Cursor button.
+    /// The button, or the card over everything. Drawn last, after the Cursor button.
     pub(super) fn draw_touch_guide(&self, batch: &mut HudBatch) {
         if !self.guide_wanted() {
             return;
         }
         let atlas = &self.gui.atlas;
         let (w, h) = (batch.width, batch.height);
-        if !self.touch.guide.open {
+        let pressed = self.touch.guide.press.and_then(|p| p.button);
+        let Some(card) = self.guide_card() else {
             let [x, y, bw, bh] = button_rect((w, h));
-            self.touch.guide.rect.set([x / w, y / h, bw / w, bh / h]);
-            // A finger on it is the hover state; the vanilla sprite does the rest.
-            let sprite = if self.touch.guide.finger.is_some() {
-                "gui/sprites/widget/button_highlighted"
-            } else {
-                "gui/sprites/widget/button"
-            };
-            horizon_client::ui::blit_sprite(batch, atlas, sprite, x, y, bw, bh, u32::MAX);
-            let tw = HudBatch::text_width(atlas, "Guide");
-            batch.text(atlas, "Guide", x + (bw - tw) / 2.0, y + (bh - 8.0) / 2.0, 0xFFFF_FFFF, true);
+            ui::button(batch, atlas, x, y, bw, bh, &Text::literal("Guide"), true, pressed.is_some());
             return;
-        }
+        };
         batch.fill(atlas, 0.0, 0.0, w, h, 0xB000_0000);
-        let widest = LINES
-            .iter()
-            .chain([&HEADING, &FOOTER])
-            .map(|l| HudBatch::text_width(atlas, l))
-            .fold(0.0_f32, f32::max);
-        let (pw, ph) = ((widest + 20.0).min(w), 14.0 + 11.0 * (LINES.len() + 2) as f32 + 12.0);
-        let (px, py) = ((w - pw) / 2.0, ((h - ph) / 2.0).max(0.0));
-        batch.fill(atlas, px, py, pw, ph, 0xF018_1820);
-        let mut y = py + 8.0;
-        batch.text(atlas, HEADING, px + 10.0, y, 0xFFFF_FF55, true);
-        y += 15.0;
-        for line in LINES {
-            batch.text(atlas, line, px + 10.0, y, 0xFFFF_FFFF, true);
-            y += 11.0;
+        let ([px, py, pw, ph], buttons) = layout(&card, (w, h));
+        // A dark panel with a lighter rim and a green rule under the heading.
+        batch.fill(atlas, px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, 0xFF55_5560);
+        batch.fill(atlas, px, py, pw, ph, 0xF818_1820);
+        let centred = |batch: &mut HudBatch, line: &str, y: f32, colour: u32| {
+            let tw = HudBatch::text_width(atlas, line);
+            batch.text(atlas, line, px + (pw - tw) / 2.0, y, colour, true);
+        };
+        centred(batch, card.heading, py + PAD, 0xFFFF_FF55);
+        batch.fill(atlas, px + PAD, py + PAD + 11.0, pw - PAD * 2.0, 1.0, 0xFF5B_8C3A);
+        for (i, line) in card.lines.iter().enumerate() {
+            centred(batch, line, py + PAD + 16.0 + LINE * i as f32, 0xFFFF_FFFF);
         }
-        batch.text(atlas, FOOTER, px + 10.0, y + 4.0, 0xFFAA_AAAA, true);
+        for (i, ([x, y, bw, bh], (label, _))) in buttons.into_iter().zip(&card.buttons).enumerate() {
+            let label = Text::literal(*label);
+            ui::button(batch, atlas, x, y, bw, bh, &label, true, pressed == Some(i));
+        }
     }
 }
 
@@ -162,9 +345,40 @@ mod tests {
     }
 
     #[test]
-    fn the_lines_stay_short_for_a_narrow_screen() {
-        for line in LINES.iter().chain([&HEADING, &FOOTER]) {
-            assert!(line.chars().count() <= 44, "{line:?} is too long for a phone's card");
+    fn a_new_phone_starts_the_tutorial_and_a_saved_step_is_resumed() {
+        assert_eq!(Step::at_launch(None, true, false), Step::Calibrate);
+        assert_eq!(Step::at_launch(None, true, true), Step::Done);
+        assert_eq!(Step::at_launch(None, false, false), Step::Done);
+        assert_eq!(Step::at_launch(Some("graphics\n"), true, true), Step::Graphics);
+        assert_eq!(Step::at_launch(Some("done"), true, false), Step::Done);
+    }
+
+    #[test]
+    fn calibration_is_skippable_only_after_a_try() {
+        let skips = |step, tried| card(step, tried).buttons.iter().any(|b| b.1 == Act::Skip);
+        assert!(!skips(Step::Calibrate, false));
+        assert!(skips(Step::Calibrate, true));
+        assert!(skips(Step::Controls, false));
+        assert!(skips(Step::Graphics, false));
+    }
+
+    #[test]
+    fn every_card_fits_a_narrow_screen_with_its_buttons_inside_and_apart() {
+        for step in Step::ALL {
+            for tried in [false, true] {
+                let card = card(step, tried);
+                for line in card.lines.iter().chain([&card.heading]) {
+                    assert!(line.chars().count() <= 40, "{line:?} is too long");
+                }
+                let ([px, py, pw, ph], buttons) = layout(&card, (320.0, 180.0));
+                assert!(px >= 0.0 && py >= 0.0 && px + pw <= 320.0 && py + ph <= 180.0, "{step:?}");
+                for (i, &[x, y, w, h]) in buttons.iter().enumerate() {
+                    assert!(x >= px && y >= py && x + w <= px + pw && y + h <= py + ph, "{step:?}");
+                    for &other in &buttons[i + 1..] {
+                        assert!(!inside(other, (x + w / 2.0, y + h / 2.0)));
+                    }
+                }
+            }
         }
     }
 }
