@@ -319,14 +319,6 @@ extension View {
     }
 }
 
-extension Font {
-    /// Pixelify Sans Bold (App/Fonts, registered by UIAppFonts), the Block style's face for titles. It scales with Dynamic
-    /// Type like `relativeTo`'s style. If the file were missing, SwiftUI falls back to the system font.
-    static func pixel(_ size: CGFloat, relativeTo style: Font.TextStyle) -> Font {
-        .custom("PixelifySans-Bold", size: size, relativeTo: style)
-    }
-}
-
 /// The checkered stone of the Block style hero card: 24 pt squares alternating between two greys. Drawn once, as one
 /// Canvas, and only while the Block style is on.
 struct StoneChecker: View {
@@ -366,11 +358,10 @@ struct GlassStack<Content: View>: View {
 
 struct SectionLabel: View {
     let text: String
-    @Environment(\.blockStyle) private var blockStyle
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .blockFont(14, .footnote, .semibold, block: blockStyle).tracking(1.1)
+            .appFont(.footnote, .semibold).tracking(1.1)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.top, 6)
             .frame(maxWidth: .infinity, alignment: .leading)

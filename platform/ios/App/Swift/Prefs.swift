@@ -73,7 +73,14 @@ final class Prefs: ObservableObject {
     @Published var lightweightAuto: Bool { didSet { LauncherFile.set("lightweightAuto", String(lightweightAuto)) } }
 
     /// The optional Block style (flat stone, the picked accent colour, bevelled buttons). Off: the Liquid Glass look.
-    @Published var blockStyle: Bool { didSet { LauncherFile.set("blockStyle", String(blockStyle)) } }
+    /// Turning it on also picks Pixelify Sans; turning it off goes back to the system font unless another was chosen since.
+    @Published var blockStyle: Bool {
+        didSet {
+            LauncherFile.set("blockStyle", String(blockStyle))
+            guard blockStyle != oldValue else { return }
+            if blockStyle { fontChoice = .pixelify } else if fontChoice == .pixelify { fontChoice = .system }
+        }
+    }
 
     /// The launcher's typeface (AppFont.swift).
     @Published var fontChoice: FontChoice { didSet { LauncherFile.set("font", fontChoice.rawValue) } }
@@ -141,7 +148,7 @@ final class Prefs: ObservableObject {
         lightweight = LauncherFile.flag("lightweight", default: false)
         lightweightAuto = LauncherFile.flag("lightweightAuto", default: true)
         blockStyle = LauncherFile.flag("blockStyle", default: false)
-        fontChoice = FontChoice(rawValue: LauncherFile.get("font") ?? "") ?? .system
+        fontChoice = FontChoice(rawValue: LauncherFile.get("font") ?? "") ?? (blockStyle ? .pixelify : .system)
         opensGameDirectly = HZLauncherModel.shared()!.opensGameDirectly
         inProcessPlay = HZLauncherModel.shared()!.inProcessPlay
         checkUpdates = LauncherFile.flag("checkUpdates", default: true)

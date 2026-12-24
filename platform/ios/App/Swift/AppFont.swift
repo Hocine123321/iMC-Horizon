@@ -42,8 +42,9 @@ enum FontChoice: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The game's letters are wider than the system's, so they are set a little smaller.
-    private var scale: CGFloat { self == .minecraft ? 0.9 : 1 }
+    /// Pixel faces read small, so Pixelify is set a little larger. The game's letters are wider than the system's and keep
+    /// the system's point size.
+    private var scale: CGFloat { self == .pixelify ? 1.1 : 1 }
 
     private static func isHeavy(_ weight: Font.Weight?) -> Bool {
         weight == .semibold || weight == .bold || weight == .heavy || weight == .black
@@ -87,13 +88,6 @@ extension View {
 
     func appFont(size: CGFloat, _ weight: Font.Weight, design: Font.Design = .default) -> some View {
         modifier(AppFontModifier { $0.font(size: size, weight, design: design) })
-    }
-
-    /// A title that the Block style sets in its pixel face, unless another typeface was chosen.
-    func blockFont(_ pixelSize: CGFloat, _ style: Font.TextStyle, _ weight: Font.Weight, design: Font.Design = .default, block: Bool) -> some View {
-        modifier(AppFontModifier { choice in
-            block && choice == .system ? Font.pixel(pixelSize, relativeTo: style) : choice.font(style, weight, design: design)
-        })
     }
 }
 

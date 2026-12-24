@@ -47,13 +47,14 @@ for name in ("Prefs.swift", "Look.swift", "RootView.swift", "Palette.swift", "Pl
     for o, c in ("{}", "()", "[]"):
         check(text.count(o) == text.count(c), f"{name}: unbalanced {o}{c} ({text.count(o)} vs {text.count(c)})")
 
-# The pixel font: file, licence, plist entry and the name Font.pixel asks for must agree.
+# The pixel font: file, licence, plist entry and the name AppFont.swift asks for must agree.
 fonts = SW.parent / "Fonts"
 ttf = fonts / "PixelifySans-Bold.ttf"
 check(ttf.is_file() and ttf.read_bytes()[:4] in (b"\x00\x01\x00\x00", b"true"), "PixelifySans-Bold.ttf missing or not a TrueType file")
 check((fonts / "PixelifySans-OFL.txt").is_file(), "the font's licence must travel with it")
 check("PixelifySans-Bold.ttf" in (SW.parent.parent / "project.yml").read_text() and "UIAppFonts" in (SW.parent.parent / "project.yml").read_text(), "project.yml does not register the font")
-check('.custom("PixelifySans-Bold"' in look, "Font.pixel must use the font's PostScript name")
+check('"PixelifySans-Bold"' in read("AppFont.swift"), "AppFont.swift must use the font's PostScript name")
+check("fontChoice = .pixelify" in read("Prefs.swift"), "Block style must pick Pixelify Sans")
 
 if fails:
     print("\n".join("FAIL: " + f for f in fails)); sys.exit(1)

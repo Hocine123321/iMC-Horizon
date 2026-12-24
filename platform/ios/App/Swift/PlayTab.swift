@@ -108,7 +108,7 @@ struct PlayTab: View {
                 Text("MINECRAFT \(GameVersion.minecraft)  ·  JAVA")
                     .appFont(.caption, .semibold).tracking(1.4).foregroundStyle(.secondary)
                 if blockStyle {
-                    Text("iMC Horizon").blockFont(34, .largeTitle, .bold, design: .rounded, block: true)
+                    Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
                 } else {
                     Text("iMC Horizon").appFont(.largeTitle, .bold, design: .rounded)
                 }
@@ -127,7 +127,7 @@ struct PlayTab: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
                 Circle().fill(dotColor).frame(width: 12, height: 12)
-                Text(title).blockFont(24, .title3, .semibold, block: blockStyle)
+                Text(title).appFont(.title3, .semibold)
             }
             Text(detail).appFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
