@@ -587,7 +587,7 @@ struct EditorPanel: View {
             }
         }
         .position(centre)
-        .onChange(of: model.selected) { armed = nil }
+        .onChange(of: model.selected) { _ in armed = nil }
     }
 }
 
