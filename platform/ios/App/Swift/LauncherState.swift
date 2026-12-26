@@ -66,7 +66,7 @@ final class LauncherState: ObservableObject {
             // Stage 2: the slower things, shown when they arrive. The size of the files is walked once per manifest and
             // remembered (walking thousands of files at every tab change was most of the old "Checking the game files").
             var crash = false
-            if let c = CrashFiles.newest() { crash = c.date.timeIntervalSince1970 > LauncherFile.number("crashSeen", default: 0) }
+            if let c = CrashFiles.newest() { crash = !CrashFiles.isSeen(c) }
             var size: Int64 = 0
             if state == .ready {
                 let sig = Self.manifestSignature(resources)
@@ -139,6 +139,14 @@ final class LauncherState: ObservableObject {
     }
 
     func cancelPlay() { _ = model.consumeStartGameFlag() }
+
+    /// The crash card was swiped away: the same report is not brought up again.
+    func dismissCrash() {
+        hasCrash = false
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let c = CrashFiles.newest() { DispatchQueue.main.async { CrashFiles.markSeen(c) } }
+        }
+    }
 
     /// "Not now" on the start-trouble card: the file is removed, and the next start that stalls writes it again.
     func dismissTrouble() {

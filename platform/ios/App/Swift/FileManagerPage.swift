@@ -60,6 +60,7 @@ final class FolderController: ObservableObject {
 
     func delete(_ e: HZFileEntry) {
         if let bad = browser.deletePath(e.relativePath) { say("Could not delete", bad) }
+        StorageStore.shared.invalidate()
         reload()
     }
 

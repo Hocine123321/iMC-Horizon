@@ -142,7 +142,8 @@ enum RunReading {
                     let stale = reason.contains("horizon-prepare")
                     return RunVerdict(kind: .failed, headline: "The game could not start",
                                       lines: [reason] + facts,
-                                      advice: stale ? "These game files were prepared by an older Horizon and lack data this version needs. Prepare them again on a computer (see the preparation guide), then import the new folder."
+                                      advice: stale ? "These game files were prepared by an older Horizon and lack data this version needs. "
+                                                        + (PhonePrepare.possible ? "Download and prepare them again on this phone (Download)." : "Prepare them again on a computer (see the preparation guide), then import the new folder.")
                                                     : "Share this run so it can be fixed.")
                 }
             }

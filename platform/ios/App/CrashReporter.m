@@ -128,6 +128,23 @@ static void NoteStartTrouble(NSString *root, NSString *stage, NSString *how) {
     [text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+// A run that played without closing the app (the launcher and the game in one process) and then crashed, or was killed
+// with almost no memory left, leaves <root>/inprocess-suspect. The launcher reads it and asks once whether to turn that
+// setting off. Swiping the game away leaves a marker too, so a kill counts only when the last figures say memory ran out.
+static void NoteInProcessSuspect(NSString *root, NSString *report, NSString *marker) {
+    // Only this run's own lines: a report can start with a banner that quotes the run before it.
+    NSRange own = [report rangeOfString:@"launch: " options:NSBackwardsSearch];
+    NSString *run = own.location == NSNotFound ? report : [report substringFromIndex:own.location];
+    if (![run containsString:@"breadcrumb: overlay: play pressed"]) return;
+    BOOL crashed = [run containsString:@"=== FATAL SIGNAL"] || [run containsString:@"=== UNCAUGHT"];
+    BOOL starved = NO;
+    NSRange r = [marker rangeOfString:@"limit remaining "];
+    if (!crashed && r.location != NSNotFound) starved = [[marker substringFromIndex:NSMaxRange(r)] integerValue] < 150;
+    if (!crashed && !starved) return;
+    [(crashed ? @"crashed\n" : @"memory\n") writeToFile:[root stringByAppendingPathComponent:@"inprocess-suspect"]
+                                              atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 // The step a report ends on: the text of its last "breadcrumb: " line.
 static NSString *LastBreadcrumb(NSString *report) {
     NSRange r = [report rangeOfString:@"breadcrumb: " options:NSBackwardsSearch];
@@ -151,6 +168,7 @@ void HorizonInstallCrashReporter(NSString *root) {
     NSString *previous = @"";
     if ([fm fileExistsAtPath:crash]) previous = [NSString stringWithContentsOfFile:crash encoding:NSUTF8StringEncoding error:nil] ?: @"";
     NSString *banner = @"";
+    NSString *lastMarker = @"";          // the last memory figures of a run that was killed
     // How many runs in a row ended with no signal and no exception (a debugger stop, a swipe in
     // the app switcher, the system's memory kill). "Straight to game" (LauncherModel) puts up
     // the launcher only when this reaches three, which looks like a kill loop, not for one stop.
@@ -160,6 +178,7 @@ void HorizonInstallCrashReporter(NSString *root) {
         unclean += 1;
         [[NSString stringWithFormat:@"%ld\n", (long)unclean] writeToFile:countFile atomically:YES encoding:NSUTF8StringEncoding error:nil];
         NSString *m = [NSString stringWithContentsOfFile:marker encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        lastMarker = m;
         banner = [NSString stringWithFormat:@"=== PREVIOUS RUN ENDED WITHOUT A SIGNAL OR EXCEPTION ===\n"
                   "(the system probably killed it; memory is the usual cause)\n%@\n", m];
     }
@@ -169,6 +188,7 @@ void HorizonInstallCrashReporter(NSString *root) {
     BOOL wasCrash = [previous containsString:@"=== FATAL SIGNAL"] || [previous containsString:@"=== UNCAUGHT"]
                  || [previous containsString:@"=== PREVIOUS RUN ENDED"];
     if (wasCrash) [previous writeToFile:[root stringByAppendingPathComponent:@"crash-previous.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NoteInProcessSuspect(root, previous, lastMarker);
     strlcpy(gTroublePath, [root stringByAppendingPathComponent:@"start-trouble.txt"].fileSystemRepresentation, sizeof gTroublePath);
     {
         // The last run was killed or crashed before the game had started (a kill with a marker left, or a report): it counts.

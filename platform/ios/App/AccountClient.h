@@ -30,6 +30,10 @@ typedef void (^HZSignInDone)(HZAccountState *_Nullable account, NSString *_Nulla
 // Checks again, with the saved refresh token, that the account still owns the game. `reachable` is NO
 // when the services could not be reached (offline), in which case the last answer stands.
 - (void)recheck:(void (^)(BOOL reachable, BOOL owns, NSString *_Nullable error))done;
+
+// The signed-in account's own details for the Account page (HZAccountInfo, AccountModel.h). Renews an
+// expired Minecraft token once.
+- (void)fetchInfo:(void (^)(NSDictionary<NSString *, id> *_Nullable info, NSString *_Nullable error))done;
 @end
 
 NS_ASSUME_NONNULL_END

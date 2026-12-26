@@ -16,6 +16,8 @@ import UIKit
 public final class EngineOverlay: NSObject {
     private static var cover: UIWindow?
     private static var begun = false
+    /// The cover went up at least once. `cover` alone cannot say that: Play takes it away again.
+    private static var shown = false
     private static var dismissing = false
 
     /// Starts. Once. Called from main() before the engine, so these observers are registered before winit's own:
@@ -43,8 +45,10 @@ public final class EngineOverlay: NSObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { raise(first: false) }
         }
         // If nothing could be shown within 10 s, say so and switch the experiment off for the next open.
+        // Not `cover == nil`: Play removes the cover, so that test switched the setting off for anyone who pressed Play
+        // within ten seconds of opening the app.
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-            if cover == nil {
+            if !shown {
                 horizon_ios_breadcrumb("overlay: no launcher window after 10 s")
                 HZLauncherModel.shared()?.inProcessPlay = false
             }
@@ -68,6 +72,7 @@ public final class EngineOverlay: NSObject {
             host.view.backgroundColor = HZTheme.background()
             window.rootViewController = host
             cover = window
+            shown = true
             // The saved System / Dark / Light choice, as the launcher window had it.
             window.overrideUserInterfaceStyle = HZTheme.appearance() == .dark ? .dark
                 : HZTheme.appearance() == .light ? .light : .unspecified
@@ -87,6 +92,8 @@ public final class EngineOverlay: NSObject {
     /// Play was accepted by the engine: turn the scene to landscape under the cover, then fade the cover away.
     @objc public static func dismiss() {
         guard let window = cover else { return }
+        // CrashReporter.m looks for this line: a later crash of this run may be the fault of playing without closing.
+        horizon_ios_breadcrumb("overlay: play pressed")
         let scene = window.windowScene
         dismissing = true
         cover = nil
@@ -112,6 +119,7 @@ public final class EngineOverlay: NSObject {
     @objc public static func returnToLauncher() {
         guard cover == nil else { return }
         dismissing = false
+        StorageStore.shared.invalidate()      // the game wrote worlds and logs
         horizon_ios_breadcrumb("overlay: back to the launcher after Quit Game")
         raise(first: false)
         // The engine's landscape window is gone: let the phone settle on the launcher's portrait now.

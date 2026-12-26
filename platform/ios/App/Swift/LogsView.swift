@@ -265,7 +265,7 @@ struct LogsView: View {
                 }
             } else if let c = CrashFiles.newest() {
                 crash = c; text = c.text; path = c.url.path
-                LauncherFile.set("crashSeen", String(Int(c.date.timeIntervalSince1970)))   // the Play tab's banner goes away
+                CrashFiles.markSeen(c)   // the Play tab's banner goes away
             }
         case .game:
             let p = file(DiagFiles.path("home", "logs", "latest.log"), run?.gameLog)

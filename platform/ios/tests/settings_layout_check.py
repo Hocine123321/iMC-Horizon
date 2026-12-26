@@ -24,7 +24,7 @@ pages = {"look": struct(settings, "LookSettingsPage"), "game": struct(settings, 
 for k, v in pages.items(): check(f"found the {k} page", len(v) > 100)
 
 home = {"$prefs.checkUpdates": "update", "$prefs.includeTestBuilds": "update", "$prefs.highRefresh": "game",
-        "$prefs.compactLists": "market", "$prefs.showHead": "account", "$prefs.lightweight": "look", "$prefs.haptics": "look",
+        "$prefs.compactLists": "market", "$prefs.lightweight": "look", "$prefs.haptics": "look",
         "$prefs.reduceMotion": "look", "$prefs.inProcessPlay": "game", "$prefs.keepAwake": "game"}
 for binding, page in home.items():
     where = [k for k, v in pages.items() if binding + ")" in v or binding + "\n" in v or binding + " " in v]

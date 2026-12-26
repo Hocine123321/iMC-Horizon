@@ -270,7 +270,7 @@ struct LookSettingsPage: View {
             GlassGroup {
                 ToggleRow(symbol: "hand.tap.fill", title: "Haptics", detail: "A light tap on buttons and tabs, and a click as a Block style button goes down.", isOn: $prefs.haptics)
                 Sep()
-                ToggleRow(symbol: "wind", tone: .brand, title: "Reduce motion", detail: "No bounce on switches and tabs.", isOn: $prefs.reduceMotion)
+                ToggleRow(symbol: "wind", tone: .brand, title: "Reduce motion", detail: "No bounce, and the Block sky stands still.", isOn: $prefs.reduceMotion)
             }
         }
         .onAppear { MinecraftFont.retry() }

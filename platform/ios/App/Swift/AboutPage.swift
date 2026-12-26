@@ -50,7 +50,7 @@ struct AboutPage: View {
             }
 
             card("What this is", "An unofficial iOS port of Horizon, a Minecraft: Java Edition client written in Rust. It is a personal engineering project, not a product of Mojang or Microsoft.")
-            card("Not an official Minecraft product", "This app is not made by, approved by or associated with Mojang Studios, Microsoft or Xbox. Minecraft is a trademark of Mojang Studios. The app contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition, which you bring yourself (a folder prepared on a computer; downloading it on the phone is not available yet).")
+            card("Not an official Minecraft product", "This app is not made by, approved by or associated with Mojang Studios, Microsoft or Xbox. Minecraft is a trademark of Mojang Studios. The app contains no Minecraft code or assets: you need your own copy of Minecraft: Java Edition, downloaded from Mojang to this phone with your own account.")
             card("Built on", "Horizon, by Ludovic Marie and the Horizon contributors, under the MIT licence.")
             GlassGroup {
                 linkRow("Horizon project site", "https://playhorizon.dev", "globe")

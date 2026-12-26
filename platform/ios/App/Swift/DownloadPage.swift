@@ -3,6 +3,15 @@ import UIKit
 
 /// The game download, kept alive for the whole app (not per screen), so leaving the page does not lose track of a
 /// run in progress. The steps and the safety rules are the Objective-C HZDownloader's; this only drives and shows it.
+/// The game files are prepared on the phone. Preparing them on a computer is the fallback, so it is brought up only when
+/// that cannot be done: this build has no way to, or the last try failed.
+enum PhonePrepare {
+    static var possible: Bool { TablesPackPin.published && PhoneAssembler.available }
+    static var failed: Bool { LauncherFile.flag("prepareFailed", default: false) }
+    static func note(failed: Bool) { LauncherFile.set("prepareFailed", String(failed)) }
+    static var suggestComputer: Bool { !possible || failed }
+}
+
 @MainActor
 final class DownloadCenter: ObservableObject {
     static let shared = DownloadCenter()
@@ -172,6 +181,7 @@ final class DownloadCenter: ObservableObject {
                 phase = .done
                 detail = "The game files are ready."
                 prepared = true
+                PhonePrepare.note(failed: false)
                 finish(); Haptics.success()
                 // Only here, after the prepared files passed the check: the game is ready without the download folder.
                 switch FreeUpSpace.decide(enabled: Prefs.shared.freeUpAfterInstall,
@@ -189,6 +199,8 @@ final class DownloadCenter: ObservableObject {
                     phase = .cancelled; detail = "Stopped. Nothing was left half prepared."; finish(); refreshState()
                     return
                 }
+                // A download of the tables pack that failed says nothing about the phone; a failure past it does.
+                if phase == .assembling || phase == .verifying { PhonePrepare.note(failed: true) }
                 phase = .failed
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 finish(); Haptics.warning(); refreshState()
@@ -205,6 +217,7 @@ final class DownloadCenter: ObservableObject {
     /// Removes the download folder. The game is already prepared and checked, so a failure here only leaves the files in place.
     private func freeUp(because reason: String?) {
         var freeNote = ""
+        StorageStore.shared.invalidate()
         do {
             let freed = try FreeUpSpace.remove(gameFolder: gameFolder)
             mojangFilesRemoved = true
@@ -225,6 +238,7 @@ final class DownloadCenter: ObservableObject {
     }
 
     private func finish() {
+        StorageStore.shared.invalidate()
         UIApplication.shared.isIdleTimerDisabled = false
         fileLine = ""; speed = nil; timeLeft = nil; stepFraction = nil
     }
@@ -243,6 +257,13 @@ struct DownloadPage: View {
             if d.busy && d.phase != .gate || d.bytesTotal > 0 { progressCard }
             if let why = d.refusal { notice(why) }
             actions
+            if d.phase == .failed && PhonePrepare.suggestComputer {
+                NavigationLink(destination: PrepareGuidePage()) {
+                    Label("Prepare on a computer instead", systemImage: "desktopcomputer")
+                        .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .secondaryAction()
+            }
             infoCard
         }
         .onAppear { free = LauncherState.freeSpace(at: LauncherFile.root); d.refreshState() }

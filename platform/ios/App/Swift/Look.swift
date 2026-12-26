@@ -25,9 +25,8 @@ struct Backdrop: View {
 
     var body: some View {
         if blockStyle {
-            // Block style: a small speckled tile, repeated.
-            Image(uiImage: BlockArt.ground(dark: scheme == .dark)).resizable(resizingMode: .tile)
-                .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            // Block style: a sky with stars by night and wind by day.
+            BlockSky().ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         } else {
             glassGround
         }
@@ -54,10 +53,13 @@ final class BackdropLook: ObservableObject {
     static let shared = BackdropLook()
     @Published private(set) var strength: Double
     @Published private(set) var balance: Double
+    /// The app's own Reduce motion: the Block sky stands still with it.
+    @Published private(set) var still: Bool
     private var watch: AnyCancellable?
     private init() {
         strength = Prefs.shared.intensity
         balance = Prefs.shared.balance
+        still = Prefs.shared.reduceMotion
         watch = Prefs.shared.objectWillChange
             .receive(on: DispatchQueue.main)          // after the change has landed
             // A slider drag changes these sixty times a second; the picture is drawn at most about ten times a second
@@ -68,6 +70,7 @@ final class BackdropLook: ObservableObject {
                 let s = Prefs.shared.intensity, b = Prefs.shared.balance
                 if s != self.strength { self.strength = s }
                 if b != self.balance { self.balance = b }
+                if Prefs.shared.reduceMotion != self.still { self.still = Prefs.shared.reduceMotion }
             }
     }
 }

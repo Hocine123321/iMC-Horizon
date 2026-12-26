@@ -4,7 +4,6 @@ import UIKit
 /// The player's head, cut from their skin. The skin comes from Mojang's own servers (the profile on
 /// sessionserver.mojang.com names the picture, the picture is on textures.minecraft.net): the same company that
 /// already answers the sign-in, and nobody else. The finished 8x8 head is cached on the phone for a day.
-/// Settings > Game > "Show my Minecraft head" turns it off, and then nothing extra is requested.
 enum SkinService {
     private static var cacheDirectory: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("heads", isDirectory: true)
@@ -87,13 +86,12 @@ enum SkinService {
     }
 }
 
-/// The head, or a plain person symbol while it loads, when it is off, or when Mojang could not be reached.
+/// The head, or a plain person symbol while it loads or when Mojang could not be reached.
 struct MinecraftHead: View {
     let uuid: String?
     var size: CGFloat = 72
     /// Told why there is no head (nil when there is one), so the Account page can say so.
     var onProblem: ((String?) -> Void)? = nil
-    @ObservedObject private var prefs = Prefs.shared
     @State private var image: UIImage? = nil
     @Environment(\.brand) private var brand
 
@@ -108,8 +106,8 @@ struct MinecraftHead: View {
             }
         }
         .frame(width: size, height: size)
-        .task(id: "\(uuid ?? "")|\(prefs.showHead)") {
-            guard prefs.showHead, let uuid else { image = nil; return }
+        .task(id: uuid ?? "") {
+            guard let uuid else { image = nil; return }
             image = await SkinService.head(uuid: uuid)
             onProblem?(image == nil ? SkinService.lastProblem : nil)
         }

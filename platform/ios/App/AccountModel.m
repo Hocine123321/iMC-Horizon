@@ -240,6 +240,38 @@ BOOL HZOwnsJavaEdition(NSData *body) {
 @implementation HZAccountState
 @end
 
+static NSDictionary *AsDictionary(id v) { return [v isKindOfClass:NSDictionary.class] ? v : nil; }
+static NSArray *AsArray(id v) { return [v isKindOfClass:NSArray.class] ? v : @[]; }
+
+NSDictionary<NSString *, id> *HZAccountInfo(NSData *profile, NSData *names, NSData *attributes) {
+    NSMutableDictionary *out = [NSMutableDictionary new];
+    NSDictionary *p = Object(profile);
+    for (id item in AsArray(p[@"skins"])) {
+        NSDictionary *skin = AsDictionary(item);
+        if (![Str(skin, @"state") isEqualToString:@"ACTIVE"]) continue;
+        out[@"skin"] = [Str(skin, @"variant") isEqualToString:@"SLIM"] ? @"Slim" : @"Classic";
+    }
+    if ([p[@"capes"] isKindOfClass:NSArray.class]) {
+        out[@"capes"] = @([p[@"capes"] count]);
+        for (id item in AsArray(p[@"capes"])) {
+            NSDictionary *cape = AsDictionary(item);
+            if ([Str(cape, @"state") isEqualToString:@"ACTIVE"]) out[@"cape"] = Str(cape, @"alias") ?: @"Unnamed";
+        }
+    }
+    NSDictionary *n = Object(names);
+    if (Str(n, @"createdAt")) out[@"created"] = Str(n, @"createdAt");
+    if (Str(n, @"changedAt")) out[@"changed"] = Str(n, @"changedAt");
+    if ([n[@"nameChangeAllowed"] isKindOfClass:NSNumber.class]) out[@"nameChange"] = n[@"nameChangeAllowed"];
+    NSDictionary *a = Object(attributes);
+    NSDictionary *privileges = AsDictionary(a[@"privileges"]);
+    for (NSArray *pair in @[ @[ @"multiplayerServer", @"servers" ], @[ @"onlineChat", @"chat" ] ]) {
+        id enabled = AsDictionary(privileges[pair[0]])[@"enabled"];
+        if ([enabled isKindOfClass:NSNumber.class]) out[pair[1]] = enabled;
+    }
+    if (a) out[@"banned"] = @(AsDictionary(AsDictionary(a[@"banStatus"])[@"bannedScopes"]).count > 0);
+    return out;
+}
+
 BOOL HZMayDownload(BOOL signedIn, BOOL owns, BOOL reachable, BOOL freshAnswer) {
     if (!signedIn) return NO;
     if (reachable) return freshAnswer;   // the services' answer now, yes or no

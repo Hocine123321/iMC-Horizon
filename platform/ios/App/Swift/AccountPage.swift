@@ -19,6 +19,12 @@ final class AccountController: ObservableObject {
     @Published var errorMessage: String? = nil
     @Published var checkNote: String? = nil
     @Published var lastChecked: Date? = nil
+    /// Skin, cape, name change and online permissions, asked once per run of the app.
+    @Published var info: [String: Any]? = nil
+    @Published var infoError: String? = nil
+    @Published var loadingInfo = false
+
+    private static var infoCache: (uuid: String, info: [String: Any])? = nil
 
     private var code: HZDeviceCode?
     private var timer: Timer?
@@ -35,6 +41,28 @@ final class AccountController: ObservableObject {
         owns = a?.owns ?? false
         let t = LauncherFile.number("accountChecked", default: 0)
         lastChecked = t > 0 ? Date(timeIntervalSince1970: t) : nil
+        loadInfo()
+    }
+
+    func loadInfo(again: Bool = false) {
+        guard let uuid else { info = nil; infoError = nil; return }
+        if !again, let kept = Self.infoCache, kept.uuid == uuid { info = kept.info; infoError = nil; return }
+        guard !loadingInfo else { return }
+        loadingInfo = true
+        infoError = nil
+        HZAccountClient.shared().fetchInfo { [weak self] answer, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.loadingInfo = false
+                guard self.uuid == uuid else { return }       // signed out, or another account, meanwhile
+                if let answer {
+                    Self.infoCache = (uuid, answer)
+                    self.info = answer
+                } else {
+                    self.infoError = error
+                }
+            }
+        }
     }
 
     // MARK: sign in
@@ -120,6 +148,8 @@ final class AccountController: ObservableObject {
         HZAccountStore.shared().signOut()
         LauncherFile.set("accountChecked", "0")
         SkinService.forget()
+        Self.infoCache = nil
+        info = nil
         checkNote = nil
         refresh()
     }
@@ -132,6 +162,7 @@ final class AccountController: ObservableObject {
                 guard let self else { return }
                 self.phase = .idle
                 if reachable {
+                    Self.infoCache = nil
                     self.touchChecked()
                     self.checkNote = owns ? "Microsoft and Mojang confirm this account owns Minecraft: Java Edition."
                                           : (error ?? "The services answered, and this account does not own Minecraft: Java Edition.")
@@ -151,7 +182,6 @@ final class AccountController: ObservableObject {
 struct AccountPage: View {
     @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 44
     @StateObject private var c = AccountController()
-    @ObservedObject private var prefs = Prefs.shared
     @Environment(\.brand) private var brand
     @Environment(\.brand2) private var brand2
     @State private var confirmSignOut = false
@@ -167,12 +197,6 @@ struct AccountPage: View {
             if let error = c.errorMessage { errorCard(error) }
             if !c.signedIn || c.phase == .code { stepsCard }
             aboutCard
-            SectionLabel("Privacy")
-            GlassGroup {
-                ToggleRow(symbol: "person.crop.square.fill", tone: .brand, title: "Show my Minecraft head",
-                          detail: "Loads your skin from Mojang to show on this page.",
-                          isOn: $prefs.showHead)
-            }
         }
         .onAppear { c.refresh() }
         .onDisappear { if c.phase == .code { c.cancel() } }
@@ -193,7 +217,7 @@ struct AccountPage: View {
                 Text(c.name ?? "").appFont(.title, .bold, design: .rounded)
                 StatusPill(kind: c.owns ? .ok : .warn, text: c.owns ? "Owns Java Edition" : "Ownership not confirmed")
             }
-            if let why = headProblem, Prefs.shared.showHead {
+            if let why = headProblem {
                 Text("No head shown: \(why)").appFont(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             if let uuid = c.uuid {
@@ -213,6 +237,7 @@ struct AccountPage: View {
 
     private var signedInSections: some View {
         VStack(spacing: 16) {
+            detailSections
             SectionLabel("Status")
             GlassGroup {
                 RowLabel(symbol: c.owns ? "checkmark.seal.fill" : "exclamationmark.triangle.fill", tone: c.owns ? .ok : .warn,
@@ -251,6 +276,80 @@ struct AccountPage: View {
             }
             .secondaryAction()
         }
+    }
+
+    @ViewBuilder private var detailSections: some View {
+        if let info = c.info {
+            SectionLabel("Profile")
+            GlassGroup {
+                RowLabel(symbol: "tshirt.fill", tone: .brand, title: "Skin model",
+                         detail: (info["skin"] as? String).map { $0 == "Slim" ? "Slim (3 pixel arms)" : "Classic (4 pixel arms)" } ?? "Default skin", chevron: false)
+                Sep()
+                RowLabel(symbol: "flag.fill", tone: .brand, title: "Cape", detail: capeText(info), chevron: false)
+                if let created = Self.day(info["created"]) {
+                    Sep()
+                    RowLabel(symbol: "calendar", tone: .brand, title: "Profile created", detail: created, chevron: false)
+                }
+                if let allowed = info["nameChange"] as? Bool {
+                    Sep()
+                    RowLabel(symbol: "pencil", tone: allowed ? .ok : .brand, title: "Username change",
+                             detail: (allowed ? "Available now, at minecraft.net." : "Not available yet.")
+                                 + (Self.day(info["changed"]).map { " Last changed \($0)." } ?? ""), chevron: false)
+                }
+            }
+            if info["servers"] != nil || info["chat"] != nil || info["banned"] != nil {
+                SectionLabel("Online play")
+                GlassGroup {
+                    permissionRow("server.rack", "Multiplayer servers", info["servers"] as? Bool)
+                    if info["chat"] != nil { Sep() }
+                    permissionRow("bubble.left.fill", "Chat", info["chat"] as? Bool)
+                    if let banned = info["banned"] as? Bool {
+                        Sep()
+                        RowLabel(symbol: banned ? "hand.raised.fill" : "checkmark.shield.fill", tone: banned ? .warn : .ok,
+                                 title: "Ban status",
+                                 detail: banned ? "Mojang has restricted this account. See minecraft.net." : "No bans on this account.", chevron: false)
+                    }
+                }
+            }
+        } else if c.loadingInfo {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Loading your profile...").appFont(.footnote).foregroundStyle(.secondary)
+            }
+        } else if let why = c.infoError {
+            HStack(spacing: 10) {
+                Text("Profile details did not load. \(why)").appFont(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Try again") { c.loadInfo(again: true) }.appFont(.footnote, .semibold)
+            }
+            .padding(.horizontal, 10)
+        }
+    }
+
+    @ViewBuilder private func permissionRow(_ symbol: String, _ title: String, _ allowed: Bool?) -> some View {
+        if let allowed {
+            RowLabel(symbol: symbol, tone: allowed ? .ok : .warn, title: title,
+                     detail: allowed ? "Allowed." : "Turned off in this account's Xbox privacy settings.", chevron: false)
+        }
+    }
+
+    private func capeText(_ info: [String: Any]) -> String {
+        let count = info["capes"] as? Int ?? 0
+        let owned = count == 1 ? "1 cape owned" : "\(count) capes owned"
+        if let name = info["cape"] as? String { return "\(name), \(owned)." }
+        return count == 0 ? "No capes." : "None worn, \(owned)."
+    }
+
+    private static func day(_ value: Any?) -> String? {
+        guard let text = value as? String else { return nil }
+        let parser = ISO8601DateFormatter()
+        var date = parser.date(from: text)
+        if date == nil {
+            parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            date = parser.date(from: text)
+        }
+        return date?.formatted(date: .abbreviated, time: .omitted)
     }
 
     // MARK: not signed in

@@ -119,6 +119,20 @@ enum CrashFiles {
         return analyze(url: best.0, date: best.1, text: text)
     }
 
+    /// Which crash a report is about. Not the file's date: the report is copied to crash-previous.txt at the next launch
+    /// and gains lines while the app runs, so a dismissed card came back. The "launch:" line stays with the report.
+    static func key(_ c: CrashInfo) -> String {
+        line(c.text, prefix: "launch:") ?? "\(c.url.lastPathComponent) \(Int(c.date.timeIntervalSince1970))"
+    }
+
+    static func isSeen(_ c: CrashInfo) -> Bool {
+        if LauncherFile.get("crashDismissed") == key(c) { return true }
+        // Reports looked at before the key existed.
+        return c.date.timeIntervalSince1970.rounded(.down) <= LauncherFile.number("crashSeen", default: 0)
+    }
+
+    static func markSeen(_ c: CrashInfo) { LauncherFile.set("crashDismissed", key(c)) }
+
     static func isCrash(_ t: String) -> Bool {
         t.contains("=== FATAL SIGNAL") || t.contains("=== UNCAUGHT") || t.contains("=== PREVIOUS RUN ENDED")
     }
@@ -283,7 +297,6 @@ enum DiagnosticsSuite {
             defs.append(CheckDef(id: id, group: group, title: title, symbol: symbol, run: run))
         }
         let useModrinth = prefs.useModrinth
-        let showHead = prefs.showHead
 
         // ---- Phone
         add("device", "Phone", "Model and system", "iphone") {
@@ -388,8 +401,8 @@ enum DiagnosticsSuite {
             let state = HZLauncherModel.shared()!.checkFiles(&problem)
             switch state.rawValue {
             case 2: return Outcome(status: .pass, detail: "horizon-resources.json is present and valid. This is the test the game makes before it starts.")
-            case 1: return Outcome(status: .fail, detail: (problem as String?) ?? "Damaged.", advice: "Import the game files again (Settings > Game files).")
-            default: return Outcome(status: .warn, detail: "No prepared game files yet.", advice: "Import a prepared folder or download the game.")
+            case 1: return Outcome(status: .fail, detail: (problem as String?) ?? "Damaged.", advice: "Download the game again, or import the files again (Settings > Game files).")
+            default: return Outcome(status: .warn, detail: "No prepared game files yet.", advice: "Download the game on this phone, or import a prepared folder.")
             }
         }
         add("json", "Game files", "Data files are readable", "doc.text.magnifyingglass") {
@@ -402,7 +415,7 @@ enum DiagnosticsSuite {
                 if (size?.intValue ?? 0) > 80_000_000 { skipped += 1; continue }
                 guard let d = try? Data(contentsOf: URL(fileURLWithPath: p), options: .mappedIfSafe),
                       (try? JSONSerialization.jsonObject(with: d, options: .fragmentsAllowed)) != nil else {
-                    return Outcome(status: .fail, detail: "\(n) is empty or damaged.", advice: "Import the game files again (Settings > Game files).")
+                    return Outcome(status: .fail, detail: "\(n) is empty or damaged.", advice: "Download the game again, or import the files again (Settings > Game files).")
                 }
                 ok += 1
             }
@@ -414,7 +427,7 @@ enum DiagnosticsSuite {
             // test above only asks that the manifest reads, which a folder with a file missing still passes.
             let resources = DiagFiles.path("resources")
             guard let sig = LauncherState.manifestSignature(resources) else {
-                return Outcome(status: .info, detail: "No prepared game files to verify.", advice: "Import a prepared folder or download the game.")
+                return Outcome(status: .info, detail: "No prepared game files to verify.", advice: "Download the game on this phone, or import a prepared folder.")
             }
             let report = await Task.detached(priority: .utility) { GameFilesVerifier.run(resources: resources, signature: sig) }.value
             await MainActor.run { FilesVerification.shared.adopt(report) }
@@ -422,12 +435,12 @@ enum DiagnosticsSuite {
             if !report.ok {
                 let lines = report.serious.prefix(6).map { "• " + $0.line }.joined(separator: "\n")
                 return Outcome(status: .fail, detail: report.summary + "\n" + lines,
-                               advice: "Import the game files again (Settings > Game files), then run this check again. A missing file is what makes the game wait at the title screen.")
+                               advice: "Download the game again (or import the files again), then run this check again. A missing file is what makes the game wait at the title screen.")
             }
             if !report.notes.isEmpty {
                 let lines = report.notes.map { "• " + $0.name }.joined(separator: "\n")
                 return Outcome(status: .warn, detail: "Everything the game needs is there (\(report.checked) files looked at, \(size) checked by hash). These optional parts are not:\n" + lines,
-                               advice: "The game starts without them. Prepare the game again on a computer to include them.")
+                               advice: "The game starts without them. Download and prepare the game again to include them.")
             }
             return Outcome(status: .pass, detail: "\(report.checked) files looked at and \(size) checked by hash: every game file is there and unchanged.")
         }
@@ -461,7 +474,7 @@ enum DiagnosticsSuite {
         add("net-assets", "Network", "Mojang sounds and textures", "speaker.wave.2") { await probe("Mojang assets", url: "https://resources.download.minecraft.net/") }
         add("net-registry", "Network", "Horizon Marketplace", "shippingbox") { await probe("Horizon registry", url: HZMarketClient.indexURL() ?? "") }
         if useModrinth { add("net-modrinth", "Network", "Modrinth", "globe") { await probe("Modrinth", url: "https://api.modrinth.com/v2/", get: true) } }
-        if showHead { add("net-skin", "Network", "Mojang skins", "person.crop.square") { await probe("Mojang skins", url: "https://sessionserver.mojang.com/") } }
+        add("net-skin", "Network", "Mojang skins", "person.crop.square") { await probe("Mojang skins", url: "https://sessionserver.mojang.com/") }
 
         // ---- Account
         let accountName = HZAccountStore.shared().account()?.name

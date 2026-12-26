@@ -52,6 +52,7 @@ final class FilesController: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.busy = false
+                StorageStore.shared.invalidate()
                 self.refresh()
                 if let error { self.say("Import failed", error.localizedDescription); Haptics.warning() }
                 else { self.say("Import finished", "The game files are on the phone. Go back and press Play."); Haptics.success() }
@@ -65,6 +66,7 @@ final class FilesController: ObservableObject {
         let fm = FileManager.default
         do { try fm.removeItem(atPath: model.resources) } catch { say("Could not delete", error.localizedDescription) }
         try? fm.createDirectory(atPath: model.resources, withIntermediateDirectories: true)
+        StorageStore.shared.invalidate()
         refresh()
     }
 
@@ -85,16 +87,22 @@ struct GameFilesPage: View {
         Page("Game files") {
             statusCard
             if c.busy { importCard }
-            NavigationLink(destination: PrepareGuidePage()) {
-                Label("How to prepare the files", systemImage: "questionmark.circle")
-                    .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
-            }
-            .secondaryAction()
             VStack(spacing: 12) {
-                Button { Haptics.tap(); picking = true } label: {
-                    Label("Import a folder", systemImage: "square.and.arrow.down").appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                if PhonePrepare.possible {
+                    NavigationLink(destination: DownloadPage()) {
+                        Label("Download and prepare", systemImage: "arrow.down.circle.fill").appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .primaryAction().tint(brand).controlSize(.large).disabled(c.busy)
+                    Button { Haptics.tap(); picking = true } label: {
+                        Label("Import a prepared folder", systemImage: "square.and.arrow.down").appFont(.headline).frame(maxWidth: .infinity, minHeight: 46)
+                    }
+                    .secondaryAction().disabled(c.busy)
+                } else {
+                    Button { Haptics.tap(); picking = true } label: {
+                        Label("Import a folder", systemImage: "square.and.arrow.down").appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .primaryAction().tint(brand).controlSize(.large).disabled(c.busy)
                 }
-                .primaryAction().tint(brand).controlSize(.large).disabled(c.busy)
                 HStack(spacing: 12) {
                     // The real check: every game file the preparation recorded, not only that the manifest reads.
                     Button { Haptics.tap(); if case .ready = c.state { verify.start(resources: c.resourcesPath) } else { c.check() } } label: {
@@ -110,6 +118,13 @@ struct GameFilesPage: View {
                     Label("Show in the Files app", systemImage: "folder").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
                 }
                 .secondaryAction()
+                if PhonePrepare.suggestComputer {
+                    NavigationLink(destination: PrepareGuidePage()) {
+                        Label("How to prepare on a computer", systemImage: "desktopcomputer")
+                            .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .secondaryAction()
+                }
             }
             helpCard
         }
@@ -165,13 +180,15 @@ struct GameFilesPage: View {
         .glassCard(cornerRadius: 32, tint: brand.opacity(0.16))
     }
 
+    private var again: String { PhonePrepare.possible ? " Download the game again to get them back." : " Import them again." }
+
     private var words: (String, String, IconTile.Tone, String) {
         switch c.state {
         case .checking: return ("Checking...", "One moment.", .neutral, "hourglass")
-        case .missing: return ("No game files yet", "Import a folder prepared on a computer, or download the game from the Download page.", .warn, "tray")
-        case .damaged(let why): return ("Game files need attention", why + " Import them again.", .bad, "exclamationmark.triangle.fill")
+        case .missing: return ("No game files yet", PhonePrepare.possible ? "Download the game and prepare it on this phone." : "Import a folder prepared on a computer.", .warn, "tray")
+        case .damaged(let why): return ("Game files need attention", why + again, .bad, "exclamationmark.triangle.fill")
         case .ready:
-            if let r = verify.failed { return ("Some game files are missing", r.summary + " Import them again.", .bad, "exclamationmark.triangle.fill") }
+            if let r = verify.failed { return ("Some game files are missing", r.summary + again, .bad, "exclamationmark.triangle.fill") }
             if verify.isRunning { return ("Verifying...", "Checking every game file against the list the preparation made.", .brand, "checkmark.shield.fill") }
             if let r = verify.report { return ("Game files are ready", "Verified \(r.date.formatted(date: .abbreviated, time: .shortened)): every game file the game needs is there and unchanged.", .ok, "checkmark.seal.fill") }
             return ("Game files are ready", "Everything the game needs is on this phone.", .ok, "checkmark.seal.fill")

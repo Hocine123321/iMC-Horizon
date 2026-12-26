@@ -49,6 +49,26 @@ def owns(b):
 def may(signed,own,reach,fresh):
     if not signed: return False
     return fresh if reach else own
+def info(profile, names, attrs):
+    out={}; p=obj(profile) or {}
+    lst=lambda v: v if isinstance(v,list) else []
+    dct=lambda v: v if isinstance(v,dict) else {}
+    for k in lst(p.get("skins")):
+        if s(dct(k),"state")=="ACTIVE": out["skin"]="Slim" if s(k,"variant")=="SLIM" else "Classic"
+    if isinstance(p.get("capes"),list):
+        out["capes"]=len(p["capes"])
+        for c in p["capes"]:
+            if s(dct(c),"state")=="ACTIVE": out["cape"]=s(c,"alias") or "Unnamed"
+    n=obj(names) or {}
+    for a,b in (("createdAt","created"),("changedAt","changed")):
+        if s(n,a): out[b]=s(n,a)
+    if isinstance(n.get("nameChangeAllowed"),bool): out["nameChange"]=n["nameChangeAllowed"]
+    at=obj(attrs); priv=dct((at or {}).get("privileges"))
+    for a,b in (("multiplayerServer","servers"),("onlineChat","chat")):
+        e=dct(priv.get(a)).get("enabled")
+        if isinstance(e,bool): out[b]=e
+    if at is not None: out["banned"]=len(dct(dct(at.get("banStatus")).get("bannedScopes")))>0
+    return out
 J = json.dumps
 # the desktop tests' own replies
 assert device(J({"user_code":"ABCD-EFGH","device_code":"dev-1","verification_uri":"https://www.microsoft.com/link","expires_in":900,"interval":1}))["interval"]==1
@@ -75,4 +95,9 @@ assert may(True,False,True,True)            # fresh yes wins over an old no
 assert not may(True,True,True,False)        # a fresh no blocks at once, even after a past yes
 assert may(True,True,False,False)           # offline: the past yes stands
 assert not may(True,False,False,False)      # offline and never passed: blocked
+full = info(J({"skins":[{"state":"ACTIVE","variant":"SLIM"}],"capes":[{"state":"ACTIVE","alias":"Migrator"},{"state":"INACTIVE","alias":"x"}]}),
+            J({"createdAt":"2015-01-02T03:04:05Z","nameChangeAllowed":False}),
+            J({"privileges":{"multiplayerServer":{"enabled":True},"onlineChat":{"enabled":False}},"banStatus":{"bannedScopes":{}}}))
+assert full == {"skin":"Slim","capes":2,"cape":"Migrator","created":"2015-01-02T03:04:05Z","nameChange":False,"servers":True,"chat":False,"banned":False}
+assert info(J({}), None, None) == {} and info(b"", b"[]", J({"banStatus":{"bannedScopes":{"MULTIPLAYER":{}}}})) == {"banned":True}
 print("all mirror checks pass")

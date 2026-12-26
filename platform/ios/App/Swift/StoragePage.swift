@@ -100,26 +100,80 @@ enum StorageKind: String, CaseIterable, Identifiable {
 /// Measures the app's disk use. Blocking: call it off the main thread.
 enum StorageMeter {
     static func measure(root: String) -> [StorageKind: Int64] {
-        var sizes: [StorageKind: Int64] = [:]
+        let tally = Tally()
         let home = NSHomeDirectory() as NSString
-        walk(root) { rel, bytes in sizes[StorageKind.of(rel), default: 0] += bytes }
-        walk(Bundle.main.bundlePath) { _, bytes in sizes[.app, default: 0] += bytes }
-        walk(home.appendingPathComponent("Library")) { rel, bytes in
-            sizes[rel.hasPrefix("Caches/") ? .cache : .other, default: 0] += bytes
+        // One job for each top folder, run side by side: most of the files are under two or three of them.
+        struct Job { let folder: String; let prefix: String; let kind: (String) -> StorageKind }
+        var jobs: [Job] = []
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
+            jobs.append(Job(folder: (root as NSString).appendingPathComponent(name), prefix: name, kind: { StorageKind.of($0) }))
         }
-        walk(NSTemporaryDirectory()) { _, bytes in sizes[.cache, default: 0] += bytes }
-        return sizes
+        jobs.append(Job(folder: Bundle.main.bundlePath, prefix: "", kind: { _ in .app }))
+        jobs.append(Job(folder: home.appendingPathComponent("Library"), prefix: "", kind: { $0.hasPrefix("Caches/") ? .cache : .other }))
+        jobs.append(Job(folder: NSTemporaryDirectory(), prefix: "", kind: { _ in .cache }))
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+            let job = jobs[i]
+            var found: [StorageKind: Int64] = [:]
+            walk(job.folder, prefix: job.prefix) { rel, bytes in found[job.kind(rel), default: 0] += bytes }
+            tally.add(found)
+        }
+        return tally.sizes
     }
 
-    /// Every regular file under `folder` with the space it takes on disk. Links are not followed.
-    private static func walk(_ folder: String, _ visit: (String, Int64) -> Void) {
-        guard let en = FileManager.default.enumerator(atPath: folder) else { return }
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]
-        for case let rel as String in en {
+    /// The jobs' sums, put together.
+    private final class Tally: @unchecked Sendable {
+        private(set) var sizes: [StorageKind: Int64] = [:]
+        private let lock = NSLock()
+        func add(_ found: [StorageKind: Int64]) {
+            lock.lock(); defer { lock.unlock() }
+            for (kind, bytes) in found { sizes[kind, default: 0] += bytes }
+        }
+    }
+
+    private static let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+
+    /// Every regular file under `folder` (or `folder` itself when it is a file) with the space it takes on disk. Links
+    /// are not followed. The sizes are asked for with the listing, which is much faster than one question per file.
+    private static func walk(_ folder: String, prefix: String, _ visit: (String, Int64) -> Void) {
+        let top = URL(fileURLWithPath: folder)
+        guard let own = try? top.resourceValues(forKeys: keys) else { return }
+        if own.isRegularFile == true { visit(prefix, Int64(own.totalFileAllocatedSize ?? own.fileSize ?? 0)); return }
+        guard own.isDirectory == true,
+              let en = FileManager.default.enumerator(at: top, includingPropertiesForKeys: Array(keys),
+                                                      options: [.producesRelativePathURLs]) else { return }
+        for case let url as URL in en {
             autoreleasepool {
-                let url = URL(fileURLWithPath: (folder as NSString).appendingPathComponent(rel))
                 guard let v = try? url.resourceValues(forKeys: keys), v.isRegularFile == true else { return }
+                let rel = prefix.isEmpty ? url.relativePath : prefix + "/" + url.relativePath
                 visit(rel, Int64(v.totalFileAllocatedSize ?? v.fileSize ?? 0))
+            }
+        }
+    }
+}
+
+/// The last measurement, kept for the run of the app: opening Storage again shows it at once. It is measured again when
+/// pulled down, or after the app itself changed the files (`invalidate`).
+final class StorageStore: ObservableObject {
+    static let shared = StorageStore()
+    @Published private(set) var sizes: [StorageKind: Int64]? = nil
+    @Published private(set) var measuring = false
+    private var stale = true
+    private var again = false
+
+    func invalidate() { stale = true }
+    func measureIfNeeded() { if stale { measure() } }
+
+    /// Main thread only.
+    func measure() {
+        if measuring { again = true; return }
+        measuring = true; stale = false
+        let root = LauncherFile.root
+        DispatchQueue.global(qos: .userInitiated).async {
+            let measured = StorageMeter.measure(root: root)
+            DispatchQueue.main.async {
+                self.sizes = measured
+                self.measuring = false
+                if self.again { self.again = false; self.measure() }
             }
         }
     }
@@ -127,10 +181,11 @@ enum StorageMeter {
 
 /// How much space the app uses and which parts are the biggest, laid out like iOS's iPhone Storage screen.
 struct StoragePage: View {
-    @State private var sizes: [StorageKind: Int64]? = nil
+    @ObservedObject private var store = StorageStore.shared
     @State private var free: Int64 = 0
     @State private var capacity: Int64 = 0
 
+    private var sizes: [StorageKind: Int64]? { store.sizes }
     private var rows: [(kind: StorageKind, bytes: Int64)] {
         (sizes ?? [:]).filter { $0.value > 0 }.map { (kind: $0.key, bytes: $0.value) }.sorted { $0.bytes > $1.bytes }
     }
@@ -139,6 +194,10 @@ struct StoragePage: View {
     var body: some View {
         Page("Storage") {
             summary
+            if sizes != nil {
+                Text(store.measuring ? "Measuring again..." : "Pull down to measure again.")
+                    .appFont(.footnote).foregroundStyle(.tertiary)
+            }
             if !rows.isEmpty {
                 GlassGroup {
                     ForEach(Array(rows.enumerated()), id: \.element.kind) { index, row in
@@ -148,8 +207,8 @@ struct StoragePage: View {
                 }
             }
         }
-        .onAppear { reload() }
-        .refreshable { reload() }
+        .onAppear { reload(again: false) }
+        .refreshable { reload(again: true) }
     }
 
     private var summary: some View {
@@ -220,13 +279,10 @@ struct StoragePage: View {
         FileManager.default.fileExists(atPath: (LauncherFile.root as NSString).appendingPathComponent(folder))
     }
 
-    private func reload() {
+    private func reload(again: Bool) {
         let root = LauncherFile.root
         free = LauncherState.freeSpace(at: root)
         capacity = ((try? FileManager.default.attributesOfFileSystem(forPath: root))?[.systemSize] as? NSNumber)?.int64Value ?? 0
-        DispatchQueue.global(qos: .userInitiated).async {
-            let measured = StorageMeter.measure(root: root)
-            DispatchQueue.main.async { sizes = measured }
-        }
+        if again { store.measure() } else { store.measureIfNeeded() }
     }
 }

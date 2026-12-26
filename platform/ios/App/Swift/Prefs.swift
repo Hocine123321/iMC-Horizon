@@ -66,7 +66,6 @@ final class Prefs: ObservableObject {
     @Published var haptics: Bool { didSet { LauncherFile.set("haptics", String(haptics)) } }
     @Published var reduceMotion: Bool { didSet { HZPrefs.setReduceMotion(reduceMotion) } }
     @Published var compactLists: Bool { didSet { HZPrefs.setCompactLists(compactLists) } }
-    @Published var showHead: Bool { didSet { LauncherFile.set("showHead", String(showHead)) } }
     /// Lightweight visuals: repeated and large Liquid Glass surfaces become plain tinted ones.
     @Published var lightweight: Bool { didSet { LauncherFile.set("lightweight", String(lightweight)) } }
     /// ... and also on their own while Low Power Mode is on.
@@ -142,7 +141,6 @@ final class Prefs: ObservableObject {
         haptics = LauncherFile.flag("haptics", default: true)
         reduceMotion = HZPrefs.reduceMotion()
         compactLists = HZPrefs.compactLists()
-        showHead = LauncherFile.flag("showHead", default: true)
         matchIcon = LauncherFile.flag("matchIcon", default: true)
         iconChoice = ThemePreset.all.contains { $0.id == LauncherFile.get("iconChoice") } ? (LauncherFile.get("iconChoice") ?? ThemePreset.standard.id) : ThemePreset.standard.id
         lightweight = LauncherFile.flag("lightweight", default: false)
@@ -173,7 +171,6 @@ final class Prefs: ObservableObject {
         apply(ThemePreset.standard)
         intensity = 0.5
         haptics = true
-        showHead = true
         matchIcon = true
         iconChoice = ThemePreset.standard.id
         lightweight = false

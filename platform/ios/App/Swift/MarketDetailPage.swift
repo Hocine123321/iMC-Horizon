@@ -81,6 +81,20 @@ final class MarketDetailController: ObservableObject {
 
     func onDisappear() { if busy { fetcher?.cancel() } }   // leaving the page stops a download in progress
 
+    /// The newest version only, without the page's description and pictures (Update all).
+    func lookUp() async {
+        guard let mp = mproject, mversion == nil else { return }
+        looking = true
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            HZModrinthClient().newestVersion(of: mp) { [weak self] v, err in
+                Task { @MainActor in
+                    self?.looking = false; self?.mversion = v; self?.versionProblem = err
+                    cont.resume()
+                }
+            }
+        }
+    }
+
     // MARK: facts
 
     var title: String { project?.name ?? mproject?.title ?? row.title }
@@ -175,6 +189,7 @@ final class MarketDetailController: ObservableObject {
                     }
                     DispatchQueue.main.async {
                         self.fetcher = nil; self.busy = false
+                        StorageStore.shared.invalidate()
                         self.readInstalled()
                         if let problem { self.fail(problem) } else {
                             self.status = nil; Haptics.success()
@@ -196,6 +211,7 @@ final class MarketDetailController: ObservableObject {
         var problem: String?
         if let p = project { problem = inst.removeProject(p.projectId) }
         else if let mp = mproject { problem = inst.removeModrinth(mp.projectId); if problem == nil { ModrinthMeta.forget(mp.projectId) } }
+        StorageStore.shared.invalidate()
         readInstalled()
         if let problem { fail(problem) } else { status = nil }
     }

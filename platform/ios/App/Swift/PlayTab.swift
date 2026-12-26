@@ -14,6 +14,10 @@ struct PlayTab: View {
     @ObservedObject private var updates = UpdateChecker.shared
     @State private var noticeShift = 0
     @State private var confirmPlay = false
+    /// How far the crash card is being pushed aside; back to 0 by itself when the scroll takes the finger over.
+    @GestureState private var crashPull: CGFloat = 0
+    @State private var crashGone: CGFloat = 0
+    @State private var askInProcessOff = false
     // The Update banner shows by itself when a newer release exists (UpdateChecker.swift).
 
     var body: some View {
@@ -24,7 +28,7 @@ struct PlayTab: View {
                     heroCard
                     noticeSlot
                     HStack(spacing: 14) {
-                        tile("Download", "arrow.down.circle.fill", "Get the game files from Mojang.", .brand) { open(.download) }
+                        tile("Download", "arrow.down.circle.fill", "Get and prepare the game.", .brand) { open(.download) }
                         tile("Game files", "folder.fill", "Import or check a prepared folder.", .brand) { open(.files) }
                     }
                     storageCard
@@ -36,6 +40,13 @@ struct PlayTab: View {
         }
         .scrollIndicators(.hidden)
         .screenBackground()
+        .onAppear { checkInProcessSuspect() }
+        .background(Color.clear.alert("Turn off Play without closing?", isPresented: $askInProcessOff) {
+            Button("Turn off") { Prefs.shared.inProcessPlay = false }
+            Button("Keep it on", role: .cancel) {}
+        } message: {
+            Text("The game crashed while playing without closing the app, and that setting may be the cause. Off, the app closes on Play and you open it again. It takes effect the next time you open the app, and you can turn it back on in Settings > Game.")
+        })
         .alert("Start the game?", isPresented: $confirmPlay) {
             Button(HZIsInProcessPlay() ? "Play" : "Close app and play") { state.play() }
             Button("Cancel", role: .cancel) { state.cancelPlay() }
@@ -152,17 +163,33 @@ struct PlayTab: View {
                 Text(state.accountName.map { "Playing as \($0)" } ?? "Not signed in: the game starts offline.")
                     .appFont(.footnote).foregroundStyle(.secondary)
             } else {
-                Button { Haptics.tap(); open(.files) } label: {
-                    Label("Import game files", systemImage: "square.and.arrow.down")
-                        .appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                if PhonePrepare.possible {
+                    Button { Haptics.tap(); open(.download) } label: {
+                        Label("Download and prepare", systemImage: "arrow.down.circle.fill")
+                            .appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .primaryAction().tint(brand).controlSize(.large)
+                    Button { Haptics.tap(); open(.files) } label: {
+                        Label("Import a prepared folder", systemImage: "square.and.arrow.down")
+                            .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .secondaryAction()
+                } else {
+                    Button { Haptics.tap(); open(.files) } label: {
+                        Label("Import game files", systemImage: "square.and.arrow.down")
+                            .appFont(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .primaryAction().tint(brand).controlSize(.large)
                 }
-                .primaryAction().tint(brand).controlSize(.large)
-                // The steps for making the folder on a computer: read from GitHub, so they are never out of date.
-                Button { Haptics.tap(); open(.prepare) } label: {
-                    Label("How to prepare the files", systemImage: "questionmark.circle")
-                        .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
+                // The steps for making the folder on a computer, only when the phone could not do it. Read from GitHub,
+                // so they are never out of date.
+                if PhonePrepare.suggestComputer {
+                    Button { Haptics.tap(); open(.prepare) } label: {
+                        Label("How to prepare on a computer", systemImage: "desktopcomputer")
+                            .appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .secondaryAction()
                 }
-                .secondaryAction()
             }
         }
         .padding(22)
@@ -193,7 +220,7 @@ struct PlayTab: View {
                     IconTile(symbol: "exclamationmark.triangle.fill", tone: .warn, size: 40)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Some game files are missing").appFont(.body, .semibold)
-                        Text("The game waits at the title screen for a file it cannot find. Import the game files again to get them back.")
+                        Text("The game waits at the title screen for a file it cannot find. " + (PhonePrepare.possible ? "Download the game again to get them back." : "Import the game files again to get them back."))
                             .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -204,7 +231,7 @@ struct PlayTab: View {
                     if report.serious.count > 4 { Text("and \(report.serious.count - 4) more").appFont(.caption).foregroundStyle(.tertiary) }
                 }
                 HStack(spacing: 10) {
-                    Button { Haptics.tap(); open(.files) } label: { Text("Import again").frame(maxWidth: .infinity) }.primaryAction()
+                    Button { Haptics.tap(); open(PhonePrepare.possible ? .download : .files) } label: { Text(PhonePrepare.possible ? "Download again" : "Import again").frame(maxWidth: .infinity) }.primaryAction()
                     Button { Haptics.tap(); verify.start(resources: resources) } label: { Text("Check again").frame(maxWidth: .infinity) }.secondaryAction()
                 }
             } else if let trouble = state.trouble {
@@ -268,22 +295,59 @@ struct PlayTab: View {
     /// Whether the files can be made again on this phone (the tables pack is published and the bridge can assemble).
     private var onPhone: Bool { TablesPackPin.published && PhoneAssembler.available }
 
+    /// A tap opens Diagnostics; a swipe to either side puts the card away for this report.
     private var crashCard: some View {
-        Button { Haptics.tap(); open(.diagnostics) } label: {
-            HStack(spacing: 14) {
-                IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("The game stopped unexpectedly").appFont(.body, .semibold)
-                    Text("There is a crash report. Open Diagnostics to read it or run a check.")
-                        .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 6)
-                Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary)
+        let shift = crashGone != 0 ? crashGone : crashPull
+        return HStack(spacing: 14) {
+            IconTile(symbol: "exclamationmark.triangle.fill", tone: .brand, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("The game stopped unexpectedly").appFont(.body, .semibold)
+                Text("Tap to read the crash report, or swipe to ignore it.")
+                    .appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16).frame(maxWidth: .infinity).contentShape(Rectangle())
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").appFont(.footnote, .semibold).foregroundStyle(.tertiary)
         }
-        .buttonStyle(.press)
+        .padding(16).frame(maxWidth: .infinity).contentShape(Rectangle())
         .glassCard(cornerRadius: 24, tint: brand2.opacity(0.22), interactive: true, repeated: true)
+        .onTapGesture { Haptics.tap(); open(.diagnostics) }
+        .offset(x: shift)
+        .opacity(1 - Double(min(abs(shift) / 420, 0.85)))
+        .animation(Motion.quick, value: shift == 0)
+        // Simultaneous, so a finger that starts on the card can still scroll the page.
+        .simultaneousGesture(DragGesture(minimumDistance: 24)
+            .updating($crashPull) { drag, pull, _ in
+                if abs(drag.translation.width) > abs(drag.translation.height) { pull = drag.translation.width }
+            }
+            .onEnded { drag in
+                let across = drag.translation.width
+                guard abs(across) > abs(drag.translation.height),
+                      abs(across) > 110 || abs(drag.predictedEndTranslation.width) > 260 else { return }
+                swipeCrashAway(toLeft: across < 0)
+            })
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Ignore") { state.dismissCrash() }
+    }
+
+    private func swipeCrashAway(toLeft: Bool) {
+        Haptics.select()
+        withAnimation(Motion.quick) { crashGone = toLeft ? -500 : 500 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            withAnimation(Motion.smooth) { state.dismissCrash() }
+            crashGone = 0
+        }
+    }
+
+    // MARK: playing without closing, after a crash
+
+    private var suspectPath: String { (HZLauncherModel.shared()!.root as NSString).appendingPathComponent("inprocess-suspect") }
+
+    /// CrashReporter.m leaves the file when a run that played without closing crashed or ran out of memory. Asked once.
+    private func checkInProcessSuspect() {
+        guard FileManager.default.fileExists(atPath: suspectPath) else { return }
+        try? FileManager.default.removeItem(atPath: suspectPath)
+        if Prefs.shared.inProcessPlay { askInProcessOff = true }
     }
 
     /// A tile that opens a page. `enabled: false` greys it out and it does nothing (a feature that is written but not usable yet).
@@ -366,8 +430,8 @@ struct PlayTab: View {
     private var detail: String {
         switch state.files {
         case .checking: return "One moment."
-        case .missing: return "Download them from Mojang, or import a folder you prepared on a computer."
-        case .damaged(let why): return why + " Import them again."
+        case .missing: return PhonePrepare.possible ? "Download them from Mojang and prepare them on this phone." : "Import a folder you prepared on a computer."
+        case .damaged(let why): return why + (PhonePrepare.possible ? " Download them again." : " Import them again.")
         case .ready: return "Everything the game needs is on this phone."
         }
     }

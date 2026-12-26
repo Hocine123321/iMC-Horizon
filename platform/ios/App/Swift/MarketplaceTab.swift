@@ -3,6 +3,18 @@ import UIKit
 
 // MARK: - Rows
 
+/// How far Update all has got, and afterwards how it went.
+struct UpdateRun: Equatable {
+    var total: Int
+    var done = 0            // packs dealt with, updated or not
+    var updated = 0
+    var name = ""
+    var fraction = 0.0      // of the download in progress
+    var failed: [String] = []
+    var stopped = false
+    var finished = false
+}
+
 struct MarketRow: Identifiable, Hashable {
     enum State { case get, installed, update, unavailable }
     enum Payload { case horizon(HZMarketProject), modrinth(HZModrinthProject) }
@@ -158,7 +170,13 @@ final class MarketController: ObservableObject {
     /// Newest version number of each installed Modrinth pack, looked up when the Installed tab opens (not kept between runs).
     @Published private(set) var modrinthNewest: [String: String] = [:]
     private var modrinthCheckedAt: Date? = nil
-    @Published private(set) var updatingAll: String? = nil   // "Updating 2 of 5..." while Update all runs
+    /// Every installed pack with a newer version, whatever the Installed tab's page, search or category shows.
+    @Published private(set) var updates: [MarketRow] = []
+    @Published private(set) var checkingUpdates = false
+    /// Update all, while it runs and until its result is put away.
+    @Published private(set) var updateRun: UpdateRun? = nil
+    private var updatingJob: MarketDetailController? = nil
+    private var stopAsked = false
     static let localPageSize = 25
     static let modrinthPageSize = 30
     private(set) var index: HZMarketIndex? = nil
@@ -210,9 +228,6 @@ final class MarketController: ObservableObject {
 
     // MARK: updates
 
-    /// How many rows on this tab have a newer version.
-    var updateCount: Int { rows.filter { $0.state == .update }.count }
-
     /// Asks Modrinth for the newest version of each installed Modrinth pack, one after another, at most every ten
     /// minutes. A pack whose lookup fails is simply not marked.
     func checkModrinthUpdates() {
@@ -221,7 +236,9 @@ final class MarketController: ObservableObject {
         let ids = installer().installed().filter { $0.source == "modrinth" }.map { $0.projectId }
         guard !ids.isEmpty else { return }
         modrinthCheckedAt = Date()
+        checkingUpdates = true
         Task { [weak self] in
+            defer { self?.checkingUpdates = false }
             for id in ids {
                 guard let self else { return }
                 let stub = HZModrinthProject(); stub.projectId = id; stub.slug = id; stub.title = id; stub.summary = ""; stub.author = ""; stub.license = ""
@@ -235,26 +252,76 @@ final class MarketController: ObservableObject {
         }
     }
 
-    /// Installs every pack on this tab that has an update, one after another, with the same checks as the project page.
+    /// Installs every pack that has an update, one after another, with the same checks as the project page. A pack that
+    /// fails is noted and the rest carry on.
     func updateAll() {
-        guard updatingAll == nil else { return }
-        let todo = rows.filter { $0.state == .update }
+        guard updateRun?.finished != false else { return }
+        let todo = updates
         guard !todo.isEmpty else { return }
+        stopAsked = false
+        updateRun = UpdateRun(total: todo.count)
         Task { [weak self] in
-            for (n, row) in todo.enumerated() {
-                guard let self else { return }
-                self.updatingAll = "Updating \(n + 1) of \(todo.count)..."
+            for row in todo {
+                guard let self, !self.stopAsked else { break }
+                self.updateRun?.name = row.title
+                self.updateRun?.fraction = 0
                 let job = MarketDetailController(row: row, index: self.index)
-                job.onAppear()
-                while job.looking { try? await Task.sleep(nanoseconds: 200_000_000) }
-                guard job.canInstall else { continue }
-                job.install()
-                while job.busy { try? await Task.sleep(nanoseconds: 300_000_000) }
+                self.updatingJob = job
+                await job.lookUp()
+                if self.stopAsked { break }
+                if job.canInstall {
+                    job.install()
+                    // Stop cancels the download, not this task: a cancelled task would not sleep here.
+                    while job.busy {
+                        self.updateRun?.fraction = job.progress
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                    }
+                    if job.statusIsError {
+                        if self.stopAsked { break }
+                        self.updateRun?.failed.append("\(row.title): \(job.status ?? "it could not be installed.")")
+                    } else {
+                        self.updateRun?.updated += 1
+                    }
+                } else {
+                    self.updateRun?.failed.append("\(row.title): \(job.refusal ?? "no newer version can be installed.")")
+                }
+                self.updateRun?.done += 1
                 self.refilter()
             }
-            self?.updatingAll = nil
-            self?.refilter()
+            guard let self else { return }
+            self.updatingJob = nil
+            self.updateRun?.stopped = self.stopAsked
+            self.updateRun?.finished = true
+            self.refilter()
         }
+    }
+
+    func stopUpdates() {
+        stopAsked = true
+        updatingJob?.onDisappear()      // cancels a download in progress
+    }
+
+    func dismissUpdateRun() { updateRun = nil }
+
+    private func updatable(_ inst: HZMarketInstaller) -> [MarketRow] {
+        var list = (index?.projects ?? []).filter { inst.installedEntry(project: $0.projectId) != nil }.map { row($0, inst) }
+        let kept = ModrinthMeta.all()
+        list += inst.installed().filter { $0.source == "modrinth" }.map { installedRow($0, kept) }
+        return list.filter { $0.state == .update }
+    }
+
+    /// A Modrinth pack that is on the phone, from the app's own record of it.
+    private func installedRow(_ e: HZInstalledEntry, _ kept: [String: ModrinthMeta.Entry]) -> MarketRow {
+        let meta = kept[e.projectId] ?? ModrinthMeta.Entry()
+        let mp = HZModrinthProject()
+        mp.projectId = e.projectId; mp.title = e.title; mp.slug = e.projectId
+        mp.summary = meta.summary; mp.author = meta.author; mp.license = meta.license
+        mp.iconURL = meta.icon.isEmpty ? nil : meta.icon
+        let newer = modrinthNewest[e.projectId].map { VersionOrder.isUpdate(installed: e.version, newest: $0) } ?? false
+        return MarketRow(id: "m:" + e.projectId, title: e.title, kind: "resourcepack", source: "Modrinth", summary: meta.summary,
+                         state: newer ? .update : .installed,
+                         stateText: newer ? "Update" : (e.version.isEmpty ? "Installed" : "v" + e.version),
+                         iconURL: ModrinthMeta.iconURL(meta), payload: .modrinth(mp))
     }
 
     // MARK: pages
@@ -430,17 +497,9 @@ final class MarketController: ObservableObject {
                 let kept = ModrinthMeta.all()   // icon, summary and author kept when the pack was installed or seen
                 for e in inst.installed() where e.source == "modrinth" {
                     if !q.isEmpty && !e.title.lowercased().contains(q) { continue }
-                    let meta = kept[e.projectId] ?? ModrinthMeta.Entry()
-                    let mp = HZModrinthProject()
-                    mp.projectId = e.projectId; mp.title = e.title; mp.slug = e.projectId
-                    mp.summary = meta.summary; mp.author = meta.author; mp.license = meta.license
-                    mp.iconURL = meta.icon.isEmpty ? nil : meta.icon
-                    let newer = modrinthNewest[e.projectId].map { VersionOrder.isUpdate(installed: e.version, newest: $0) } ?? false
-                    out.append(MarketRow(id: "m:" + e.projectId, title: e.title, kind: "resourcepack", source: "Modrinth", summary: meta.summary,
-                                         state: newer ? .update : .installed,
-                                         stateText: newer ? "Update" : (e.version.isEmpty ? "Installed" : "v" + e.version),
-                                         iconURL: ModrinthMeta.iconURL(meta), payload: .modrinth(mp)))
+                    out.append(installedRow(e, kept))
                 }
+                updates = updatable(inst)
             }
         }
         if tab != .modrinth {
@@ -492,7 +551,7 @@ struct MarketplaceTab: View {
                 GlassStack(spacing: 14) {
                     LazyVStack(spacing: 12) {
                         chips.id("top")
-                        if c.tab == .installed && (c.updateCount > 0 || c.updatingAll != nil) { updateBar }
+                        if c.tab == .installed && (!c.updates.isEmpty || c.updateRun != nil || c.checkingUpdates) { updateBar }
                         filterBar
                         if c.pageCount > 1 { PagerBar(page: c.page, pages: c.pageCount, goTo: { c.goTo($0) }) }
                         ForEach(c.rows) { row in
@@ -526,10 +585,10 @@ struct MarketplaceTab: View {
             }
             .navigationDestination(for: MarketRow.self) { MarketDetailPage(row: $0, index: c.index) }
         }
-        .alert("Update \(c.updateCount) pack\(c.updateCount == 1 ? "" : "s")?", isPresented: $confirmUpdateAll) {
+        .alert("Update \(c.updates.count) pack\(c.updates.count == 1 ? "" : "s")?", isPresented: $confirmUpdateAll) {
             Button("Update") { c.updateAll() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Each pack is downloaded and checked the same way as when you install it from its page. The old version is replaced.") }
+        } message: { Text(updateNames + "\n\nEach is downloaded and checked as from its own page, and replaces the old version.") }
         .onChange(of: c.query) { _ in c.queryChanged() }
         .onChange(of: signature) { _ in c.rebuildTabs() }
         .onAppear { c.refilter() }
@@ -560,20 +619,70 @@ struct MarketplaceTab: View {
             .glassCapsule(tint: on ? brand.opacity(0.45) : nil, interactive: true)
     }
 
-    /// "3 updates" and one button for all of them, over the Installed list.
+    private var updateNames: String {
+        let names = c.updates.prefix(5).map { $0.title }.joined(separator: ", ")
+        return c.updates.count > 5 ? names + " and \(c.updates.count - 5) more." : names + "."
+    }
+
+    /// Over the Installed list: what can be updated, then how far Update all has got, then how it went.
     private var updateBar: some View {
-        HStack(spacing: 12) {
-            Text(c.updatingAll ?? "\(c.updateCount) update\(c.updateCount == 1 ? "" : "s") available").appFont(.subheadline, .semibold)
-            Spacer(minLength: 8)
-            if c.updatingAll != nil { ProgressView() } else {
-                Button { Haptics.tap(); confirmUpdateAll = true } label: {
-                    Text("Update all").appFont(.subheadline, .bold).padding(.horizontal, 14).padding(.vertical, 7)
+        VStack(alignment: .leading, spacing: 10) {
+            if let run = c.updateRun, !run.finished {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Updating \(min(run.done + 1, run.total)) of \(run.total)").appFont(.subheadline, .semibold).monospacedDigit()
+                        Text(run.name).appFont(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Button { Haptics.tap(); c.stopUpdates() } label: {
+                        Text("Stop").appFont(.subheadline, .semibold).padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                    .secondaryAction()
                 }
-                .primaryAction().tint(brand)
+                MixBar(fraction: (Double(run.done) + min(1, run.fraction)) / Double(max(1, run.total)), height: 10)
+            } else if let run = c.updateRun {
+                HStack(spacing: 12) {
+                    Image(systemName: run.failed.isEmpty && !run.stopped ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(run.failed.isEmpty && !run.stopped ? Palette.ok : Palette.warn)
+                    Text((run.stopped ? "Stopped. " : "") + "\(run.updated) of \(run.total) updated")
+                        .appFont(.subheadline, .semibold)
+                    Spacer(minLength: 8)
+                    Button { Haptics.tap(); c.dismissUpdateRun() } label: {
+                        Text("Done").appFont(.subheadline, .semibold).padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                    .secondaryAction()
+                }
+                ForEach(run.failed, id: \.self) { line in
+                    Text(line).appFont(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if !c.updates.isEmpty {
+                    Button { Haptics.tap(); c.updateAll() } label: {
+                        Text("Try the rest again").appFont(.subheadline, .semibold).frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .secondaryAction()
+                }
+            } else if !c.updates.isEmpty {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(c.updates.count) update\(c.updates.count == 1 ? "" : "s") available").appFont(.subheadline, .semibold)
+                        Text(updateNames).appFont(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Button { Haptics.tap(); confirmUpdateAll = true } label: {
+                        Text("Update all").appFont(.subheadline, .bold).padding(.horizontal, 14).padding(.vertical, 7)
+                    }
+                    .primaryAction().tint(brand)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Checking for updates...").appFont(.subheadline).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 22, tint: brand.opacity(0.14))
+        .animation(Motion.smooth, value: c.updateRun?.done)
     }
 
     private var chips: some View {

@@ -230,4 +230,37 @@ static NSString *const kOffline = @"Could not reach Microsoft. Check your intern
         Main(^{ done(YES, owns, nil); });
     });
 }
+
+- (void)fetchInfo:(void (^)(NSDictionary<NSString *, id> *, NSString *))done { [self fetchInfo:done mayRenew:YES]; }
+
+- (void)fetchInfo:(void (^)(NSDictionary<NSString *, id> *, NSString *))done mayRenew:(BOOL)renew {
+    NSString *token = [[HZAccountStore shared] minecraftToken];
+    if (!token) { Main(^{ done(nil, HZSignInAgain); }); return; }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *offline = @"Could not reach the Minecraft services. Check your internet connection.";
+        Reply *profile = [self send:@"GET" url:[kMinecraft stringByAppendingString:@"/minecraft/profile"]
+                               form:nil json:nil bearer:token];
+        if (!profile.reached) { Main(^{ done(nil, offline); }); return; }
+        if (profile.status == 401 && renew) {
+            Main(^{ [self recheck:^(BOOL reachable, BOOL owns, NSString *error) {
+                if (reachable && !error) [self fetchInfo:done mayRenew:NO];
+                else done(nil, error ?: offline);
+            }]; });
+            return;
+        }
+        if (profile.status != 200) {
+            NSString *why = [NSString stringWithFormat:@"The Minecraft services answered %ld.", (long)profile.status];
+            Main(^{ done(nil, why); });
+            return;
+        }
+        // Either of these may fail on its own; the page then leaves its rows out.
+        Reply *names = [self send:@"GET" url:[kMinecraft stringByAppendingString:@"/minecraft/profile/namechange"]
+                             form:nil json:nil bearer:token];
+        Reply *attributes = [self send:@"GET" url:[kMinecraft stringByAppendingString:@"/player/attributes"]
+                                  form:nil json:nil bearer:token];
+        NSDictionary *info = HZAccountInfo(profile.body, names.status == 200 ? names.body : nil,
+                                           attributes.status == 200 ? attributes.body : nil);
+        Main(^{ done(info, nil); });
+    });
+}
 @end
