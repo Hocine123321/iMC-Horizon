@@ -13481,7 +13481,7 @@ index 00000000..1b72e1c3
 +    }
 +}
 diff --git a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
-index 81d368e5..14b0b1cc 100644
+index 81d368e5..7b9bb9a5 100644
 --- a/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 +++ b/horizon/crates/horizon-client/src/game/runtime/loading_screen.rs
 @@ -22,6 +22,22 @@ pub(super) fn leave_fullscreen_after(
@@ -13533,7 +13533,27 @@ index 81d368e5..14b0b1cc 100644
                  .with_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
                  .with_visible(!self.options.as_ref().is_some_and(|o| o.offscreen)),
          ) {
-@@ -171,13 +193,14 @@ impl Loading {
+@@ -134,6 +156,19 @@ impl Loading {
+             horizon_threads::system_menu::suppress(hwnd);
+         }
+         drop(window_step);
++        // iMC (iOS, Play without closing the app): nothing is drawn while the engine waits for Play, and building the
++        // renderer here held the main thread for seconds under a launcher that was already on screen and could not be
++        // tapped. `about_to_wait` builds it on the first turn after Play. Never true unless the shell armed the hold.
++        if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
++            self.window = Some(window);
++            return;
++        }
++        self.boot_renderer(window, event_loop);
++    }
++    /// The loading screen's first renderer, for the window `resumed` made.
++    // Not inlined: on iOS the main thread has 1 MB of stack (docs/IOS_CRASH_STACK.md).
++    #[inline(never)]
++    fn boot_renderer(&mut self, window: Arc<Window>, event_loop: &ActiveEventLoop) {
+         // The renderer takes seconds to build and winit's window sits white
+         // until the first frame presents, so paint the boot screen on it and
+         // keep repainting it as the console's lines arrive; the wgpu frames
+@@ -171,13 +206,14 @@ impl Loading {
              shader_packs::picked_pack_shape(&self.settings).ray_tracing,
              self.settings.horizon.ray_tracing,
          ) {
@@ -13549,7 +13569,7 @@ index 81d368e5..14b0b1cc 100644
                  event_loop.exit();
                  return;
              }
-@@ -209,11 +232,15 @@ impl Loading {
+@@ -209,11 +245,15 @@ impl Loading {
      }
      /// The menu bundle arrived: rebuild the loading screen with the real atlas
      /// and title panorama.
@@ -13565,7 +13585,7 @@ index 81d368e5..14b0b1cc 100644
          let additional = self
              .options
              .as_ref()
-@@ -232,19 +259,21 @@ impl Loading {
+@@ -232,19 +272,21 @@ impl Loading {
              renderer.release_surface();
          }
          let bundle = self.gui.as_ref().expect("the menu bundle was just set");
@@ -13589,7 +13609,7 @@ index 81d368e5..14b0b1cc 100644
                  // The GPU holds the atlas now: keep its copy compressed until the world
                  // renderer reads it at the handoff, as the game does after its first frame.
                  if let Some(gui) = &mut self.gui {
-@@ -257,23 +286,79 @@ impl Loading {
+@@ -257,23 +299,94 @@ impl Loading {
          self.ui_at = Some(Instant::now());
      }
      pub(super) fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -13651,6 +13671,21 @@ index 81d368e5..14b0b1cc 100644
 +                winit::platform::ios::ValidOrientations::Landscape,
 +            );
 +        }
++        // iMC (iOS): the renderer `resumed` left out while the engine waited for Play, before anything asks for it.
++        if self.renderer.is_none()
++            && horizon_client_input::ios_hold::state() != horizon_client_input::ios_hold::State::Waiting
++            && let Some(window) = self.window.clone()
++        {
++            let at = Instant::now();
++            self.boot_renderer(window, event_loop);
++            #[cfg(target_os = "ios")]
++            log::info!("Horizon: boot renderer built in {} ms", at.elapsed().as_millis());
++            #[cfg(not(target_os = "ios"))]
++            let _ = at;
++            if self.error.is_some() {
++                return;
++            }
++        }
          if let Err(error) = self.poll_menu_resources() {
              self.error = Some(error);
 +            // iOS: the next turn shows the reason (the top of this function); exiting would freeze the frame.
@@ -13672,7 +13707,7 @@ index 81d368e5..14b0b1cc 100644
          if self.title_drawn
              && self
                  .options
-@@ -296,9 +381,17 @@ impl Loading {
+@@ -296,9 +409,17 @@ impl Loading {
                  w.request_redraw();
              }
          }
@@ -13690,7 +13725,7 @@ index 81d368e5..14b0b1cc 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -332,12 +425,24 @@ impl Loading {
+@@ -332,12 +453,24 @@ impl Loading {
              );
          }
      }
@@ -13716,7 +13751,7 @@ index 81d368e5..14b0b1cc 100644
          options.resources = loaded.root.clone();
          // StartupMenu owns world selection until it can hand it to Game.
          options.world = None;
-@@ -355,13 +460,14 @@ impl Loading {
+@@ -355,13 +488,14 @@ impl Loading {
              }
          }
          let renderer_at = Instant::now();
@@ -13732,7 +13767,7 @@ index 81d368e5..14b0b1cc 100644
                  loaded.renderer_cpu,
                  self.settings.horizon.effective_api(),
                  self.settings.horizon.translucent_batching,
-@@ -382,7 +488,40 @@ impl Loading {
+@@ -382,7 +516,40 @@ impl Loading {
              "Horizon: world renderer ready after {} ms",
              self.started.elapsed().as_millis()
          );
@@ -13773,7 +13808,7 @@ index 81d368e5..14b0b1cc 100644
          // Audio is created on the main thread, after the core is ready.
          let audio = if !options.execution_role.is_client() {
              Audio::silent(&loaded.pack.source)
-@@ -399,10 +538,20 @@ impl Loading {
+@@ -399,10 +566,20 @@ impl Loading {
          let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
          // The game borrows its shared resources for the process's lifetime,
          // like the single copy an integrated server would share.
@@ -13796,7 +13831,7 @@ index 81d368e5..14b0b1cc 100644
              res,
              loaded.pack,
              gui,
-@@ -416,12 +565,34 @@ impl Loading {
+@@ -416,12 +593,34 @@ impl Loading {
              loaded.game_cpu,
              std::mem::take(&mut loaded.client_applies),
              loaded.entity_models,
@@ -13834,7 +13869,7 @@ index 81d368e5..14b0b1cc 100644
          game.renderer = Some(renderer);
          game.apply_first_launch_preset();
          game.resize_state = Some(game.resize_state_of(window.inner_size()));
-@@ -447,27 +618,157 @@ impl Loading {
+@@ -447,27 +646,157 @@ impl Loading {
              renderer_ms,
              game_ms
          );
@@ -13915,7 +13950,7 @@ index 81d368e5..14b0b1cc 100644
 +}
 +thread_local! {
 +    static RELAUNCH: RefCell<Option<Relaunch>> = const { RefCell::new(None) };
- }
++}
 +/// Called once by the first start when the hold is armed.
 +pub(super) fn keep_relaunch(relaunch: Relaunch) {
 +    RELAUNCH.with(|slot| *slot.borrow_mut() = Some(relaunch));
@@ -13965,7 +14000,7 @@ index 81d368e5..14b0b1cc 100644
 +            event_loop.exit();
 +        }
 +    }
-+}
+ }
 +
  impl ApplicationHandler for App {
      fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -13993,7 +14028,7 @@ index 81d368e5..14b0b1cc 100644
          }
      }
      fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
-@@ -481,41 +782,76 @@ impl ApplicationHandler for App {
+@@ -481,41 +810,76 @@ impl ApplicationHandler for App {
              Ready(Box<dyn GameApp<'static>>),
              Done,
              Failed(Box<dyn std::error::Error>),
