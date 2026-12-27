@@ -545,6 +545,20 @@ counts: nothing in the game reads it, and nobody calls `take()` outside the iOS 
 | `horizon/crates/horizon-client/src/game/interface/touch_editor.rs` | Done returns to `ControlsTouch`. |
 | `horizon/crates/horizon-client/assets/horizon/lang/en_us.json` | `horizon.pages.open.touch`, `horizon.pages.touch.tooltip`. |
 
+### P.7 No renderer while waiting for Play (2026-12-27)
+
+Report: just after the app opens, the launcher sometimes ignores taps for a long time. `Loading::resumed` built the loading
+screen's renderer (`pollster::block_on(Renderer::new)`: device and pipelines) on the main thread when the app became active,
+with the launcher already on screen, although P draws nothing until Play. Now, while the hold is `Waiting`, `resumed` only
+creates the window; `about_to_wait` builds the renderer (`boot_renderer`, the old second half of `resumed`) on the first turn
+after Play, and logs how long it took (`boot renderer built in N ms`). The cost moves from app start to Play, where the
+launcher shows "Starting". Unarmed builds and runs, and a Play after Quit Game, build it in `resumed` as before. The cause is
+read from the code; it was not timed on a phone.
+
+| File | Change |
+|---|---|
+| `horizon/crates/horizon-client/src/game/runtime/loading_screen.rs` | `Loading::resumed` returns after the window while `Waiting`; new `Loading::boot_renderer`; `Loading::about_to_wait` calls it once released. |
+
 ## Q. Bedrock-style touch, steadier cursor, Shift, presets (2026-11-13)
 
 All in files that already carry iMC changes; no new file, no dependency or `Cargo.lock` change. The

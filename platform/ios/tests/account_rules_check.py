@@ -49,7 +49,7 @@ def owns(b):
 def may(signed,own,reach,fresh):
     if not signed: return False
     return fresh if reach else own
-def info(profile, names, attrs):
+def info(profile, names):
     out={}; p=obj(profile) or {}
     lst=lambda v: v if isinstance(v,list) else []
     dct=lambda v: v if isinstance(v,dict) else {}
@@ -63,11 +63,6 @@ def info(profile, names, attrs):
     for a,b in (("createdAt","created"),("changedAt","changed")):
         if s(n,a): out[b]=s(n,a)
     if isinstance(n.get("nameChangeAllowed"),bool): out["nameChange"]=n["nameChangeAllowed"]
-    at=obj(attrs); priv=dct((at or {}).get("privileges"))
-    for a,b in (("multiplayerServer","servers"),("onlineChat","chat")):
-        e=dct(priv.get(a)).get("enabled")
-        if isinstance(e,bool): out[b]=e
-    if at is not None: out["banned"]=len(dct(dct(at.get("banStatus")).get("bannedScopes")))>0
     return out
 J = json.dumps
 # the desktop tests' own replies
@@ -96,8 +91,7 @@ assert not may(True,True,True,False)        # a fresh no blocks at once, even af
 assert may(True,True,False,False)           # offline: the past yes stands
 assert not may(True,False,False,False)      # offline and never passed: blocked
 full = info(J({"skins":[{"state":"ACTIVE","variant":"SLIM"}],"capes":[{"state":"ACTIVE","alias":"Migrator"},{"state":"INACTIVE","alias":"x"}]}),
-            J({"createdAt":"2015-01-02T03:04:05Z","nameChangeAllowed":False}),
-            J({"privileges":{"multiplayerServer":{"enabled":True},"onlineChat":{"enabled":False}},"banStatus":{"bannedScopes":{}}}))
-assert full == {"skin":"Slim","capes":2,"cape":"Migrator","created":"2015-01-02T03:04:05Z","nameChange":False,"servers":True,"chat":False,"banned":False}
-assert info(J({}), None, None) == {} and info(b"", b"[]", J({"banStatus":{"bannedScopes":{"MULTIPLAYER":{}}}})) == {"banned":True}
+            J({"createdAt":"2015-01-02T03:04:05Z","nameChangeAllowed":False}))
+assert full == {"skin":"Slim","capes":2,"cape":"Migrator","created":"2015-01-02T03:04:05Z","nameChange":False}
+assert info(J({}), None) == {} and info(b"", b"[]") == {}
 print("all mirror checks pass")

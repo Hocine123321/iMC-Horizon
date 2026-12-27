@@ -253,13 +253,10 @@ static NSString *const kOffline = @"Could not reach Microsoft. Check your intern
             Main(^{ done(nil, why); });
             return;
         }
-        // Either of these may fail on its own; the page then leaves its rows out.
+        // This may fail on its own; the page then leaves its rows out.
         Reply *names = [self send:@"GET" url:[kMinecraft stringByAppendingString:@"/minecraft/profile/namechange"]
                              form:nil json:nil bearer:token];
-        Reply *attributes = [self send:@"GET" url:[kMinecraft stringByAppendingString:@"/player/attributes"]
-                                  form:nil json:nil bearer:token];
-        NSDictionary *info = HZAccountInfo(profile.body, names.status == 200 ? names.body : nil,
-                                           attributes.status == 200 ? attributes.body : nil);
+        NSDictionary *info = HZAccountInfo(profile.body, names.status == 200 ? names.body : nil);
         Main(^{ done(info, nil); });
     });
 }

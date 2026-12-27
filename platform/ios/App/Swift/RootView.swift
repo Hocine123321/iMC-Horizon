@@ -42,6 +42,17 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                 .tag(Tab.settings)
         }
+        .overlay {
+            // Taps do nothing while the engine starts; this says why.
+            if state.starting {
+                ZStack {
+                    Color.black.opacity(0.55).ignoresSafeArea()
+                    ProgressView("Starting…")
+                        .tint(.white)
+                        .foregroundStyle(.white)
+                }
+            }
+        }
         .tint(look.brand)
         .environment(\.brand, look.brand)
         .environment(\.brand2, look.brand2)

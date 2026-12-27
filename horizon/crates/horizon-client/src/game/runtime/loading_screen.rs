@@ -156,6 +156,19 @@ impl Loading {
             horizon_threads::system_menu::suppress(hwnd);
         }
         drop(window_step);
+        // iMC (iOS, Play without closing the app): nothing is drawn while the engine waits for Play, and building the
+        // renderer here held the main thread for seconds under a launcher that was already on screen and could not be
+        // tapped. `about_to_wait` builds it on the first turn after Play. Never true unless the shell armed the hold.
+        if horizon_client_input::ios_hold::state() == horizon_client_input::ios_hold::State::Waiting {
+            self.window = Some(window);
+            return;
+        }
+        self.boot_renderer(window, event_loop);
+    }
+    /// The loading screen's first renderer, for the window `resumed` made.
+    // Not inlined: on iOS the main thread has 1 MB of stack (docs/IOS_CRASH_STACK.md).
+    #[inline(never)]
+    fn boot_renderer(&mut self, window: Arc<Window>, event_loop: &ActiveEventLoop) {
         // The renderer takes seconds to build and winit's window sits white
         // until the first frame presents, so paint the boot screen on it and
         // keep repainting it as the console's lines arrive; the wgpu frames
@@ -340,6 +353,21 @@ impl Loading {
                 &**w,
                 winit::platform::ios::ValidOrientations::Landscape,
             );
+        }
+        // iMC (iOS): the renderer `resumed` left out while the engine waited for Play, before anything asks for it.
+        if self.renderer.is_none()
+            && horizon_client_input::ios_hold::state() != horizon_client_input::ios_hold::State::Waiting
+            && let Some(window) = self.window.clone()
+        {
+            let at = Instant::now();
+            self.boot_renderer(window, event_loop);
+            #[cfg(target_os = "ios")]
+            log::info!("Horizon: boot renderer built in {} ms", at.elapsed().as_millis());
+            #[cfg(not(target_os = "ios"))]
+            let _ = at;
+            if self.error.is_some() {
+                return;
+            }
         }
         if let Err(error) = self.poll_menu_resources() {
             self.error = Some(error);

@@ -243,7 +243,7 @@ BOOL HZOwnsJavaEdition(NSData *body) {
 static NSDictionary *AsDictionary(id v) { return [v isKindOfClass:NSDictionary.class] ? v : nil; }
 static NSArray *AsArray(id v) { return [v isKindOfClass:NSArray.class] ? v : @[]; }
 
-NSDictionary<NSString *, id> *HZAccountInfo(NSData *profile, NSData *names, NSData *attributes) {
+NSDictionary<NSString *, id> *HZAccountInfo(NSData *profile, NSData *names) {
     NSMutableDictionary *out = [NSMutableDictionary new];
     NSDictionary *p = Object(profile);
     for (id item in AsArray(p[@"skins"])) {
@@ -262,13 +262,6 @@ NSDictionary<NSString *, id> *HZAccountInfo(NSData *profile, NSData *names, NSDa
     if (Str(n, @"createdAt")) out[@"created"] = Str(n, @"createdAt");
     if (Str(n, @"changedAt")) out[@"changed"] = Str(n, @"changedAt");
     if ([n[@"nameChangeAllowed"] isKindOfClass:NSNumber.class]) out[@"nameChange"] = n[@"nameChangeAllowed"];
-    NSDictionary *a = Object(attributes);
-    NSDictionary *privileges = AsDictionary(a[@"privileges"]);
-    for (NSArray *pair in @[ @[ @"multiplayerServer", @"servers" ], @[ @"onlineChat", @"chat" ] ]) {
-        id enabled = AsDictionary(privileges[pair[0]])[@"enabled"];
-        if ([enabled isKindOfClass:NSNumber.class]) out[pair[1]] = enabled;
-    }
-    if (a) out[@"banned"] = @(AsDictionary(AsDictionary(a[@"banStatus"])[@"bannedScopes"]).count > 0);
     return out;
 }
 

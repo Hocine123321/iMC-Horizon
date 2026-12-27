@@ -104,11 +104,11 @@ BOOL HZOwnsJavaEdition(NSData *entitlementsBody);
 @property (nonatomic) BOOL owns;
 @end
 
-// What the Account page shows, from three replies of the Minecraft services (/minecraft/profile,
-// /minecraft/profile/namechange, /player/attributes). Only what was answered is in it, and nothing secret:
+// What the Account page shows, from two replies of the Minecraft services (/minecraft/profile,
+// /minecraft/profile/namechange). Only what was answered is in it, and nothing secret:
 //   skin ("Classic" or "Slim"), cape (its name), capes (how many), created, changed (ISO dates),
-//   nameChange, servers, chat, banned (BOOL).
-NSDictionary<NSString *, id> *HZAccountInfo(NSData *_Nullable profile, NSData *_Nullable names, NSData *_Nullable attributes);
+//   nameChange (BOOL).
+NSDictionary<NSString *, id> *HZAccountInfo(NSData *_Nullable profile, NSData *_Nullable names);
 
 // Whether the download may start. The one place the gate lives.
 //   signedIn  : there is an account with a saved answer

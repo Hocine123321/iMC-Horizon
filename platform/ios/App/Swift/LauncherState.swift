@@ -14,6 +14,8 @@ final class LauncherState: ObservableObject {
     @Published var accountOwns = false
     @Published var hasCrash = false
     @Published var startFailed = false
+    /// Play was pressed with the engine waiting: it builds its renderer now, which holds the main thread for a while.
+    @Published var starting = false
     /// A start that did not reach "game started" (stalled, killed or crashed while loading), read from start-trouble.txt.
     @Published var trouble: StartTrouble? = nil
 
@@ -134,8 +136,13 @@ final class LauncherState: ObservableObject {
         HZRemoveStaleGameSession(root)
         let session = HZWriteGameSession(root)          // nil: not signed in, the game starts offline as before
         HZNoteGameSession(root, session != nil)
-        guard horizon_ios_play() else { startFailed = true; return }
-        EngineOverlay.dismiss()
+        guard !starting else { return }
+        starting = true
+        // A moment for "Starting" to be drawn: the engine's next turn holds the main thread (loading_screen.rs).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            guard horizon_ios_play() else { self.starting = false; self.startFailed = true; return }
+            EngineOverlay.dismiss()
+        }
     }
 
     func cancelPlay() { _ = model.consumeStartGameFlag() }

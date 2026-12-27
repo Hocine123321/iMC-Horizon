@@ -19,7 +19,7 @@ final class AccountController: ObservableObject {
     @Published var errorMessage: String? = nil
     @Published var checkNote: String? = nil
     @Published var lastChecked: Date? = nil
-    /// Skin, cape, name change and online permissions, asked once per run of the app.
+    /// Skin, cape and name change, asked once per run of the app.
     @Published var info: [String: Any]? = nil
     @Published var infoError: String? = nil
     @Published var loadingInfo = false
@@ -297,20 +297,6 @@ struct AccountPage: View {
                                  + (Self.day(info["changed"]).map { " Last changed \($0)." } ?? ""), chevron: false)
                 }
             }
-            if info["servers"] != nil || info["chat"] != nil || info["banned"] != nil {
-                SectionLabel("Online play")
-                GlassGroup {
-                    permissionRow("server.rack", "Multiplayer servers", info["servers"] as? Bool)
-                    if info["chat"] != nil { Sep() }
-                    permissionRow("bubble.left.fill", "Chat", info["chat"] as? Bool)
-                    if let banned = info["banned"] as? Bool {
-                        Sep()
-                        RowLabel(symbol: banned ? "hand.raised.fill" : "checkmark.shield.fill", tone: banned ? .warn : .ok,
-                                 title: "Ban status",
-                                 detail: banned ? "Mojang has restricted this account. See minecraft.net." : "No bans on this account.", chevron: false)
-                    }
-                }
-            }
         } else if c.loadingInfo {
             HStack(spacing: 10) {
                 ProgressView()
@@ -324,13 +310,6 @@ struct AccountPage: View {
                 Button("Try again") { c.loadInfo(again: true) }.appFont(.footnote, .semibold)
             }
             .padding(.horizontal, 10)
-        }
-    }
-
-    @ViewBuilder private func permissionRow(_ symbol: String, _ title: String, _ allowed: Bool?) -> some View {
-        if let allowed {
-            RowLabel(symbol: symbol, tone: allowed ? .ok : .warn, title: title,
-                     detail: allowed ? "Allowed." : "Turned off in this account's Xbox privacy settings.", chevron: false)
         }
     }
 
